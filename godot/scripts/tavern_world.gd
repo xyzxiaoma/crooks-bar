@@ -73,7 +73,7 @@ var cards_root := Node3D.new()
 
 var char_rigs: Dictionary = {}       # player_id -> Dictionary
 var chip_stacks: Dictionary = {}     # player_id -> ChipStackNode
-var placards: Dictionary = {}        # player_id -> BrassPlacardNode
+var nameplates_3d: Dictionary = {}   # player_id -> Label3D (clean floating diegetic serif text, ZERO clunky boxes!)
 var table_cards: Array = []          # Array[TableCardNode]
 
 var elapsed := 0.0
@@ -402,9 +402,10 @@ func setup_players(players: Array) -> void:
 		ch.queue_free()
 	char_rigs.clear()
 	chip_stacks.clear()
-	placards.clear()
+	nameplates_3d.clear()
 
 	var crest_tex := load("res://assets/branding/logo-crest-badge.jpg") as Texture2D
+	var game_font := UiAssets.get_game_font()
 
 	for p in players:
 		var seat_i: int = p["seat"]
@@ -475,25 +476,33 @@ func setup_players(players: Array) -> void:
 
 		# 3D Floating Speech Caption right above the character's head!
 		var speech_lbl := Label3D.new()
+		speech_lbl.font = game_font
 		speech_lbl.position = Vector3(0, 1.88, 0.08)
 		speech_lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		speech_lbl.pixel_size = 0.0022
-		speech_lbl.font_size = 24
-		speech_lbl.modulate = Color(0.98, 0.92, 0.76)
-		speech_lbl.outline_modulate = Color(0.06, 0.03, 0.02, 0.95)
-		speech_lbl.outline_size = 10
+		speech_lbl.pixel_size = 0.0020
+		speech_lbl.font_size = 26
+		speech_lbl.modulate = Color(0.99, 0.93, 0.78)
+		speech_lbl.outline_modulate = Color(0.05, 0.025, 0.015, 0.96)
+		speech_lbl.outline_size = 12
 		speech_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		speech_lbl.width = 420.0
 		speech_lbl.visible = false
 		root.add_child(speech_lbl)
 
-		# Diegetic 3D Brass Table Placard resting on green felt in front of opponent!
-		var placard := Props3D.BrassPlacardNode.new()
-		placard.setup()
-		placard.position = layout["placard"]
-		placard.rotation.y = layout["rot_y"]
-		players_root.add_child(placard)
-		placards[p["id"]] = placard
+		# Clean floating diegetic serif nameplate cleanly above opponent's crown (ZERO overlap with neon sign!)
+		var tag_lbl := Label3D.new()
+		tag_lbl.font = game_font
+		var tag_y := 1.80 if seat_i == 2 else 1.88
+		tag_lbl.position = Vector3(0, tag_y, 0.10)
+		tag_lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		tag_lbl.pixel_size = 0.0017
+		tag_lbl.font_size = 24
+		tag_lbl.modulate = Color(0.96, 0.85, 0.56)
+		tag_lbl.outline_modulate = Color(0.04, 0.02, 0.01, 0.96)
+		tag_lbl.outline_size = 11
+		tag_lbl.visible = not is_title_mode
+		root.add_child(tag_lbl)
+		nameplates_3d[p["id"]] = tag_lbl
 
 		char_rigs[p["id"]] = {
 			"seat": seat_i,
@@ -537,22 +546,25 @@ func sync_from_core(core: GameCore, draft_use_swap: bool) -> void:
 	for p in core.players:
 		if chip_stacks.has(p["id"]):
 			chip_stacks[p["id"]].set_amount(int(p["chips"]))
-		if placards.has(p["id"]):
+		if nameplates_3d.has(p["id"]):
+			var tag: Label3D = nameplates_3d[p["id"]]
+			tag.visible = not is_title_mode
 			var acting: bool = (
 				(core.phase == "MERCHANT_PEEK_AND_PRICE" and p["id"] == core.merchant_id)
 				or (core.phase == "BUYER_DECISION" and p["id"] == core.current_buyer_id)
 				or (core.phase == "ROULETTE" and p["id"] == core.roulette_target_id)
 				or (core.phase == "SNIPE_TARGET" and p["id"] == core.snipe_shooter_id)
 			)
-			placards[p["id"]].update_info(
-				p["name"],
-				int(p["chips"]),
-				int(p["shots_fired"]),
-				int(p["total_chambers"]),
-				p["id"] == core.merchant_id,
-				acting,
-				p["alive"]
-			)
+			if not p["alive"]:
+				tag.text = "%s · 出局" % p["name"]
+				tag.modulate = Color(0.55, 0.45, 0.42, 0.7)
+			else:
+				var dots := ""
+				for di in range(int(p["total_chambers"])):
+					dots += "○" if di < int(p["shots_fired"]) else "●"
+				var prefix := "◆ 掌柜 " if p["id"] == core.merchant_id else ""
+				tag.text = "%s%s\n$%d   %s" % [prefix, p["name"], int(p["chips"]), dots]
+				tag.modulate = Color(1.0, 0.88, 0.46) if acting else Color(0.94, 0.86, 0.72, 0.92)
 		if not p["alive"] and char_rigs.has(p["id"]):
 			char_rigs[p["id"]]["mood"] = "dead"
 

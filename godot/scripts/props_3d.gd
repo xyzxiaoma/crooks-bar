@@ -382,13 +382,11 @@ class BrassPlacardNode extends Node3D:
 			dots += "○" if i < shots else "●"
 		stats_label.text = "$%d   %s" % [chips, dots]
 
-## ---------- PHYSICAL 3D CHEAT CARD ON TABLE (Direct Click to Play!) ----------
+## ---------- PHYSICAL 3D ILLUSTRATED TAROT CHEAT CARD ON TABLE ----------
 class TableCardNode extends Node3D:
 	var card_type := "PEEK"
 	var card_index := 0
 	var click_area := Area3D.new()
-	var title_lbl := Label3D.new()
-	var sub_lbl := Label3D.new()
 	var border_mesh: MeshInstance3D
 	var base_pos := Vector3.ZERO
 	var hovered := false
@@ -398,31 +396,23 @@ class TableCardNode extends Node3D:
 	func setup(ctype: String, idx: int) -> void:
 		card_type = ctype
 		card_index = idx
-		var brass := Props3D._make_std_mat(Color(0.86, 0.66, 0.28), 0.25, 0.82)
-		var card_face := Props3D._make_std_mat(Color(0.13, 0.08, 0.06), 0.72, 0.05)
+		var brass := Props3D._make_std_mat(Color(0.86, 0.66, 0.28), 0.28, 0.85)
+		var art_path := "res://assets/ui/card-peek.jpg" if ctype == "PEEK" else "res://assets/ui/card-swap.jpg"
+		var art_tex := load(art_path) as Texture2D
+		var face_mat := Props3D._make_std_mat(Color(1.0, 1.0, 1.0), 0.42, 0.08, art_tex)
 
-		border_mesh = Props3D._add_box(self, Vector3(0.175, 0.008, 0.245), Vector3.ZERO, brass)
-		Props3D._add_box(self, Vector3(0.158, 0.010, 0.228), Vector3(0, 0.001, 0), card_face)
-
-		title_lbl.position = Vector3(0, 0.009, -0.02)
-		title_lbl.rotation.x = -PI * 0.5
-		title_lbl.pixel_size = 0.0012
-		title_lbl.font_size = 28
-		title_lbl.text = "偷窥镜" if ctype == "PEEK" else "掉包计"
-		title_lbl.modulate = Color(0.96, 0.82, 0.44)
-		add_child(title_lbl)
-
-		sub_lbl.position = Vector3(0, 0.009, 0.048)
-		sub_lbl.rotation.x = -PI * 0.5
-		sub_lbl.pixel_size = 0.0010
-		sub_lbl.font_size = 18
-		sub_lbl.text = "PEEK" if ctype == "PEEK" else "SWAP"
-		sub_lbl.modulate = Color(0.75, 0.65, 0.52)
-		add_child(sub_lbl)
+		border_mesh = Props3D._add_box(self, Vector3(0.185, 0.008, 0.275), Vector3.ZERO, brass)
+		var face := MeshInstance3D.new()
+		var q := PlaneMesh.new()
+		q.size = Vector2(0.172, 0.260)
+		face.mesh = q
+		face.position = Vector3(0, 0.0055, 0)
+		face.material_override = face_mat
+		add_child(face)
 
 		var col := CollisionShape3D.new()
 		var shape := BoxShape3D.new()
-		shape.size = Vector3(0.19, 0.06, 0.26)
+		shape.size = Vector3(0.20, 0.06, 0.29)
 		col.shape = shape
 		col.position = Vector3(0, 0.02, 0)
 		click_area.add_child(col)
@@ -431,15 +421,15 @@ class TableCardNode extends Node3D:
 		add_child(click_area)
 
 	func tick(dt: float) -> void:
-		var lift := 0.065 if (hovered and usable) or armed else (0.018 if usable else 0.0)
-		var tilt := 0.26 if (hovered and usable) or armed else 0.0
+		var lift := 0.065 if (hovered and usable) or armed else (0.015 if usable else 0.0)
+		var tilt := 0.28 if (hovered and usable) or armed else 0.0
 		position = position.lerp(base_pos + Vector3(0, lift, 0), 1.0 - exp(-dt * 12.0))
 		rotation.x = lerpf(rotation.x, tilt, 1.0 - exp(-dt * 12.0))
 		var m := border_mesh.material_override as StandardMaterial3D
 		if m:
 			m.emission_enabled = usable or armed
 			m.emission = Color(0.95, 0.26, 0.22) if armed else Color(0.95, 0.76, 0.32)
-			m.emission_energy_multiplier = 2.6 if armed else (1.8 if hovered and usable else 0.35)
+			m.emission_energy_multiplier = 2.4 if armed else (1.6 if hovered and usable else 0.28)
 
 static func build_whiskey_glass() -> Node3D:
 	var g := Node3D.new()
