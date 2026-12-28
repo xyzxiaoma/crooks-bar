@@ -12,6 +12,8 @@ const MIME_TYPES: Record<string, string> = {
   '.png': 'image/png',
   '.webp': 'image/webp',
   '.svg': 'image/svg+xml',
+  '.glb': 'model/gltf-binary',
+  '.gltf': 'model/gltf+json',
 };
 
 function rootAssetsPlugin(): Plugin {
@@ -33,7 +35,10 @@ function rootAssetsPlugin(): Plugin {
     closeBundle() {
       const targetDir = path.resolve(__dirname, 'dist/assets');
       if (fs.existsSync(repoAssetsDir)) {
-        fs.cpSync(repoAssetsDir, targetDir, { recursive: true });
+        fs.cpSync(repoAssetsDir, targetDir, {
+          recursive: true,
+          filter: (src) => !src.includes(`${path.sep}models-ref`),
+        });
       }
     },
   };
