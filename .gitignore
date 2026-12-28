@@ -6,6 +6,8 @@ node_modules/
 dist/
 build/
 out/
+godot/.godot/
+builds/
 release/
 
 # Logs
