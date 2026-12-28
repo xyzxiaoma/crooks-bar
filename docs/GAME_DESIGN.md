@@ -5,12 +5,19 @@
 - **游戏名**：《奸商酒馆》（*Crook's Bar*）
 - **核心标签**：4 人桌面博弈 · 轮流坐庄推销 · 顺时针逼宫 · 俄罗斯轮盘 · 荒诞喜剧
 - **美术风格**：**荒诞复古酒馆风**
+  - **品牌视觉资产（全套复用）**：
+    - 主标题 / 开始界面：[assets/branding/logo-bilingual-sign.jpg](../assets/branding/logo-bilingual-sign.jpg)（中英双语酒馆挂牌）
+    - 3D 酒馆墙面招牌：[assets/branding/logo-neon-tavern.jpg](../assets/branding/logo-neon-tavern.jpg)（复古霓虹灯牌）
+    - 应用图标 / 筹码纹章：[assets/branding/logo-crest-badge.jpg](../assets/branding/logo-crest-badge.jpg)（1:1 黑帮喜剧徽章）
   - 昏暗暖黄晃动吊灯、实木圆桌、复古霓虹招牌（*CROOK'S BAR*）、桌边堆叠筹码、铜扣黑匣子、真转轮 6 发左轮手枪。
-  - **4 位动物头西装佬**（程序化风格化 3D + 头部追踪 IK + 气泡吐槽）：
-    1. **老狐狸（Sly Fox）** — 尖嘴红眼、紫红西装、精明奸笑
-    2. **金牙野猪（Boss Boar）** — 墨镜金牙、条纹西装、暴躁豪横
-    3. **歪嘴公鸡（Crazy Rooster）** — 夸张鸡冠、花衬衫马甲、神经质戏精
-    4. **冷面柴犬（Shady Shiba）** — 叼烟斗/领结、复古风衣、面无表情的冷血老千
+  - **4 位首发动物头西装佬**（风格化 3D + 头部追踪 IK + 夸张喜剧肢体演出 + 气泡吐槽）：
+    - **机制定位（方案 A）**：真人玩家选角完全公平（纯外观 + 专属喜剧动作 + 专属台词），无数值差异；**AI 操控时各具鲜明的奸商博弈性格**。
+    1. **“金牙”猪老大（Don Porky）** — 暴发户黑猪（立绘：[assets/characters/don-porky.jpg](../assets/characters/don-porky.jpg)）：24K 大金牙、小圆墨镜、紧身条纹背带西装、粗雪茄。拍桌震歪墨镜、气急鼻孔喷烟、举枪雪茄吓断；AI 爱报虚高价硬撑。
+    2. **“神算”歪嘴鸡（Clucky）** — 焦虑尖叫公鸡（立绘：[assets/characters/clucky.jpg](../assets/characters/clucky.jpg)）：大歪红鸡冠、超厚圆眼镜、格子马甲配歪领结、超长橡皮筋脖子。偷看/盯人时伸长脖子高频抖冠、看到炸弹强挤假笑、空枪破音狂笑；AI 情绪化乱报价搅局。
+    3. **“红桃”狐老板（Madame Foxy）** — 黑心古董红狐（立绘：[assets/characters/madame-foxy.jpg](../assets/characters/madame-foxy.jpg)）：尖耳复古小礼帽配短网纱、酒红天鹅绒披肩西装、细长女士烟斗。优雅弹盒假媚眼、看戏抿酒暗笑、自己举枪一秒破功飞机耳；AI 擅长报合理价精准钓鱼。
+    4. **“冷面”柴探长（Deadpan Shiba）** — 破产私家侦探柴犬（立绘：[assets/characters/deadpan-shiba.jpg](../assets/characters/deadpan-shiba.jpg)）：圆润狗头扑克脸、卡其复古侦探风衣、礼帽、木烟斗。灵魂“狗头斜眼（Side-eye）”死盯、看到炸弹拉低帽檐、举枪一脸厌世空枪微叹；AI 极度冷静真假难辨。
+  - **彩蛋 NPC**：**“铁面”猫头鹰房东（Landlord Owl）**（立绘：[assets/characters/landlord-owl.jpg](../assets/characters/landlord-owl.jpg)） — 平时在昏暗吧台后打盹，每 3 轮收租夜脑袋 180° 咔咔转过来拍催款账单。
+  - **后续扩展候补角色**：**“大眼”蛙财神（Croakie）**（双目独立乱转的高利贷巨蛙）、**“教父”大鹅（Boss Goose）**（长脖子黑帮暴躁大鹅）。
 
 ---
 

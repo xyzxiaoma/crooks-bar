@@ -1,5 +1,7 @@
 # 奸商酒馆 · Crook's Bar
 
+![奸商酒馆 · Crook's Bar](./assets/branding/logo-bilingual-sign.jpg)
+
 > 荒诞复古酒馆风 4 人 3D 心理博弈派对游戏（Web 3D + 联机，预留桌面端 Electron 打包能力）。
 
 ## 游戏简介
