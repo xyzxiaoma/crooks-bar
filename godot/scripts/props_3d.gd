@@ -1,11 +1,10 @@
 class_name Props3D
 extends RefCounted
 
-## High-craft 3D props for Crook's Bar in Godot 4:
-## Mystery Box (clickable Area3D + hinged lid + 4 glowing interior props),
-## 6-Shot Revolver (clickable Area3D + rotating cylinder + muzzle flash),
-## Dynamic Chip Stacks, Diegetic Brass Table Placards, 3D Physical Cheat Cards,
-## Whiskey Tumblers, and Brass Ashtray.
+## High-craft Blender-sculpted 3D props for Crook's Bar in Godot 4:
+## Loads precision .glb models from res://assets/models/props/ with articulated
+## LidPivot (MysteryBox), Cylinder & Hammer (Revolver), clickable Area3D colliders,
+## dynamic ChipStacks, illustrated 3D Tarot Cheat Cards, Whiskey Glasses, Ashtray, and Bottles.
 
 static func _make_std_mat(col: Color, rough := 0.5, metal := 0.0, tex: Texture2D = null, emit := Color.BLACK, emit_e := 0.0) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -65,9 +64,17 @@ static func _add_torus(parent: Node3D, inner_r: float, outer_r: float, pos: Vect
 	parent.add_child(mi)
 	return mi
 
-## ---------- MYSTERY BOX ----------
+static func _instantiate_glb(path: String) -> Node3D:
+	var sc := load(path) as PackedScene
+	if sc != null:
+		var inst := sc.instantiate()
+		if inst is Node3D:
+			return inst as Node3D
+	return Node3D.new()
+
+## ---------- BLENDER MYSTERY BOX (with articulated LidPivot + 4 glowing interior props) ----------
 class MysteryBoxNode extends Node3D:
-	var lid_pivot := Node3D.new()
+	var lid_pivot: Node3D = null
 	var inner_light := OmniLight3D.new()
 	var item_nodes: Dictionary = {}
 	var spark_mesh: MeshInstance3D
@@ -81,91 +88,68 @@ class MysteryBoxNode extends Node3D:
 	var reveal_pulse := 0.0
 	var hovered := false
 
-	func setup(wood_tex: Texture2D) -> void:
-		var wood := Props3D._make_std_mat(Color(0.32, 0.19, 0.12), 0.72, 0.08, wood_tex)
-		var velvet := Props3D._make_std_mat(Color(0.38, 0.06, 0.09), 0.94, 0.0)
+	func setup(_wood_tex: Texture2D = null) -> void:
+		var glb := Props3D._instantiate_glb("res://assets/models/props/mystery_box.glb")
+		add_child(glb)
+		var found := glb.find_child("LidPivot", true, false)
+		if found is Node3D:
+			lid_pivot = found as Node3D
+
 		var brass := Props3D._make_std_mat(Color(0.84, 0.64, 0.25), 0.30, 0.88)
-
-		var w := 0.42
-		var h := 0.19
-		var d := 0.32
-
-		Props3D._add_box(self, Vector3(w, 0.032, d), Vector3(0, 0.016, 0), wood)
-		Props3D._add_box(self, Vector3(w - 0.06, 0.028, d - 0.06), Vector3(0, 0.044, 0), velvet)
-		Props3D._add_box(self, Vector3(w, h, 0.03), Vector3(0, h * 0.5 + 0.016, d * 0.5 - 0.015), wood)
-		Props3D._add_box(self, Vector3(w, h, 0.03), Vector3(0, h * 0.5 + 0.016, -d * 0.5 + 0.015), wood)
-		Props3D._add_box(self, Vector3(0.03, h, d - 0.06), Vector3(-w * 0.5 + 0.015, h * 0.5 + 0.016, 0), wood)
-		Props3D._add_box(self, Vector3(0.03, h, d - 0.06), Vector3(w * 0.5 - 0.015, h * 0.5 + 0.016, 0), wood)
-
-		# Brass corner posts & lock clasp
-		for sx in [-1.0, 1.0]:
-			for sz in [-1.0, 1.0]:
-				Props3D._add_box(self, Vector3(0.048, h + 0.025, 0.048), Vector3(sx * (w * 0.5 - 0.014), h * 0.5 + 0.018, sz * (d * 0.5 - 0.014)), brass)
-		Props3D._add_box(self, Vector3(w + 0.02, 0.024, d + 0.02), Vector3(0, 0.014, 0), brass)
-		Props3D._add_box(self, Vector3(0.095, 0.085, 0.022), Vector3(0, h * 0.78, d * 0.5 + 0.006), brass)
-
-		# Hinged lid
-		lid_pivot.position = Vector3(0, h + 0.018, -d * 0.5)
-		add_child(lid_pivot)
-		Props3D._add_box(lid_pivot, Vector3(w + 0.02, 0.052, d + 0.02), Vector3(0, 0.026, d * 0.5), wood)
-		Props3D._add_box(lid_pivot, Vector3(w - 0.06, 0.024, d - 0.06), Vector3(0, 0.06, d * 0.5), wood)
-		Props3D._add_box(lid_pivot, Vector3(w + 0.03, 0.018, d + 0.03), Vector3(0, 0.01, d * 0.5), brass)
-		for sx in [-0.12, 0.12]:
-			Props3D._add_box(lid_pivot, Vector3(0.03, 0.08, d + 0.026), Vector3(sx, 0.038, d * 0.5), brass)
 
 		# Subtle hover halo ring on tabletop
 		hover_ring = Props3D._add_torus(self, 0.25, 0.285, Vector3(0, 0.008, 0), Props3D._make_std_mat(Color(1.0, 0.84, 0.42), 0.2, 0.2, null, Color(1.0, 0.8, 0.35), 2.2))
 		hover_ring.visible = false
 
-		# Clickable Area3D collider for direct mouse interaction!
+		# Clickable Area3D collider for direct mouse interaction
 		var col := CollisionShape3D.new()
 		var shape := BoxShape3D.new()
-		shape.size = Vector3(w + 0.08, h + 0.14, d + 0.08)
+		shape.size = Vector3(0.50, 0.28, 0.40)
 		col.shape = shape
-		col.position = Vector3(0, (h + 0.12) * 0.5, 0)
+		col.position = Vector3(0, 0.14, 0)
 		click_area.add_child(col)
 		click_area.set_meta("interact_kind", "BOX")
 		add_child(click_area)
 
-		# Interior glow
-		inner_light.position = Vector3(0, 0.22, 0)
+		# Interior dramatic glow
+		inner_light.position = Vector3(0, 0.20, 0)
 		inner_light.omni_range = 1.9
 		inner_light.light_energy = 0.0
 		add_child(inner_light)
 
-		# --- 4 Interior Item Props ---
+		# --- 4 Swappable Interior Item Props tucked neatly inside hollow velvet cavity ---
 		var gold_grp := Node3D.new()
-		var gold_mat := Props3D._make_std_mat(Color(1.0, 0.82, 0.28), 0.18, 0.94, null, Color(0.95, 0.68, 0.12), 0.65)
+		var gold_mat := Props3D._make_std_mat(Color(1.0, 0.82, 0.28), 0.18, 0.94, null, Color(0.95, 0.68, 0.12), 0.70)
 		for i in range(7):
-			Props3D._add_cyl(gold_grp, 0.044, 0.044, 0.018, Vector3(((i % 3) - 1) * 0.08, 0.07 + (i / 3) * 0.024, (((i * 5) % 3) - 1) * 0.04), gold_mat, 14)
-		var bar := Props3D._add_box(gold_grp, Vector3(0.17, 0.058, 0.082), Vector3(0, 0.095, 0), gold_mat)
+			Props3D._add_cyl(gold_grp, 0.040, 0.040, 0.016, Vector3(((i % 3) - 1) * 0.075, 0.068 + (i / 3) * 0.020, (((i * 5) % 3) - 1) * 0.036), gold_mat, 14)
+		var bar := Props3D._add_box(gold_grp, Vector3(0.15, 0.052, 0.075), Vector3(0, 0.09, 0), gold_mat)
 		bar.rotation.y = 0.22
 		add_child(gold_grp)
 		item_nodes["GOLD"] = gold_grp
 
 		var bomb_grp := Node3D.new()
-		var iron := Props3D._make_std_mat(Color(0.12, 0.13, 0.16), 0.32, 0.78)
-		Props3D._add_sphere(bomb_grp, 0.095, Vector3(0, 0.13, 0), iron)
-		Props3D._add_cyl(bomb_grp, 0.03, 0.038, 0.04, Vector3(0, 0.23, 0), brass, 12)
-		var fuse := Props3D._add_cyl(bomb_grp, 0.009, 0.009, 0.095, Vector3(0.028, 0.275, 0), Props3D._make_std_mat(Color(0.8, 0.68, 0.48), 0.9), 8)
+		var iron := Props3D._make_std_mat(Color(0.11, 0.12, 0.15), 0.32, 0.78)
+		Props3D._add_sphere(bomb_grp, 0.072, Vector3(0, 0.105, 0), iron)
+		Props3D._add_cyl(bomb_grp, 0.022, 0.030, 0.030, Vector3(0, 0.178, 0), brass, 12)
+		var fuse := Props3D._add_cyl(bomb_grp, 0.007, 0.007, 0.062, Vector3(0.020, 0.212, 0), Props3D._make_std_mat(Color(0.8, 0.68, 0.48), 0.9), 8)
 		fuse.rotation.z = -0.42
-		spark_mesh = Props3D._add_sphere(bomb_grp, 0.028, Vector3(0.058, 0.315, 0), Props3D._make_std_mat(Color(1.0, 0.55, 0.12), 0.2, 0.0, null, Color(1.0, 0.45, 0.08), 5.0))
+		spark_mesh = Props3D._add_sphere(bomb_grp, 0.020, Vector3(0.042, 0.240, 0), Props3D._make_std_mat(Color(1.0, 0.55, 0.12), 0.2, 0.0, null, Color(1.0, 0.45, 0.08), 5.0))
 		add_child(bomb_grp)
 		item_nodes["BOMB"] = bomb_grp
 
 		var snipe_grp := Node3D.new()
 		var crim := Props3D._make_std_mat(Color(0.95, 0.24, 0.24), 0.24, 0.7, null, Color(0.95, 0.15, 0.15), 2.2)
-		Props3D._add_torus(snipe_grp, 0.072, 0.094, Vector3(0, 0.145, 0), crim)
-		Props3D._add_box(snipe_grp, Vector3(0.21, 0.015, 0.015), Vector3(0, 0.145, 0), crim)
-		Props3D._add_box(snipe_grp, Vector3(0.015, 0.015, 0.21), Vector3(0, 0.145, 0), crim)
+		Props3D._add_torus(snipe_grp, 0.064, 0.084, Vector3(0, 0.135, 0), crim)
+		Props3D._add_box(snipe_grp, Vector3(0.19, 0.014, 0.014), Vector3(0, 0.135, 0), crim)
+		Props3D._add_box(snipe_grp, Vector3(0.014, 0.014, 0.19), Vector3(0, 0.135, 0), crim)
 		add_child(snipe_grp)
 		item_nodes["SNIPE"] = snipe_grp
 
 		var robin_grp := Node3D.new()
 		var em := Props3D._make_std_mat(Color(0.18, 0.85, 0.48), 0.3, 0.4, null, Color(0.12, 0.78, 0.4), 1.4)
-		var sack := Props3D._add_sphere(robin_grp, 0.092, Vector3(0, 0.135, 0), em)
+		var sack := Props3D._add_sphere(robin_grp, 0.082, Vector3(0, 0.125, 0), em)
 		sack.scale = Vector3(1.0, 1.15, 0.9)
-		Props3D._add_torus(robin_grp, 0.036, 0.054, Vector3(0, 0.21, 0), gold_mat)
+		Props3D._add_torus(robin_grp, 0.032, 0.048, Vector3(0, 0.195, 0), gold_mat)
 		add_child(robin_grp)
 		item_nodes["ROBIN_HOOD"] = robin_grp
 
@@ -184,19 +168,25 @@ class MysteryBoxNode extends Node3D:
 		if mode == "closed":
 			target_lid_rad = 0.0
 		elif mode == "peek":
-			target_lid_rad = -0.52
+			target_lid_rad = -0.58
 		else:
-			target_lid_rad = -1.72
+			target_lid_rad = -1.75
 			reveal_pulse = 1.0
 
 	func tick(dt: float, elapsed: float) -> void:
 		var s := 1.0 - exp(-dt * 7.5)
 		position = position.lerp(target_pos, s)
 		rotation.y = lerp_angle(rotation.y, target_yaw, s)
-		lid_pivot.rotation.x = lerpf(lid_pivot.rotation.x, target_lid_rad, 1.0 - exp(-dt * 9.0))
+		var lid_ang := 0.0
+		if lid_pivot != null:
+			lid_pivot.rotation.x = lerpf(lid_pivot.rotation.x, target_lid_rad, 1.0 - exp(-dt * 9.0))
+			lid_ang = lid_pivot.rotation.x
 		hover_ring.visible = hovered
 
-		var open_f: float = clampf(absf(lid_pivot.rotation.x) / 1.1, 0.0, 1.0)
+		var open_f: float = clampf(absf(lid_ang) / 1.1, 0.0, 1.0)
+		var show_inside := absf(lid_ang) > 0.04
+		for k in item_nodes.keys():
+			item_nodes[k].visible = show_inside and (k == current_item)
 		match current_item:
 			"GOLD": inner_light.light_color = Color(1.0, 0.82, 0.32)
 			"BOMB": inner_light.light_color = Color(1.0, 0.22, 0.12)
@@ -212,12 +202,13 @@ class MysteryBoxNode extends Node3D:
 		if item_nodes.has("SNIPE"):
 			item_nodes["SNIPE"].rotation.y = elapsed * 2.2
 		if item_nodes.has("ROBIN_HOOD"):
-			item_nodes["ROBIN_HOOD"].position.y = sin(elapsed * 4.0) * 0.018
+			item_nodes["ROBIN_HOOD"].position.y = sin(elapsed * 4.0) * 0.015
 
-## ---------- 6-SHOT REVOLVER ----------
+## ---------- BLENDER 6-SHOT REVOLVER (articulated Cylinder + Hammer + Muzzle Flash) ----------
 class RevolverNode extends Node3D:
-	var cylinder := Node3D.new()
-	var hammer: MeshInstance3D
+	var model_root := Node3D.new()
+	var cylinder_node: Node3D = null
+	var hammer_node: Node3D = null
 	var muzzle_flash: MeshInstance3D
 	var muzzle_light := OmniLight3D.new()
 	var click_area := Area3D.new()
@@ -230,50 +221,35 @@ class RevolverNode extends Node3D:
 	var hovered := false
 
 	func setup() -> void:
-		var steel := Props3D._make_std_mat(Color(0.36, 0.39, 0.46), 0.22, 0.94)
-		var dark := Props3D._make_std_mat(Color(0.16, 0.18, 0.22), 0.32, 0.86)
-		var grip_mat := Props3D._make_std_mat(Color(0.42, 0.22, 0.12), 0.52, 0.08)
-		var brass := Props3D._make_std_mat(Color(0.88, 0.69, 0.28), 0.20, 0.95)
+		add_child(model_root)
+		var glb := Props3D._instantiate_glb("res://assets/models/props/revolver.glb")
+		# Slightly compact hand-prop scale (0.78x of 0.53m = 0.41m classic heavy Colt)
+		glb.scale = Vector3(0.78, 0.78, 0.78)
+		model_root.add_child(glb)
 
-		var barrel := Props3D._add_cyl(self, 0.024, 0.028, 0.40, Vector3(0, 0.10, 0.24), steel, 8)
-		barrel.rotation.x = PI * 0.5
-		var ejector := Props3D._add_cyl(self, 0.010, 0.010, 0.27, Vector3(0, 0.062, 0.20), dark, 8)
-		ejector.rotation.x = PI * 0.5
-		Props3D._add_box(self, Vector3(0.011, 0.026, 0.04), Vector3(0, 0.132, 0.40), brass)
-		Props3D._add_box(self, Vector3(0.052, 0.10, 0.20), Vector3(0, 0.075, -0.02), steel)
-		var guard := Props3D._add_torus(self, 0.032, 0.042, Vector3(0, 0.0, -0.01), dark)
-		guard.rotation.z = PI * 0.5
+		var c := glb.find_child("Cylinder", true, false)
+		if c is Node3D:
+			cylinder_node = c as Node3D
+		var h := glb.find_child("Hammer", true, false)
+		if h is Node3D:
+			hammer_node = h as Node3D
 
-		cylinder.position = Vector3(0, 0.092, 0.01)
-		add_child(cylinder)
-		var drum := Props3D._add_cyl(cylinder, 0.060, 0.060, 0.125, Vector3.ZERO, dark, 18)
-		drum.rotation.x = PI * 0.5
-		for i in range(6):
-			var a := (float(i) / 6.0) * TAU
-			var hole := Props3D._add_cyl(cylinder, 0.014, 0.014, 0.13, Vector3(cos(a) * 0.036, sin(a) * 0.036, 0), brass if i == 0 else steel, 10)
-			hole.rotation.x = PI * 0.5
-
-		var grip := Props3D._add_box(self, Vector3(0.048, 0.19, 0.082), Vector3(0, -0.045, -0.12), grip_mat)
-		grip.rotation.x = 0.36
-
-		hammer = Props3D._add_box(self, Vector3(0.02, 0.058, 0.032), Vector3(0, 0.142, -0.11), brass)
-
-		muzzle_flash = Props3D._add_sphere(self, 0.095, Vector3(0, 0.10, 0.48), Props3D._make_std_mat(Color(1.0, 0.72, 0.22), 0.1, 0.0, null, Color(1.0, 0.65, 0.15), 8.0))
+		muzzle_flash = Props3D._add_sphere(model_root, 0.075, Vector3(0, 0.045, 0.30), Props3D._make_std_mat(Color(1.0, 0.72, 0.22), 0.1, 0.0, null, Color(1.0, 0.65, 0.15), 8.0))
 		muzzle_flash.visible = false
-		muzzle_light.position = Vector3(0, 0.11, 0.48)
+		muzzle_light.position = Vector3(0, 0.05, 0.31)
 		muzzle_light.light_color = Color(1.0, 0.6, 0.18)
 		muzzle_light.omni_range = 4.5
 		muzzle_light.light_energy = 0.0
-		add_child(muzzle_light)
+		model_root.add_child(muzzle_light)
 
-		hover_ring = Props3D._add_torus(self, 0.15, 0.175, Vector3(0, -0.02, 0.12), Props3D._make_std_mat(Color(1.0, 0.32, 0.28), 0.2, 0.2, null, Color(1.0, 0.22, 0.18), 3.0))
+		hover_ring = Props3D._add_torus(self, 0.14, 0.165, Vector3(0, -0.04, 0.08), Props3D._make_std_mat(Color(1.0, 0.32, 0.28), 0.2, 0.2, null, Color(1.0, 0.22, 0.18), 3.0))
 		hover_ring.visible = false
 
 		var col := CollisionShape3D.new()
 		var shape := BoxShape3D.new()
-		shape.size = Vector3(0.18, 0.28, 0.62)
+		shape.size = Vector3(0.16, 0.24, 0.48)
 		col.shape = shape
-		col.position = Vector3(0, 0.06, 0.12)
+		col.position = Vector3(0, 0.0, 0.06)
 		click_area.add_child(col)
 		click_area.set_meta("interact_kind", "REVOLVER")
 		add_child(click_area)
@@ -292,13 +268,14 @@ class RevolverNode extends Node3D:
 
 	func tick(dt: float) -> void:
 		hover_ring.visible = hovered
-		if spin_vel > 0.05:
-			cylinder.rotation.z += spin_vel * dt
+		if spin_vel > 0.05 and cylinder_node != null:
+			cylinder_node.rotation.z += spin_vel * dt
 			spin_vel *= exp(-dt * 3.8)
 		hammer_ang = lerpf(hammer_ang, 0.0, 1.0 - exp(-dt * 12.0))
-		hammer.rotation.x = hammer_ang
+		if hammer_node != null:
+			hammer_node.rotation.x = hammer_ang
 		recoil = lerpf(recoil, 0.0, 1.0 - exp(-dt * 9.0))
-		rotation.x = -recoil * 0.6
+		model_root.rotation.x = -recoil * 0.6
 
 		if flash_timer > 0.0:
 			flash_timer -= dt
@@ -332,55 +309,6 @@ class ChipStackNode extends Node3D:
 		var count: int = clampi(int(ceil(float(amount) / 110.0)), 0, chips.size())
 		for i in range(chips.size()):
 			chips[i].visible = i < count
-
-## ---------- DIEGETIC 3D BRASS TABLE PLACARD (Replaces 2D Corner Portrait Boxes!) ----------
-class BrassPlacardNode extends Node3D:
-	var name_label := Label3D.new()
-	var stats_label := Label3D.new()
-	var active_bar: MeshInstance3D
-
-	func setup() -> void:
-		var brass := Props3D._make_std_mat(Color(0.68, 0.49, 0.18), 0.44, 0.78)
-		var dark_plate := Props3D._make_std_mat(Color(0.04, 0.025, 0.02), 0.94, 0.04)
-		var base := Props3D._add_box(self, Vector3(0.44, 0.018, 0.11), Vector3(0, 0.009, 0), brass)
-		base.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-
-		var stand := Node3D.new()
-		stand.position = Vector3(0, 0.072, 0)
-		stand.rotation.x = -0.34
-		add_child(stand)
-		Props3D._add_box(stand, Vector3(0.42, 0.135, 0.016), Vector3.ZERO, brass)
-		Props3D._add_box(stand, Vector3(0.39, 0.112, 0.020), Vector3(0, 0, 0.002), dark_plate)
-		active_bar = Props3D._add_box(stand, Vector3(0.40, 0.012, 0.024), Vector3(0, 0.062, 0.003), Props3D._make_std_mat(Color(1.0, 0.84, 0.35), 0.2, 0.2, null, Color(1.0, 0.78, 0.25), 2.5))
-		active_bar.visible = false
-
-		name_label.position = Vector3(0, 0.024, 0.015)
-		name_label.pixel_size = 0.0014
-		name_label.font_size = 24
-		name_label.modulate = Color(0.96, 0.88, 0.70)
-		name_label.outline_size = 4
-		stand.add_child(name_label)
-
-		stats_label.position = Vector3(0, -0.022, 0.015)
-		stats_label.pixel_size = 0.0013
-		stats_label.font_size = 20
-		stats_label.modulate = Color(0.95, 0.74, 0.32)
-		stats_label.outline_size = 4
-		stand.add_child(stats_label)
-
-	func update_info(display_name: String, chips: int, shots: int, total: int, is_merchant: bool, is_acting: bool, alive: bool) -> void:
-		active_bar.visible = is_acting and alive
-		if not alive:
-			name_label.text = "%s [出局]" % display_name
-			name_label.modulate = Color(0.55, 0.45, 0.42)
-			stats_label.text = "—"
-			return
-		name_label.modulate = Color(1.0, 0.88, 0.48) if is_acting else Color(0.95, 0.88, 0.74)
-		name_label.text = ("★ %s · 掌柜" % display_name) if is_merchant else display_name
-		var dots := ""
-		for i in range(total):
-			dots += "○" if i < shots else "●"
-		stats_label.text = "$%d   %s" % [chips, dots]
 
 ## ---------- PHYSICAL 3D ILLUSTRATED TAROT CHEAT CARD ON TABLE ----------
 class TableCardNode extends Node3D:
@@ -432,30 +360,15 @@ class TableCardNode extends Node3D:
 			m.emission_energy_multiplier = 2.4 if armed else (1.6 if hovered and usable else 0.28)
 
 static func build_whiskey_glass() -> Node3D:
-	var g := Node3D.new()
-	var coaster := _make_std_mat(Color(0.72, 0.52, 0.20), 0.35, 0.85)
-	_add_cyl(g, 0.060, 0.064, 0.007, Vector3(0, 0.0035, 0), coaster, 18)
-
-	var glass := StandardMaterial3D.new()
-	glass.albedo_color = Color(0.92, 0.96, 1.0, 0.34)
-	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	glass.roughness = 0.08
-	glass.metallic = 0.12
-	_add_cyl(g, 0.046, 0.039, 0.105, Vector3(0, 0.058, 0), glass, 16)
-
-	var bourbon := _make_std_mat(Color(0.78, 0.40, 0.09), 0.15, 0.08, null, Color(0.45, 0.18, 0.02), 0.45)
-	_add_cyl(g, 0.041, 0.036, 0.050, Vector3(0, 0.034, 0), bourbon, 16)
-
-	var ice := _add_box(g, Vector3(0.028, 0.028, 0.028), Vector3(0.006, 0.055, -0.005), glass)
-	ice.rotation = Vector3(0.35, 0.5, 0.2)
-	return g
+	return _instantiate_glb("res://assets/models/props/whiskey_glass.glb")
 
 static func build_ashtray() -> Node3D:
-	var g := Node3D.new()
-	var brass := _make_std_mat(Color(0.76, 0.56, 0.22), 0.30, 0.88)
-	_add_torus(g, 0.056, 0.072, Vector3(0, 0.018, 0), brass)
-	_add_cyl(g, 0.065, 0.058, 0.016, Vector3(0, 0.008, 0), brass, 20)
-	var cigar := _add_cyl(g, 0.009, 0.008, 0.12, Vector3(0.024, 0.032, 0.008), _make_std_mat(Color(0.36, 0.21, 0.10), 0.88), 10)
-	cigar.rotation = Vector3(0.0, 0.45, PI * 0.5 - 0.12)
-	_add_sphere(g, 0.010, Vector3(-0.028, 0.025, 0.034), _make_std_mat(Color(1.0, 0.36, 0.1), 0.2, 0.0, null, Color(1.0, 0.35, 0.05), 3.8))
-	return g
+	return _instantiate_glb("res://assets/models/props/ashtray.glb")
+
+static func build_liquor_bottle(idx: int) -> Node3D:
+	var paths := [
+		"res://assets/models/props/bottle_whiskey.glb",
+		"res://assets/models/props/bottle_absinthe.glb",
+		"res://assets/models/props/bottle_wine.glb",
+	]
+	return _instantiate_glb(paths[idx % paths.size()])

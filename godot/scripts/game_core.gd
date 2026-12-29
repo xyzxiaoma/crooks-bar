@@ -25,7 +25,7 @@ const CHARACTERS := {
 		"species": "暴发户黑猪",
 		"tagline": "“哥还能坑你？这价我都亏哭了！”",
 		"portrait": "res://assets/characters/don-porky.jpg",
-		"model": "res://assets/models/don-porky.glb",
+		"model": "res://assets/models/rigged/don-porky.glb",
 		"suit_color": Color(0.14, 0.15, 0.18),
 		"ai": {"greed": 0.82, "bluff": 0.55, "risk": 0.65, "chaos": 0.35},
 		"quips": {
@@ -51,7 +51,7 @@ const CHARACTERS := {
 		"species": "焦虑尖叫公鸡",
 		"tagline": "“信我信我信我！绝对不是雷咯咯哒！”",
 		"portrait": "res://assets/characters/clucky.jpg",
-		"model": "res://assets/models/clucky.glb",
+		"model": "res://assets/models/rigged/clucky.glb",
 		"suit_color": Color(0.36, 0.24, 0.14),
 		"ai": {"greed": 0.45, "bluff": 0.40, "risk": 0.52, "chaos": 0.90},
 		"quips": {
@@ -77,7 +77,7 @@ const CHARACTERS := {
 		"species": "黑心古董红狐",
 		"tagline": "“亲爱的，这盒真是亏本让给你的~”",
 		"portrait": "res://assets/characters/madame-foxy.jpg",
-		"model": "res://assets/models/madame-foxy.glb",
+		"model": "res://assets/models/rigged/madame-foxy.glb",
 		"suit_color": Color(0.38, 0.10, 0.16),
 		"ai": {"greed": 0.58, "bluff": 0.92, "risk": 0.48, "chaos": 0.20},
 		"quips": {
@@ -103,7 +103,7 @@ const CHARACTERS := {
 		"species": "破产侦探柴犬",
 		"tagline": "“货真价实。爱买不买。”",
 		"portrait": "res://assets/characters/deadpan-shiba.jpg",
-		"model": "res://assets/models/deadpan-shiba.glb",
+		"model": "res://assets/models/rigged/deadpan-shiba.glb",
 		"suit_color": Color(0.45, 0.39, 0.29),
 		"ai": {"greed": 0.52, "bluff": 0.86, "risk": 0.44, "chaos": 0.15},
 		"quips": {
