@@ -1,0 +1,308 @@
+{
+  "license": "CC0 1.0 Universal (Public Domain) via Poly Haven (https://polyhaven.com)",
+  "hdri": {
+    "asset_id": "warm_bar",
+    "name": "Warm Bar",
+    "authors": {
+      "Greg Zaal": "Photography",
+      "Jarod Guest": "Processing"
+    },
+    "file": "hdri/speakeasy.hdr",
+    "size_bytes": 5816931,
+    "header_dims": "-Y 1024 +X 2048"
+  },
+  "textures": {
+    "brick": {
+      "asset_id": "red_brick_03",
+      "name": "Red Brick 03",
+      "authors": {
+        "Rob Tuytel": "All"
+      },
+      "normal_convention": "OpenGL (+Y / nor_gl)",
+      "maps": {
+        "albedo.jpg": {
+          "source_map": "Diffuse",
+          "dimensions": "2048x2048",
+          "mode": "RGB",
+          "size_bytes": 2969950
+        },
+        "normal.jpg": {
+          "source_map": "nor_gl",
+          "dimensions": "2048x2048",
+          "mode": "RGB",
+          "size_bytes": 3684630
+        },
+        "roughness.jpg": {
+          "source_map": "Rough",
+          "dimensions": "2048x2048",
+          "mode": "L",
+          "size_bytes": 1329161
+        }
+      }
+    },
+    "wood_floor": {
+      "asset_id": "dark_wooden_planks",
+      "name": "Dark Wooden Planks",
+      "authors": {
+        "Amal Kumar": "All"
+      },
+      "normal_convention": "OpenGL (+Y / nor_gl)",
+      "maps": {
+        "albedo.jpg": {
+          "source_map": "Diffuse",
+          "dimensions": "2048x2048",
+          "mode": "RGB",
+          "size_bytes": 2884395
+        },
+        "normal.jpg": {
+          "source_map": "nor_gl",
+          "dimensions": "2048x2048",
+          "mode": "RGB",
+          "size_bytes": 2930852
+        },
+        "roughness.jpg": {
+          "source_map": "Rough",
+          "dimensions": "2048x2048",
+          "mode": "L",
+          "size_bytes": 2737535
+        }
+      }
+    },
+    "mahogany": {
+      "asset_id": "rosewood_veneer1",
+      "name": "Rosewood Veneer1",
+      "authors": {
+        "Jenelle van Heerden": "All"
+      },
+      "normal_convention": "OpenGL (+Y / nor_gl)",
+      "maps": {
+        "albedo.jpg": {
+          "source_map": "Diffuse",
+          "dimensions": "2048x2048",
+          "mode": "RGB",
+          "size_bytes": 3294736
+        },
+        "normal.jpg": {
+          "source_map": "nor_gl",
+          "dimensions": "2048x2048",
+          "mode": "RGB",
+          "size_bytes": 1569067
+        },
+        "roughness.jpg": {
+          "source_map": "Rough",
+          "dimensions": "2048x2048",
+          "mode": "L",
+          "size_bytes": 947107
+        }
+      }
+    },
+    "leather": {
+      "asset_id": "brown_leather",
+      "name": "Brown Leather",
+      "authors": {
+        "Rob Tuytel": "All"
+      },
+      "normal_convention": "OpenGL (+Y / nor_gl)",
+      "maps": {
+        "albedo.jpg": {
+          "source_map": "Diffuse",
+          "dimensions": "2048x2048",
+          "mode": "RGB",
+          "size_bytes": 2137518
+        },
+        "normal.jpg": {
+          "source_map": "nor_gl",
+          "dimensions": "2048x2048",
+          "mode": "RGB",
+          "size_bytes": 3030702
+        },
+        "roughness.jpg": {
+          "source_map": "Rough",
+          "dimensions": "2048x2048",
+          "mode": "L",
+          "size_bytes": 2801956
+        }
+      }
+    },
+    "felt": {
+      "asset_id": "cotton_jersey",
+      "name": "Cotton Jersey",
+      "authors": {
+        "colormass": "Photography",
+        "Rico Cilliers": "Processing"
+      },
+      "normal_convention": "OpenGL (+Y / nor_gl)",
+      "maps": {
+        "albedo.jpg": {
+          "source_map": "Diffuse",
+          "dimensions": "2048x2048",
+          "mode": "RGB",
+          "size_bytes": 1205090
+        },
+        "normal.jpg": {
+          "source_map": "nor_gl",
+          "dimensions": "2048x2048",
+          "mode": "RGB",
+          "size_bytes": 1107611
+        },
+        "roughness.jpg": {
+          "source_map": "Rough",
+          "dimensions": "2048x2048",
+          "mode": "L",
+          "size_bytes": 2106396
+        }
+      }
+    }
+  },
+  "models": {
+    "vintage_oil_lamp": {
+      "asset_id": "vintage_oil_lamp",
+      "name": "Vintage Oil Lamp",
+      "authors": {
+        "Monsta3D": "All"
+      },
+      "file": "models/vintage_oil_lamp.glb",
+      "min": [
+        -0.11,
+        -0.0,
+        -0.11
+      ],
+      "max": [
+        0.11,
+        0.8016,
+        0.11
+      ],
+      "size": [
+        0.22,
+        0.8016,
+        0.22
+      ],
+      "vertices": 4464,
+      "mesh_instances": 3,
+      "materials": 3,
+      "images": 8,
+      "has_skins": false,
+      "has_animations": false,
+      "embedded_image_dims": [
+        "1024x1024",
+        "1024x1024",
+        "1024x1024",
+        "1024x1024",
+        "1024x1024",
+        "1024x1024",
+        "1024x1024",
+        "1024x1024"
+      ],
+      "glb_size_bytes": 2159576
+    },
+    "industrial_wall_sconce": {
+      "asset_id": "industrial_wall_sconce",
+      "name": "Industrial Wall Sconce",
+      "authors": {
+        "Ulan Cabanilla": "All"
+      },
+      "file": "models/industrial_wall_sconce.glb",
+      "min": [
+        -0.0737,
+        -0.0195,
+        0.007
+      ],
+      "max": [
+        0.0767,
+        0.3223,
+        0.2585
+      ],
+      "size": [
+        0.1503,
+        0.3418,
+        0.2516
+      ],
+      "vertices": 6753,
+      "mesh_instances": 1,
+      "materials": 2,
+      "images": 5,
+      "has_skins": false,
+      "has_animations": false,
+      "embedded_image_dims": [
+        "1024x1024",
+        "1024x1024",
+        "1024x1024",
+        "1024x1024",
+        "1024x1024"
+      ],
+      "glb_size_bytes": 2385040
+    },
+    "bar_chair_round_01": {
+      "asset_id": "bar_chair_round_01",
+      "name": "Bar Chair Round 01",
+      "authors": {
+        "Dairon Sanchez": "All"
+      },
+      "file": "models/bar_chair_round_01.glb",
+      "min": [
+        -0.2287,
+        0.0,
+        -0.2444
+      ],
+      "max": [
+        0.2544,
+        0.7506,
+        0.2416
+      ],
+      "size": [
+        0.4832,
+        0.7505,
+        0.486
+      ],
+      "vertices": 29091,
+      "mesh_instances": 1,
+      "materials": 1,
+      "images": 3,
+      "has_skins": false,
+      "has_animations": false,
+      "embedded_image_dims": [
+        "1024x1024",
+        "1024x1024",
+        "1024x1024"
+      ],
+      "glb_size_bytes": 2811300
+    },
+    "mantel_clock_01": {
+      "asset_id": "mantel_clock_01",
+      "name": "Mantel Clock 01",
+      "authors": {
+        "Yann Kervran": "Rigging",
+        "Rico Cilliers": "Modeling & Texturing"
+      },
+      "file": "models/mantel_clock_01.glb",
+      "min": [
+        -0.1712,
+        0.0005,
+        -0.0631
+      ],
+      "max": [
+        0.1712,
+        0.1609,
+        0.0631
+      ],
+      "size": [
+        0.3423,
+        0.1605,
+        0.1262
+      ],
+      "vertices": 15236,
+      "mesh_instances": 2,
+      "materials": 2,
+      "images": 4,
+      "has_skins": false,
+      "has_animations": false,
+      "embedded_image_dims": [
+        "1024x1024",
+        "1024x1024",
+        "1024x1024",
+        "1024x1024"
+      ],
+      "glb_size_bytes": 3125640
+    }
+  }
+}

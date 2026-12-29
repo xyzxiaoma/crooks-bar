@@ -1,8 +1,9 @@
 class_name UiAssets
 extends RefCounted
 
-## Modern dark-cinema Steam UI styles & bundled vintage serif font for Crook's Bar.
-## Clean smoked-glass + hairline antique-brass aesthetic (zero chunky RPG frames!).
+## Liar's Bar-inspired dark-cinema Steam UI styling for Crook's Bar.
+## Pure keyboard-first keycap badges, crisp high-contrast serif typography,
+## and zero web-app clutter.
 
 static var _font_cache: Font = null
 static var _tex_cache: Dictionary = {}
@@ -20,8 +21,6 @@ static func get_game_font() -> Font:
 		return _font_cache
 	return ThemeDB.fallback_font
 
-## Flood-fills exterior black pixels from the 4 borders into transparent alpha
-## (used for the hanging wooden signboard logo on the Title Screen).
 static func load_cutout_texture(res_path: String, threshold: float = 0.065) -> ImageTexture:
 	if _tex_cache.has(res_path):
 		return _tex_cache[res_path]
@@ -44,7 +43,6 @@ static func load_cutout_texture(res_path: String, threshold: float = 0.065) -> I
 	var h := img.get_height()
 	var visited := PackedByteArray()
 	visited.resize(w * h)
-
 	var queue := PackedInt32Array()
 	var head := 0
 
@@ -100,28 +98,40 @@ static func load_cutout_texture(res_path: String, threshold: float = 0.065) -> I
 				if y > max_y: max_y = y
 
 	if max_x > min_x and max_y > min_y:
-		var rect := Rect2i(min_x, min_y, max_x - min_x + 1, max_y - min_y + 1)
-		img = img.get_region(rect)
+		img = img.get_region(Rect2i(min_x, min_y, max_x - min_x + 1, max_y - min_y + 1))
 
 	var out := ImageTexture.create_from_image(img)
 	_tex_cache[res_path] = out
 	return out
 
-## Sleek dark-smoked glass button with razor-thin antique-gold hairline border (Liar's Bar / Steam style)
-static func make_cinema_btn_style(accent: Color = Color(0.86, 0.70, 0.36), hovered := false, disabled := false, pad_h := 24.0, pad_v := 10.0) -> StyleBoxFlat:
+## Tactile engraved physical keycap badge (Liar's Bar bottom-right prompt legend)
+static func make_keycap_style(accent: Color = Color(0.95, 0.88, 0.72), highlight := false) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(accent.r * 0.25 + 0.06, accent.g * 0.20 + 0.04, accent.b * 0.14 + 0.03, 0.92) if highlight else Color(0.08, 0.065, 0.055, 0.88)
+	sb.border_color = Color(accent.r, accent.g, accent.b, 0.90 if highlight else 0.65)
+	sb.set_border_width_all(1)
+	sb.border_width_bottom = 3
+	sb.set_corner_radius_all(4)
+	sb.content_margin_left = 10.0
+	sb.content_margin_right = 10.0
+	sb.content_margin_top = 4.0
+	sb.content_margin_bottom = 5.0
+	return sb
+
+static func make_cinema_btn_style(accent: Color = Color(0.88, 0.72, 0.38), hovered := false, disabled := false, pad_h := 24.0, pad_v := 10.0) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	if disabled:
 		sb.bg_color = Color(0.05, 0.04, 0.035, 0.48)
 		sb.border_color = Color(0.45, 0.40, 0.34, 0.25)
 		sb.set_border_width_all(1)
 	elif hovered:
-		sb.bg_color = Color(accent.r * 0.22 + 0.05, accent.g * 0.18 + 0.035, accent.b * 0.14 + 0.025, 0.90)
-		sb.border_color = Color(accent.r, accent.g, accent.b, 0.92)
+		sb.bg_color = Color(accent.r * 0.24 + 0.06, accent.g * 0.19 + 0.04, accent.b * 0.14 + 0.03, 0.92)
+		sb.border_color = Color(accent.r, accent.g, accent.b, 0.95)
 		sb.set_border_width_all(1)
 		sb.border_width_bottom = 2
 	else:
-		sb.bg_color = Color(0.055, 0.042, 0.032, 0.78)
-		sb.border_color = Color(accent.r, accent.g, accent.b, 0.42)
+		sb.bg_color = Color(0.05, 0.038, 0.03, 0.82)
+		sb.border_color = Color(accent.r, accent.g, accent.b, 0.45)
 		sb.set_border_width_all(1)
 	sb.set_corner_radius_all(3)
 	sb.content_margin_left = pad_h
@@ -130,24 +140,22 @@ static func make_cinema_btn_style(accent: Color = Color(0.86, 0.70, 0.36), hover
 	sb.content_margin_bottom = pad_v
 	return sb
 
-## Lower-third translucent cinema ribbon (used for Rent Night so Landlord Owl stays 100% unobstructed!)
 static func make_cinema_ribbon_style() -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.035, 0.024, 0.018, 0.86)
-	sb.border_color = Color(0.86, 0.68, 0.34, 0.45)
+	sb.bg_color = Color(0.028, 0.020, 0.014, 0.88)
+	sb.border_color = Color(0.90, 0.74, 0.40, 0.50)
 	sb.border_width_top = 1
 	sb.border_width_bottom = 1
-	sb.content_margin_left = 42.0
-	sb.content_margin_right = 42.0
+	sb.content_margin_left = 44.0
+	sb.content_margin_right = 44.0
 	sb.content_margin_top = 20.0
 	sb.content_margin_bottom = 22.0
 	return sb
 
-## Calm editorial dark-smoke modal sheet (for Rules & Game Over — zero boxy RPG frame!)
 static func make_cinema_sheet_style() -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.045, 0.032, 0.024, 0.90)
-	sb.border_color = Color(0.86, 0.68, 0.34, 0.38)
+	sb.bg_color = Color(0.038, 0.028, 0.020, 0.94)
+	sb.border_color = Color(0.90, 0.74, 0.40, 0.45)
 	sb.set_border_width_all(1)
 	sb.set_corner_radius_all(4)
 	sb.content_margin_left = 44.0
