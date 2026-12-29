@@ -78,7 +78,6 @@ class MysteryBoxNode extends Node3D:
 	var inner_light := OmniLight3D.new()
 	var item_nodes: Dictionary = {}
 	var spark_mesh: MeshInstance3D
-	var hover_ring: MeshInstance3D
 	var click_area := Area3D.new()
 
 	var target_pos := Vector3.ZERO
@@ -96,10 +95,6 @@ class MysteryBoxNode extends Node3D:
 			lid_pivot = found as Node3D
 
 		var brass := Props3D._make_std_mat(Color(0.84, 0.64, 0.25), 0.30, 0.88)
-
-		# Subtle hover halo ring on tabletop
-		hover_ring = Props3D._add_torus(self, 0.25, 0.285, Vector3(0, 0.008, 0), Props3D._make_std_mat(Color(1.0, 0.84, 0.42), 0.2, 0.2, null, Color(1.0, 0.8, 0.35), 2.2))
-		hover_ring.visible = false
 
 		# Clickable Area3D collider for direct mouse interaction
 		var col := CollisionShape3D.new()
@@ -175,13 +170,13 @@ class MysteryBoxNode extends Node3D:
 
 	func tick(dt: float, elapsed: float) -> void:
 		var s := 1.0 - exp(-dt * 7.5)
-		position = position.lerp(target_pos, s)
+		var lift_pos := target_pos + (Vector3(0, 0.012, 0) if hovered else Vector3.ZERO)
+		position = position.lerp(lift_pos, s)
 		rotation.y = lerp_angle(rotation.y, target_yaw, s)
 		var lid_ang := 0.0
 		if lid_pivot != null:
 			lid_pivot.rotation.x = lerpf(lid_pivot.rotation.x, target_lid_rad, 1.0 - exp(-dt * 9.0))
 			lid_ang = lid_pivot.rotation.x
-		hover_ring.visible = hovered
 
 		var open_f: float = clampf(absf(lid_ang) / 1.1, 0.0, 1.0)
 		var show_inside := absf(lid_ang) > 0.04
@@ -212,7 +207,6 @@ class RevolverNode extends Node3D:
 	var muzzle_flash: MeshInstance3D
 	var muzzle_light := OmniLight3D.new()
 	var click_area := Area3D.new()
-	var hover_ring: MeshInstance3D
 
 	var spin_vel := 0.0
 	var recoil := 0.0
@@ -223,8 +217,8 @@ class RevolverNode extends Node3D:
 	func setup() -> void:
 		add_child(model_root)
 		var glb := Props3D._instantiate_glb("res://assets/models/props/revolver.glb")
-		# Slightly compact hand-prop scale (0.78x of 0.53m = 0.41m classic heavy Colt)
-		glb.scale = Vector3(0.78, 0.78, 0.78)
+		# Compact authentic hand-prop scale (0.76x of 0.53m = 0.40m classic Colt Peacemaker)
+		glb.scale = Vector3(0.76, 0.76, 0.76)
 		model_root.add_child(glb)
 
 		var c := glb.find_child("Cylinder", true, false)
@@ -242,12 +236,9 @@ class RevolverNode extends Node3D:
 		muzzle_light.light_energy = 0.0
 		model_root.add_child(muzzle_light)
 
-		hover_ring = Props3D._add_torus(self, 0.14, 0.165, Vector3(0, -0.04, 0.08), Props3D._make_std_mat(Color(1.0, 0.32, 0.28), 0.2, 0.2, null, Color(1.0, 0.22, 0.18), 3.0))
-		hover_ring.visible = false
-
 		var col := CollisionShape3D.new()
 		var shape := BoxShape3D.new()
-		shape.size = Vector3(0.16, 0.24, 0.48)
+		shape.size = Vector3(0.22, 0.28, 0.52)
 		col.shape = shape
 		col.position = Vector3(0, 0.0, 0.06)
 		click_area.add_child(col)
@@ -267,11 +258,12 @@ class RevolverNode extends Node3D:
 		flash_timer = 0.20
 
 	func tick(dt: float) -> void:
-		hover_ring.visible = hovered
 		if spin_vel > 0.05 and cylinder_node != null:
 			cylinder_node.rotation.z += spin_vel * dt
 			spin_vel *= exp(-dt * 3.8)
-		hammer_ang = lerpf(hammer_ang, 0.0, 1.0 - exp(-dt * 12.0))
+		# Cock hammer slightly back when hovered in Roulette!
+		var target_hammer := -0.34 if hovered else 0.0
+		hammer_ang = lerpf(hammer_ang, target_hammer, 1.0 - exp(-dt * 12.0))
 		if hammer_node != null:
 			hammer_node.rotation.x = hammer_ang
 		recoil = lerpf(recoil, 0.0, 1.0 - exp(-dt * 9.0))

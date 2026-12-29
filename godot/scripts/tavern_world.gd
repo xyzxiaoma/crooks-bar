@@ -54,6 +54,12 @@ const SEATS := [
 ]
 
 var camera := Camera3D.new()
+var fp_roulette_pivot := Node3D.new()
+var fp_arm_holder := Node3D.new()
+var fp_revolver_mount := Node3D.new()
+var fp_light := OmniLight3D.new()
+var fp_raise_t := 0.0
+
 var lamp_pivot := Node3D.new()
 var main_lamp_light := SpotLight3D.new()
 var mystery_box := Props3D.MysteryBoxNode.new()
@@ -91,11 +97,16 @@ var current_pitch := -0.16
 
 var hovered_prompt: String = ""
 var hovered_meta: Dictionary = {}
+var hovered_opponent_id: String = ""
+var _active_actor_id: String = ""
 var _human_is_merchant := false
 var _human_is_buyer := false
 var _human_is_sniper := false
 var _human_is_roulette := false
+var _any_roulette := false
 var _revolver_attached_pid := ""
+var _revolver_in_fp := false
+var current_fov := 54.0
 
 func _ready() -> void:
 	wood_tex = ProceduralTextures.make_wood_texture()
@@ -124,44 +135,59 @@ func _build_environment() -> void:
 	var world_env := WorldEnvironment.new()
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.06, 0.035, 0.025)
+	env.background_color = Color(0.035, 0.020, 0.014)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.45, 0.30, 0.19)
-	env.ambient_light_energy = 0.52
+	env.ambient_light_color = Color(0.42, 0.27, 0.16)
+	env.ambient_light_energy = 0.24
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 0.98
+	env.tonemap_exposure = 0.96
 	env.ssao_enabled = true
-	env.ssao_radius = 0.55
-	env.ssao_intensity = 1.65
+	env.ssao_radius = 0.60
+	env.ssao_intensity = 1.90
 	env.glow_enabled = true
-	env.glow_intensity = 0.42
-	env.glow_bloom = 0.05
-	env.glow_hdr_threshold = 1.35
+	env.glow_intensity = 0.34
+	env.glow_bloom = 0.03
+	env.glow_hdr_threshold = 1.45
 	env.volumetric_fog_enabled = true
-	env.volumetric_fog_density = 0.024
-	env.volumetric_fog_albedo = Color(0.95, 0.72, 0.44)
-	env.volumetric_fog_emission = Color(0.04, 0.025, 0.015)
+	env.volumetric_fog_density = 0.022
+	env.volumetric_fog_albedo = Color(0.95, 0.70, 0.42)
+	env.volumetric_fog_emission = Color(0.025, 0.015, 0.008)
 	world_env.environment = env
 	add_child(world_env)
 
 func _build_camera() -> void:
 	camera.fov = 54.0
-	camera.near = 0.08
+	camera.near = 0.05
 	camera.far = 30.0
 	camera.position = current_cam_pos
 	camera.current = true
 	add_child(camera)
 
+	# First-person Roulette rig mounted on camera: lifts right hand + revolver straight up to player's temple!
+	fp_roulette_pivot.visible = false
+	camera.add_child(fp_roulette_pivot)
+	fp_roulette_pivot.add_child(fp_arm_holder)
+	fp_roulette_pivot.add_child(fp_revolver_mount)
+
+	if ResourceLoader.exists("res://assets/models/rigged/fp_revolver_arm.glb"):
+		var fp_arm := Props3D._instantiate_glb("res://assets/models/rigged/fp_revolver_arm.glb")
+		# Match RevolverNode's internal 0.76x glb scale so gloved fingers & index trigger finger align to the millimeter!
+		fp_arm.scale = Vector3(0.76, 0.76, 0.76)
+		fp_arm_holder.add_child(fp_arm)
+	fp_revolver_mount.position = Vector3(0.0, 0.095 * 0.76, 0.102 * 0.76)
+
+	fp_light.position = Vector3(0.08, 0.04, -0.20)
+	fp_light.light_color = Color(1.0, 0.84, 0.58)
+	fp_light.light_energy = 1.85
+	fp_light.omni_range = 1.8
+	fp_light.visible = false
+	camera.add_child(fp_light)
+
 func _build_tavern_room() -> void:
-	var brick_tex := ProceduralTextures.make_brick_texture()
-
-	var floor_mat := Props3D._make_std_mat(Color(0.24, 0.14, 0.09), 0.78, 0.05, wood_tex)
+	var floor_mat := Props3D._make_std_mat(Color(0.20, 0.12, 0.075), 0.76, 0.05, wood_tex)
 	floor_mat.uv1_scale = Vector3(6, 6, 1)
-	var wall_mat := Props3D._make_std_mat(Color(0.54, 0.33, 0.25), 0.86, 0.02, brick_tex)
-	wall_mat.uv1_scale = Vector3(4, 2.5, 1)
-	var brass_mat := Props3D._make_std_mat(Color(0.80, 0.60, 0.24), 0.32, 0.86)
 
-	# Floor
+	# Dark plank hardwood floor
 	var floor_m := MeshInstance3D.new()
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(14.0, 14.0)
@@ -184,46 +210,99 @@ func _build_tavern_room() -> void:
 
 	_build_particles()
 
-	# Enclosed Cozy Brick & Wood-Paneled Pub Walls
-	var back_wall := Props3D._add_box(self, Vector3(11.0, 5.5, 0.12), Vector3(0, 2.75, -3.75), wall_mat)
-	back_wall.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	Props3D._add_box(self, Vector3(0.12, 5.5, 9.0), Vector3(-4.4, 2.75, -0.3), wall_mat)
-	Props3D._add_box(self, Vector3(0.12, 5.5, 9.0), Vector3(4.4, 2.75, -0.3), wall_mat)
-	Props3D._add_box(self, Vector3(10.8, 1.25, 0.16), Vector3(0, 0.62, -3.68), wood_mat)
+	# --- BLENDER 3D SPEAKEASY ARCHITECTURE (Wainscoted Brick Walls, Coffered Ceiling, Victorian Back Bar) ---
+	# Back wall: 3 seamless 3.0m architectural bays
+	for bx in [-3.0, 0.0, 3.0]:
+		var wb := Props3D._instantiate_glb("res://assets/models/env/tavern_wall_bay.glb")
+		wb.position = Vector3(bx, 0.0, -3.75)
+		add_child(wb)
 
-	# Back Bar Counter
-	Props3D._add_box(self, Vector3(5.6, 1.02, 0.62), Vector3(0, 0.51, -2.72), wood_mat)
-	Props3D._add_box(self, Vector3(5.76, 0.055, 0.72), Vector3(0, 1.03, -2.72), brass_mat)
+	# Left & Right walls: 3 seamless bays each
+	for bz in [-2.25, 0.75, 3.75]:
+		var wl := Props3D._instantiate_glb("res://assets/models/env/tavern_wall_bay.glb")
+		wl.position = Vector3(-4.40, 0.0, bz)
+		wl.rotation.y = PI * 0.5
+		add_child(wl)
 
-	# Liquor Shelves with Blender-Sculpted Vintage Bottles & Blender Brass Wall Sconces!
+		var wr := Props3D._instantiate_glb("res://assets/models/env/tavern_wall_bay.glb")
+		wr.position = Vector3(4.40, 0.0, bz)
+		wr.rotation.y = -PI * 0.5
+		add_child(wr)
+
+	# Coffered oak ceiling rafters + iron strap brackets + octagonal chandelier medallion
+	var ceiling := Props3D._instantiate_glb("res://assets/models/env/ceiling_beams.glb")
+	ceiling.position = Vector3(0.0, 3.92, 0.0)
+	add_child(ceiling)
+
+	# Hero Victorian Mahogany Back-Bar Counter, Arched Smoked Mirror, Cash Register & Glassware
+	var back_bar := Props3D._instantiate_glb("res://assets/models/env/back_bar_cabinet.glb")
+	back_bar.position = Vector3(0.0, 0.0, -2.72)
+	add_child(back_bar)
+
+	# Framed Chiaroscuro Speakeasy Oil Paintings on Left & Right Walls
+	var art_l := Props3D._instantiate_glb("res://assets/models/env/wall_frame_art.glb")
+	art_l.position = Vector3(-4.26, 2.24, -1.25)
+	art_l.rotation.y = PI * 0.5
+	add_child(art_l)
+
+	var art_r := Props3D._instantiate_glb("res://assets/models/env/wall_frame_art.glb")
+	art_r.position = Vector3(4.26, 2.24, -1.25)
+	art_r.rotation.y = -PI * 0.5
+	add_child(art_r)
+
+	# Stacked Iron-Hooped Bourbon Barrels & Brass Spittoons in Rear Corners
+	var barrels_l := Props3D._instantiate_glb("res://assets/models/env/oak_barrels.glb")
+	barrels_l.position = Vector3(-3.55, 0.0, -2.95)
+	barrels_l.rotation.y = 0.55
+	add_child(barrels_l)
+
+	var barrels_r := Props3D._instantiate_glb("res://assets/models/env/oak_barrels.glb")
+	barrels_r.position = Vector3(3.55, 0.0, -2.95)
+	barrels_r.rotation.y = -0.55
+	add_child(barrels_r)
+
+	# Stock both lower (Y=1.565) & upper (Y=2.045) Back-Bar Shelves with Vintage Bottles + Wall Sconces
 	for side in [-1.0, 1.0]:
-		Props3D._add_box(self, Vector3(1.88, 0.055, 0.34), Vector3(side * 1.72, 1.54, -3.52), wood_mat)
 		for b in range(5):
-			var bx: float = side * (1.02 + b * 0.35)
+			var bx: float = side * (1.12 + b * 0.34)
 			var bottle := Props3D.build_liquor_bottle(b + (1 if side > 0 else 0))
-			bottle.position = Vector3(bx, 1.57, -3.50)
+			bottle.position = Vector3(bx, 1.565, -3.52)
 			bottle.rotation.y = randf_range(-0.35, 0.35)
 			add_child(bottle)
+		for b2 in range(4):
+			var bx2: float = side * (1.22 + b2 * 0.38)
+			var bottle2 := Props3D.build_liquor_bottle(b2 + 2 + (1 if side < 0 else 0))
+			bottle2.position = Vector3(bx2, 2.045, -3.52)
+			bottle2.rotation.y = randf_range(-0.35, 0.35)
+			add_child(bottle2)
+
+		# Warm shelf accent glow illuminating bottles, cash register & hanging wineglasses
+		var shelf_glow := OmniLight3D.new()
+		shelf_glow.position = Vector3(side * 1.75, 1.80, -3.05)
+		shelf_glow.light_color = Color(1.0, 0.70, 0.34)
+		shelf_glow.light_energy = 0.95
+		shelf_glow.omni_range = 3.2
+		add_child(shelf_glow)
 
 		# Blender-Sculpted Vintage Wall Sconce
 		var sc := Props3D._instantiate_glb("res://assets/models/props/wall_sconce.glb")
-		sc.position = Vector3(side * 2.48, 2.28, -3.68)
+		sc.position = Vector3(side * 2.48, 2.52, -3.64)
 		add_child(sc)
 		var sl := OmniLight3D.new()
-		sl.position = Vector3(side * 2.48, 2.38, -3.32)
+		sl.position = Vector3(side * 2.48, 2.58, -3.28)
 		sl.light_color = Color(1.0, 0.68, 0.32)
 		sl.light_energy = 1.65
-		sl.omni_range = 5.5
+		sl.omni_range = 5.6
 		add_child(sl)
 
-	# Transparent-Blended CROOK'S BAR Neon Sign (Black-Knockout Shader)
+	# Transparent-Blended CROOK'S BAR Neon Sign (Black-Knockout Shader, cleanly proud of 3D brick!)
 	var neon_tex := load("res://assets/branding/logo-neon-tavern.jpg") as Texture2D
 	if neon_tex != null:
 		var sign_mesh := MeshInstance3D.new()
 		var quad := QuadMesh.new()
-		quad.size = Vector2(2.40, 1.35)
+		quad.size = Vector2(2.36, 1.33)
 		sign_mesh.mesh = quad
-		sign_mesh.position = Vector3(0.0, 2.88, -3.65)
+		sign_mesh.position = Vector3(0.0, 2.94, -3.56)
 		var sh := Shader.new()
 		sh.code = """
 shader_type spatial;
@@ -484,18 +563,18 @@ func setup_players(players: Array) -> void:
 		speech_lbl.visible = false
 		root.add_child(speech_lbl)
 
-		# Clean floating diegetic serif nameplate cleanly above opponent's crown
+		# Clean floating diegetic serif nameplate (HIDDEN at rest; revealed ONLY when active, hovered, or sniping!)
 		var tag_lbl := Label3D.new()
 		tag_lbl.font = game_font
-		var tag_y := 1.82 if seat_i == 2 else 1.84
-		tag_lbl.position = Vector3(0, tag_y, 0.10)
+		var tag_y := 1.72 if seat_i == 2 else 1.70
+		tag_lbl.position = Vector3(0, tag_y, 0.22)
 		tag_lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		tag_lbl.pixel_size = 0.0017
-		tag_lbl.font_size = 24
-		tag_lbl.modulate = Color(0.96, 0.85, 0.56)
-		tag_lbl.outline_modulate = Color(0.04, 0.02, 0.01, 0.96)
-		tag_lbl.outline_size = 11
-		tag_lbl.visible = not is_title_mode
+		tag_lbl.pixel_size = 0.0015
+		tag_lbl.font_size = 22
+		tag_lbl.modulate = Color(0.96, 0.86, 0.60, 0.92)
+		tag_lbl.outline_modulate = Color(0.03, 0.015, 0.01, 0.94)
+		tag_lbl.outline_size = 9
+		tag_lbl.visible = false
 		root.add_child(tag_lbl)
 		nameplates_3d[p["id"]] = tag_lbl
 
@@ -523,7 +602,7 @@ func setup_players(players: Array) -> void:
 		}
 
 func _detach_revolver_to_world() -> void:
-	if _revolver_attached_pid == "":
+	if _revolver_attached_pid == "" and not _revolver_in_fp:
 		return
 	var par := revolver.get_parent()
 	if par != null and par != revolver_world_holder:
@@ -533,6 +612,24 @@ func _detach_revolver_to_world() -> void:
 	revolver.rotation = Vector3.ZERO
 	revolver.scale = Vector3.ONE
 	_revolver_attached_pid = ""
+	_revolver_in_fp = false
+	fp_roulette_pivot.visible = false
+	fp_light.visible = false
+
+func _attach_revolver_to_fp() -> void:
+	if _revolver_in_fp:
+		fp_roulette_pivot.visible = true
+		return
+	_detach_revolver_to_world()
+	revolver_world_holder.remove_child(revolver)
+	fp_revolver_mount.add_child(revolver)
+	revolver.position = Vector3.ZERO
+	revolver.rotation = Vector3.ZERO
+	revolver.scale = Vector3.ONE
+	fp_roulette_pivot.visible = true
+	fp_light.visible = true
+	fp_raise_t = 0.0
+	_revolver_in_fp = true
 
 func _attach_revolver_to_hand(pid: String) -> void:
 	if not char_rigs.has(pid):
@@ -547,10 +644,10 @@ func _attach_revolver_to_hand(pid: String) -> void:
 	_detach_revolver_to_world()
 	revolver_world_holder.remove_child(revolver)
 	attach.add_child(revolver)
-	# Orient revolver grip cleanly in character's raised Hand_R with barrel pointing inward at temple!
-	revolver.position = Vector3(0.02, 0.04, 0.02)
-	revolver.rotation = Vector3(0.25, PI * 0.42, 0.0)
-	revolver.scale = Vector3(0.86, 0.86, 0.86)
+	# Orient revolver grip cleanly in character's raised Hand_R with muzzle pressed toward temple!
+	revolver.position = Vector3(0.03, 0.03, 0.02)
+	revolver.rotation = Vector3(0.28, PI * 0.46, 0.06)
+	revolver.scale = Vector3(0.84, 0.84, 0.84)
 	_revolver_attached_pid = pid
 
 func show_speech(actor_id: String, text: String) -> void:
@@ -574,29 +671,31 @@ func sync_from_core(core: GameCore, draft_use_swap: bool) -> void:
 	_human_is_buyer = core.phase == "BUYER_DECISION" and core.current_buyer_id == "p0"
 	_human_is_sniper = core.phase == "SNIPE_TARGET" and core.snipe_shooter_id == "p0"
 	_human_is_roulette = core.phase == "ROULETTE" and core.roulette_target_id == "p0"
+	_any_roulette = (core.phase == "ROULETTE")
+
+	_active_actor_id = ""
+	if core.phase == "MERCHANT_PEEK_AND_PRICE":
+		_active_actor_id = core.merchant_id
+	elif core.phase == "BUYER_DECISION":
+		_active_actor_id = core.current_buyer_id
+	elif core.phase == "ROULETTE":
+		_active_actor_id = core.roulette_target_id
+	elif core.phase == "SNIPE_TARGET":
+		_active_actor_id = core.snipe_shooter_id
 
 	for p in core.players:
 		if chip_stacks.has(p["id"]):
 			chip_stacks[p["id"]].set_amount(int(p["chips"]))
 		if nameplates_3d.has(p["id"]):
 			var tag: Label3D = nameplates_3d[p["id"]]
-			tag.visible = not is_title_mode
-			var acting: bool = (
-				(core.phase == "MERCHANT_PEEK_AND_PRICE" and p["id"] == core.merchant_id)
-				or (core.phase == "BUYER_DECISION" and p["id"] == core.current_buyer_id)
-				or (core.phase == "ROULETTE" and p["id"] == core.roulette_target_id)
-				or (core.phase == "SNIPE_TARGET" and p["id"] == core.snipe_shooter_id)
-			)
 			if not p["alive"]:
 				tag.text = "%s · 出局" % p["name"]
-				tag.modulate = Color(0.55, 0.45, 0.42, 0.7)
+				tag.modulate = Color(0.55, 0.46, 0.42, 0.72)
 			else:
-				var dots := ""
-				for di in range(int(p["total_chambers"])):
-					dots += "○" if di < int(p["shots_fired"]) else "●"
-				var prefix := "◆ 掌柜 " if p["id"] == core.merchant_id else ""
-				tag.text = "%s%s\n$%d   %s" % [prefix, p["name"], int(p["chips"]), dots]
-				tag.modulate = Color(1.0, 0.88, 0.46) if acting else Color(0.94, 0.86, 0.72, 0.92)
+				var odds := GameCore.get_odds_text(p)
+				var prefix := "◆ " if p["id"] == core.merchant_id else ""
+				tag.text = "%s%s  $%d  %s" % [prefix, p["name"], int(p["chips"]), odds]
+				tag.modulate = Color(1.0, 0.90, 0.54) if p["id"] == _active_actor_id else Color(0.92, 0.86, 0.74, 0.90)
 		if not p["alive"] and char_rigs.has(p["id"]):
 			char_rigs[p["id"]]["mood"] = "dead"
 
@@ -656,15 +755,16 @@ func sync_from_core(core: GameCore, draft_use_swap: bool) -> void:
 			var t_layout: Dictionary = SEATS[t_seat]
 			revolver.visible = true
 			if t_seat == 0:
-				_detach_revolver_to_world()
-				revolver.position = t_layout["revolver"]
-				revolver.rotation = Vector3(0, t_layout["rot_y"] + PI, 0)
+				# Human holds Revolver in first-person right hand aimed squarely at own temple!
+				_attach_revolver_to_fp()
+				_focus_heads(cam_base_pos)
+				cam_focus_bias = Vector2(0.0, -0.04)
 			else:
-				# Attach the 3D Revolver directly into the opponent's raised right hand!
+				# Opponent raises right hand holding Revolver directly to their temple!
 				_attach_revolver_to_hand(tid)
-			set_mood(tid, "shiver", 4.5)
-			_focus_heads(t_layout["pos"])
-			cam_focus_bias = Vector2(0.0, -0.18) if t_seat == 0 else _bias_toward(t_layout["pos"])
+				set_mood(tid, "shiver", 4.5)
+				_focus_heads(t_layout["pos"])
+				cam_focus_bias = _bias_toward(t_layout["pos"])
 
 		"RENT_COLLECTION":
 			_detach_revolver_to_world()
@@ -750,6 +850,7 @@ func _update_raycast_hover() -> void:
 		tc.hovered = false
 	hovered_prompt = ""
 	hovered_meta = {}
+	hovered_opponent_id = ""
 	if is_title_mode:
 		return
 
@@ -771,28 +872,30 @@ func _update_raycast_hover() -> void:
 	if kind == "BOX":
 		if _human_is_merchant:
 			mystery_box.hovered = true
-			hovered_prompt = "左键点击 · 拍桌开价"
+			hovered_prompt = "拍桌开价"
 			hovered_meta = {"kind": "BOX"}
 		elif _human_is_buyer:
 			mystery_box.hovered = true
-			hovered_prompt = "左键点击 · 买下开盒"
+			hovered_prompt = "买下开盒"
 			hovered_meta = {"kind": "BOX"}
 	elif kind == "REVOLVER" and _human_is_roulette:
 		revolver.hovered = true
-		hovered_prompt = "左键点击 · 扣动扳机"
+		hovered_prompt = "扣动扳机"
 		hovered_meta = {"kind": "REVOLVER"}
 	elif kind == "CARD":
 		var ctype: String = str(area.get_meta("card_type", ""))
 		for tc in table_cards:
 			if tc.card_type == ctype and tc.usable:
 				tc.hovered = true
-				hovered_prompt = "左键点击 · 发动偷窥镜" if ctype == "PEEK" else "左键点击 · 发动掉包计"
+				hovered_prompt = "偷窥镜" if ctype == "PEEK" else "掉包计"
 				hovered_meta = {"kind": "CARD", "card_type": ctype}
 				break
-	elif kind == "OPPONENT" and _human_is_sniper:
+	elif kind == "OPPONENT":
 		var tid: String = str(area.get_meta("player_id", ""))
-		hovered_prompt = "左键点击 · 指定该对手开枪"
-		hovered_meta = {"kind": "OPPONENT", "player_id": tid}
+		hovered_opponent_id = tid
+		if _human_is_sniper:
+			hovered_prompt = "指定开枪"
+			hovered_meta = {"kind": "OPPONENT", "player_id": tid}
 
 func _process(dt: float) -> void:
 	elapsed += dt
@@ -824,7 +927,31 @@ func _process(dt: float) -> void:
 	camera.position = current_cam_pos
 	camera.rotation = Vector3(current_pitch, current_yaw, 0.0)
 
+	# Dramatic FOV zoom during Roulette suspense or Landlord Owl Rent Night
+	var target_fov := 43.0 if _any_roulette else (47.0 if landlord_rent_mode else 54.0)
+	current_fov = lerpf(current_fov, target_fov, 1.0 - exp(-dt * 4.5))
+	camera.fov = current_fov
+
+	# First-person Roulette gun-to-temple animation (smoothly lifts from right side up to temple & trembles!)
+	if _revolver_in_fp:
+		fp_raise_t = minf(1.0, fp_raise_t + dt * 2.4)
+		var ease_t := 1.0 - pow(1.0 - fp_raise_t, 3.0)
+		var tremor := Vector3(sin(elapsed * 38.0), cos(elapsed * 44.0), 0.0) * 0.0028 * ease_t
+		# Raised pose: clearly shows gloved hand + pinstripe cuff holding 6-shot revolver angled straight back toward player's right temple!
+		var low_pos := Vector3(0.36, -0.40, -0.48)
+		var aim_pos := Vector3(0.26, -0.11, -0.46) + tremor
+		var low_rot := Vector3(0.35, -0.55, 0.25)
+		var aim_rot := Vector3(0.14, -2.42, 0.08) + Vector3(0.0, 0.0, sin(elapsed * 32.0) * 0.018 * ease_t)
+		fp_roulette_pivot.position = low_pos.lerp(aim_pos, ease_t)
+		fp_roulette_pivot.rotation = low_rot.lerp(aim_rot, ease_t)
+
 	_update_raycast_hover()
+
+	# Minimalist opponent nameplate visibility: HIDDEN at rest, shown ONLY when needed!
+	var show_all_tags := Input.is_key_pressed(KEY_ALT) or _human_is_sniper
+	for pid in nameplates_3d.keys():
+		var tag: Label3D = nameplates_3d[pid]
+		tag.visible = (not is_title_mode) and (show_all_tags or pid == _active_actor_id or pid == hovered_opponent_id)
 	mystery_box.tick(dt, elapsed)
 	revolver.tick(dt)
 	for tc in table_cards:
@@ -914,14 +1041,13 @@ func _tick_character(r: Dictionary, dt: float) -> void:
 	_set_bone_euler(skel, bones, "Neck", Vector3(pitch * 0.35, yaw * 0.38, shiver_z * 0.5), Vector3(1.0, stretch, 1.0))
 	_set_bone_euler(skel, bones, "Head", Vector3(pitch * 0.65, yaw * 0.62, shiver_z * 0.6))
 
-	# Right arm: raises to temple holding the Revolver in ROULETTE (rotated in parent/character space!), or slams table when pricing!
-	# UpperArm_R rest points down-right-forward; parent-space Z = -1.72 lifts elbow OUT & UP to shoulder height!
-	var r_upper_x := -0.32 * arm_raise + 0.28 * arm_slam
-	var r_upper_z := -1.72 * arm_raise + shiver_z * 0.55 * arm_raise
-	# Forearm_R bends UPWARD & INWARD toward the character's temple!
-	var r_fore_x := -0.58 * arm_raise - 0.35 * arm_slam
-	var r_fore_y := 0.22 * arm_raise
-	var r_fore_z := -1.42 * arm_raise
+	# Right arm: raises to temple holding the Revolver in ROULETTE (pressed close to temple!), or slams table when pricing!
+	var r_upper_x := -0.44 * arm_raise + 0.28 * arm_slam
+	var r_upper_z := -1.82 * arm_raise + shiver_z * 0.55 * arm_raise
+	# Forearm_R bends UPWARD & INWARD so muzzle sits right next to character's temple!
+	var r_fore_x := -0.78 * arm_raise - 0.35 * arm_slam
+	var r_fore_y := 0.35 * arm_raise
+	var r_fore_z := -1.60 * arm_raise
 	_set_bone_euler(skel, bones, "UpperArm_R", Vector3(r_upper_x, 0.0, r_upper_z), Vector3.ONE, true)
 	_set_bone_euler(skel, bones, "Forearm_R", Vector3(r_fore_x, r_fore_y, r_fore_z), Vector3.ONE, false)
 
