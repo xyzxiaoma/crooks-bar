@@ -57,9 +57,11 @@ var fp_raise_t := 0.0
 
 var lamp_pivot := Node3D.new()
 var main_lamp_light := SpotLight3D.new()
+var snipe_spotlight := SpotLight3D.new()
 var mystery_box := Props3D.MysteryBoxNode.new()
 var revolver := Props3D.RevolverNode.new()
 var revolver_world_holder := Node3D.new()
+var revolver_hand_pivot := Node3D.new()
 
 var landlord_root := Node3D.new()
 var landlord_skel: Skeleton3D = null
@@ -75,6 +77,7 @@ var cards_root := Node3D.new()
 var char_rigs: Dictionary = {}       # player_id -> Dictionary
 var chip_stacks: Dictionary = {}     # player_id -> ChipStackNode
 var nameplates_3d: Dictionary = {}   # player_id -> Label3D
+var status_stamps_3d: Dictionary = {} # player_id -> Label3D (Rent Night diegetic stamp!)
 var table_cards: Array = []          # Array[TableCardNode]
 
 var elapsed := 0.0
@@ -173,41 +176,41 @@ func _build_environment() -> void:
 	var world_env := WorldEnvironment.new()
 	var env := Environment.new()
 
-	# Real Poly Haven CC0 Warm Dim Interior HDRI for authentic Metal IBL specular reflections!
+	# Real Poly Haven CC0 Warm Dim Interior HDRI kept VERY dim for moody noir specular glints (not flat ambient!)
 	var hdri_path := "res://assets/polyhaven/hdri/speakeasy.hdr"
 	if ResourceLoader.exists(hdri_path):
 		var sky := Sky.new()
 		var pmat := PanoramaSkyMaterial.new()
 		pmat.panorama = load(hdri_path) as Texture2D
-		pmat.energy_multiplier = 0.24
+		pmat.energy_multiplier = 0.09
 		sky.sky_material = pmat
 		env.sky = sky
 		env.background_mode = Environment.BG_COLOR
-		env.background_color = Color(0.025, 0.015, 0.010)
+		env.background_color = Color(0.015, 0.009, 0.006)
 		env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-		env.ambient_light_sky_contribution = 0.65
-		env.ambient_light_energy = 0.42
+		env.ambient_light_sky_contribution = 0.55
+		env.ambient_light_energy = 0.16
 		env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	else:
 		env.background_mode = Environment.BG_COLOR
-		env.background_color = Color(0.028, 0.016, 0.011)
+		env.background_color = Color(0.018, 0.010, 0.007)
 		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-		env.ambient_light_color = Color(0.42, 0.27, 0.16)
-		env.ambient_light_energy = 0.22
+		env.ambient_light_color = Color(0.32, 0.20, 0.12)
+		env.ambient_light_energy = 0.10
 
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 0.96
+	env.tonemap_exposure = 0.88
 	env.ssao_enabled = true
-	env.ssao_radius = 0.65
-	env.ssao_intensity = 2.0
+	env.ssao_radius = 0.70
+	env.ssao_intensity = 2.2
 	env.glow_enabled = true
-	env.glow_intensity = 0.30
-	env.glow_bloom = 0.025
-	env.glow_hdr_threshold = 1.50
+	env.glow_intensity = 0.22
+	env.glow_bloom = 0.015
+	env.glow_hdr_threshold = 2.25
 	env.volumetric_fog_enabled = true
-	env.volumetric_fog_density = 0.020
-	env.volumetric_fog_albedo = Color(0.95, 0.72, 0.44)
-	env.volumetric_fog_emission = Color(0.020, 0.012, 0.006)
+	env.volumetric_fog_density = 0.018
+	env.volumetric_fog_albedo = Color(0.88, 0.64, 0.36)
+	env.volumetric_fog_emission = Color(0.010, 0.006, 0.003)
 	world_env.environment = env
 	add_child(world_env)
 
@@ -253,11 +256,11 @@ func _build_tavern_room() -> void:
 	floor_m.material_override = floor_mat
 	add_child(floor_m)
 
-	# Card Table: preserve the single Art Deco gold felt compass (uv_scale = 1,1,1) while upgrading roughness + mahogany rim!
+	# Card Table: deep matte baize felt + rich satin mahogany rim (no blown-out neon specular ring!)
 	var table_glb := Props3D._instantiate_glb("res://assets/models/props/tavern_table.glb")
 	_apply_polyhaven_surface_upgrade(table_glb, {
-		"felt": {"slot": "felt", "replace_albedo": false, "rough": 0.94, "normal_scale": 0.45},
-		"mahogany": {"slot": "mahogany", "replace_albedo": true, "tint": Color(0.72, 0.52, 0.42), "rough": 0.48, "normal_scale": 0.75},
+		"felt": {"slot": "felt", "replace_albedo": false, "rough": 0.96, "normal_scale": 0.45},
+		"mahogany": {"slot": "mahogany", "replace_albedo": true, "tint": Color(0.48, 0.32, 0.24), "rough": 0.68, "normal_scale": 0.75},
 	})
 	add_child(table_glb)
 
@@ -272,8 +275,8 @@ func _build_tavern_room() -> void:
 	_build_particles()
 
 	var wall_rules := {
-		"brick": {"slot": "brick", "replace_albedo": true, "tint": Color(0.76, 0.62, 0.56), "rough": 0.92, "normal_scale": 1.35, "uv_scale": Vector3(2.0, 2.0, 1.0)},
-		"mahogany": {"slot": "mahogany", "replace_albedo": true, "tint": Color(0.58, 0.42, 0.34), "rough": 0.52, "normal_scale": 0.85},
+		"brick": {"slot": "brick", "replace_albedo": true, "tint": Color(0.52, 0.40, 0.36), "rough": 0.95, "normal_scale": 1.35, "uv_scale": Vector3(2.0, 2.0, 1.0)},
+		"mahogany": {"slot": "mahogany", "replace_albedo": true, "tint": Color(0.42, 0.28, 0.22), "rough": 0.62, "normal_scale": 0.85},
 	}
 
 	# Back wall: 3 seamless architectural bays with Poly Haven scanned 2K brick & mahogany
@@ -347,23 +350,24 @@ func _build_tavern_room() -> void:
 			bottle2.rotation.y = randf_range(-0.35, 0.35)
 			add_child(bottle2)
 
+		# Subtle low-key warm shelf accent (keeps background deep moody noir instead of washed-out orange!)
 		var shelf_glow := OmniLight3D.new()
-		shelf_glow.position = Vector3(side * 1.75, 1.80, -3.05)
-		shelf_glow.light_color = Color(1.0, 0.70, 0.34)
-		shelf_glow.light_energy = 0.90
-		shelf_glow.omni_range = 3.2
+		shelf_glow.position = Vector3(side * 1.75, 1.80, -3.10)
+		shelf_glow.light_color = Color(1.0, 0.66, 0.30)
+		shelf_glow.light_energy = 0.24
+		shelf_glow.omni_range = 2.2
 		add_child(shelf_glow)
 
-		# Real Hand-Crafted Poly Haven Industrial Vintage Wall Sconce (backplate at Z=0, extends +Z)
+		# Real Hand-Crafted Poly Haven Industrial Vintage Wall Sconce (intimate pool of amber, dark walls around!)
 		var sc_path := "res://assets/polyhaven/models/industrial_wall_sconce.glb"
 		var sc := Props3D._instantiate_glb(sc_path if ResourceLoader.exists(sc_path) else "res://assets/models/props/wall_sconce.glb")
 		sc.position = Vector3(side * 2.48, 2.46, -3.62)
 		add_child(sc)
 		var sl := OmniLight3D.new()
-		sl.position = Vector3(side * 2.48, 2.54, -3.28)
-		sl.light_color = Color(1.0, 0.70, 0.34)
-		sl.light_energy = 1.65
-		sl.omni_range = 5.6
+		sl.position = Vector3(side * 2.48, 2.50, -3.32)
+		sl.light_color = Color(1.0, 0.66, 0.30)
+		sl.light_energy = 0.42
+		sl.omni_range = 2.8
 		add_child(sl)
 
 	var neon_tex := load("res://assets/branding/logo-neon-tavern.jpg") as Texture2D
@@ -382,7 +386,7 @@ void fragment() {
 	vec3 col = texture(neon_tex, UV).rgb;
 	float lum = max(col.r, max(col.g, col.b));
 	float mask = smoothstep(0.09, 0.28, lum);
-	ALBEDO = col * 1.40 * mask;
+	ALBEDO = col * 1.15 * mask;
 	ALPHA = mask;
 }
 """
@@ -393,12 +397,13 @@ void fragment() {
 		add_child(sign_mesh)
 
 		var sign_glow := OmniLight3D.new()
-		sign_glow.position = Vector3(0.0, 2.75, -3.05)
-		sign_glow.light_color = Color(1.0, 0.52, 0.20)
-		sign_glow.light_energy = 1.75
-		sign_glow.omni_range = 5.0
+		sign_glow.position = Vector3(0.0, 2.82, -3.18)
+		sign_glow.light_color = Color(1.0, 0.48, 0.18)
+		sign_glow.light_energy = 0.48
+		sign_glow.omni_range = 2.8
 		add_child(sign_glow)
 
+	# ONE HERO OVERHEAD PENDANT SPOTLIGHT carving dramatic chiaroscuro onto the poker table & faces!
 	lamp_pivot.position = Vector3(0.0, 3.88, -0.05)
 	add_child(lamp_pivot)
 	var lamp_glb := Props3D._instantiate_glb("res://assets/models/props/pendant_lamp.glb")
@@ -406,14 +411,25 @@ void fragment() {
 
 	main_lamp_light.position = Vector3(0, -1.56, 0)
 	main_lamp_light.rotation_degrees = Vector3(-90, 0, 0)
-	main_lamp_light.light_color = Color(1.0, 0.78, 0.48)
-	main_lamp_light.light_energy = 4.6
-	main_lamp_light.light_volumetric_fog_energy = 2.4
-	main_lamp_light.spot_range = 6.8
-	main_lamp_light.spot_angle = 52.0
-	main_lamp_light.spot_angle_attenuation = 0.85
+	main_lamp_light.light_color = Color(1.0, 0.80, 0.52)
+	main_lamp_light.light_energy = 4.4
+	main_lamp_light.light_volumetric_fog_energy = 2.8
+	main_lamp_light.spot_range = 6.2
+	main_lamp_light.spot_angle = 44.0
+	main_lamp_light.spot_angle_attenuation = 1.15
 	main_lamp_light.shadow_enabled = true
 	lamp_pivot.add_child(main_lamp_light)
+
+	# Dramatic Crimson Overhead Targeting Spotlight for SNIPE_TARGET / Rent Defaulter!
+	snipe_spotlight.position = Vector3(0.0, 3.10, 0.0)
+	snipe_spotlight.light_color = Color(1.0, 0.22, 0.18)
+	snipe_spotlight.light_energy = 7.5
+	snipe_spotlight.light_volumetric_fog_energy = 3.2
+	snipe_spotlight.spot_range = 6.0
+	snipe_spotlight.spot_angle = 20.0
+	snipe_spotlight.spot_angle_attenuation = 1.2
+	snipe_spotlight.visible = false
+	add_child(snipe_spotlight)
 
 func _mount_polyhaven_hero_props() -> void:
 	# 1. Classic tall wooden pub barstools lined cleanly along the front of the back bar (Y=0)
@@ -432,9 +448,9 @@ func _mount_polyhaven_hero_props() -> void:
 		add_child(oil)
 		var ol := OmniLight3D.new()
 		ol.position = Vector3(1.52, 1.32, -2.55)
-		ol.light_color = Color(1.0, 0.66, 0.24)
-		ol.light_energy = 0.95
-		ol.omni_range = 2.6
+		ol.light_color = Color(1.0, 0.64, 0.22)
+		ol.light_energy = 0.45
+		ol.omni_range = 1.9
 		add_child(ol)
 
 	# 3. Antique ornate wooden mantel clock on the left-center bar counter (clear of cash register & Owl!)
@@ -444,7 +460,7 @@ func _mount_polyhaven_hero_props() -> void:
 		clk.rotation.y = 0.14
 		add_child(clk)
 
-	# 4. Matching Poly Haven industrial sconces on the left & right side walls flanking the paintings
+	# 4. Matching Poly Haven industrial sconces on the left & right side walls (subtle dim edge glow)
 	if ResourceLoader.exists("res://assets/polyhaven/models/industrial_wall_sconce.glb"):
 		for side in [-1.0, 1.0]:
 			var sw := Props3D._instantiate_glb("res://assets/polyhaven/models/industrial_wall_sconce.glb")
@@ -453,9 +469,9 @@ func _mount_polyhaven_hero_props() -> void:
 			add_child(sw)
 			var swl := OmniLight3D.new()
 			swl.position = Vector3(side * 3.92, 2.38, -2.45)
-			swl.light_color = Color(1.0, 0.68, 0.32)
-			swl.light_energy = 1.15
-			swl.omni_range = 4.6
+			swl.light_color = Color(1.0, 0.66, 0.30)
+			swl.light_energy = 0.30
+			swl.omni_range = 2.8
 			add_child(swl)
 
 func _build_particles() -> void:
@@ -630,9 +646,9 @@ func _build_landlord_owl() -> void:
 	landlord_swivel = 0.0
 
 	landlord_light.position = Vector3(0, 1.85, -0.85)
-	landlord_light.light_color = Color(1.0, 0.78, 0.40)
-	landlord_light.light_energy = 1.35
-	landlord_light.omni_range = 3.6
+	landlord_light.light_color = Color(1.0, 0.76, 0.36)
+	landlord_light.light_energy = 0.42
+	landlord_light.omni_range = 2.4
 	landlord_root.add_child(landlord_light)
 
 func setup_players(players: Array) -> void:
@@ -642,6 +658,7 @@ func setup_players(players: Array) -> void:
 	char_rigs.clear()
 	chip_stacks.clear()
 	nameplates_3d.clear()
+	status_stamps_3d.clear()
 
 	var crest_tex := load("res://assets/branding/logo-crest-badge.jpg") as Texture2D
 	var game_font := UiAssets.get_game_font()
@@ -689,11 +706,24 @@ func setup_players(players: Array) -> void:
 			skel.add_child(hand_attach)
 
 		var rim := OmniLight3D.new()
-		rim.position = Vector3(0, 1.72, 0.72)
+		rim.position = Vector3(0, 1.66, 0.78)
 		rim.light_color = Color(1.0, 0.80, 0.54)
-		rim.light_energy = 1.75 if seat_i != 2 else 1.40
-		rim.omni_range = 2.6
+		rim.light_energy = 0.58 if seat_i != 2 else 0.42
+		rim.omni_range = 2.0
 		root.add_child(rim)
+
+		# Diegetic 3D Status Stamp (used for unmistakable Rent Night payout / defaulter badges!)
+		var stamp_lbl := Label3D.new()
+		stamp_lbl.font = game_font
+		stamp_lbl.position = Vector3(0, 1.76, 0.24)
+		stamp_lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		stamp_lbl.pixel_size = 0.0022
+		stamp_lbl.font_size = 28
+		stamp_lbl.outline_modulate = Color(0.02, 0.01, 0.005, 0.98)
+		stamp_lbl.outline_size = 13
+		stamp_lbl.visible = false
+		root.add_child(stamp_lbl)
+		status_stamps_3d[p["id"]] = stamp_lbl
 
 		# 3D Floating Speech Caption (cleanly above head, visible ONLY while speaking)
 		var speech_lbl := Label3D.new()
@@ -754,6 +784,9 @@ func _detach_revolver_to_world() -> void:
 	if par != null and par != revolver_world_holder:
 		par.remove_child(revolver)
 		revolver_world_holder.add_child(revolver)
+	var hp_par := revolver_hand_pivot.get_parent()
+	if hp_par != null:
+		hp_par.remove_child(revolver_hand_pivot)
 	revolver.position = Vector3.ZERO
 	revolver.rotation = Vector3.ZERO
 	revolver.scale = Vector3.ONE
@@ -789,9 +822,15 @@ func _attach_revolver_to_hand(pid: String) -> void:
 	if _revolver_attached_pid == pid:
 		return
 	_detach_revolver_to_world()
+	# Mount revolver_hand_pivot at the character's palm center (along Hand_R +Y),
+	# and offset revolver inside it so the ROSEWOOD GRIP sits squarely INSIDE the character's hand!
+	attach.add_child(revolver_hand_pivot)
+	revolver_hand_pivot.position = Vector3(0.0, 0.055, 0.0)
 	revolver_world_holder.remove_child(revolver)
-	attach.add_child(revolver)
-	revolver.position = Vector3.ZERO
+	revolver_hand_pivot.add_child(revolver)
+	# Exact grip-to-origin offset matching fp_revolver_arm (0.76x glb scale -> grip is at (0, -0.072, -0.077))
+	revolver.position = Vector3(0.0, 0.068, 0.074)
+	revolver.rotation = Vector3.ZERO
 	revolver.scale = Vector3(0.84, 0.84, 0.84)
 	_revolver_attached_pid = pid
 
@@ -849,6 +888,22 @@ func sync_from_core(core: GameCore, draft_use_swap: bool) -> void:
 		if not p["alive"] and char_rigs.has(p["id"]):
 			char_rigs[p["id"]]["mood"] = "dead"
 
+	# Update diegetic Rent Night 3D stamps directly over each seated opponent!
+	for pid in status_stamps_3d.keys():
+		status_stamps_3d[pid].visible = false
+	if core.phase == "RENT_COLLECTION":
+		for o in core.rent_outcomes:
+			var oid: String = o["player_id"]
+			if status_stamps_3d.has(oid):
+				var st: Label3D = status_stamps_3d[oid]
+				st.visible = true
+				if bool(o["paid"]):
+					st.text = "✔  结清 $%d" % int(o["amount"])
+					st.modulate = Color(0.55, 0.96, 0.66)
+				else:
+					st.text = "✕  欠租 · 扣扳机"
+					st.modulate = Color(1.0, 0.34, 0.28)
+
 	_sync_table_cards(core, draft_use_swap)
 
 	mystery_box.set_item(core.box.get("actual_item", "GOLD"))
@@ -885,11 +940,11 @@ func sync_from_core(core: GameCore, draft_use_swap: bool) -> void:
 
 		"SNIPE_TARGET":
 			_detach_revolver_to_world()
-			mystery_box.slide_to(Vector3(-0.36, TABLE_Y, -0.26), 0.4)
+			mystery_box.slide_to(Vector3(-0.42, TABLE_Y, -0.18), 0.45)
 			mystery_box.set_lid_mode("closed")
 			revolver.visible = true
-			revolver.position = Vector3(0.18, TABLE_Y + 0.14, 0.28)
-			revolver.rotation = Vector3(0, PI, 0)
+			revolver.position = Vector3(0.0, TABLE_Y + 0.12, 0.20)
+			revolver.scale = Vector3(1.15, 1.15, 1.15)
 
 		"ROULETTE":
 			mystery_box.slide_to(Vector3(0.0, TABLE_Y, -0.04), 0.0)
@@ -982,10 +1037,26 @@ func _unhandled_input(event: InputEvent) -> void:
 func _process(dt: float) -> void:
 	elapsed += dt
 
-	# Gentle natural chandelier sway & warm candle flicker (no harsh strobing)
-	lamp_pivot.rotation.z = sin(elapsed * 0.85) * 0.022
-	lamp_pivot.rotation.x = cos(elapsed * 0.65) * 0.014
-	main_lamp_light.light_energy = 4.6 + sin(elapsed * 5.2) * 0.10
+	# Gentle natural chandelier sway & warm candle flicker
+	lamp_pivot.rotation.z = sin(elapsed * 0.85) * 0.020
+	lamp_pivot.rotation.x = cos(elapsed * 0.65) * 0.012
+	var base_lamp := 2.4 if snipe_highlight_id != "" else 4.4
+	main_lamp_light.light_energy = lerpf(main_lamp_light.light_energy, base_lamp + sin(elapsed * 4.8) * 0.08, dt * 4.0)
+
+	# SNIPE_TARGET: Physically aim the 3D Revolver on the table + Crimson Overhead Spotlight directly at the chosen opponent!
+	if snipe_highlight_id != "" and char_rigs.has(snipe_highlight_id):
+		var target_pos: Vector3 = char_rigs[snipe_highlight_id]["root"].global_position + Vector3(0, 1.32, 0)
+		snipe_spotlight.visible = true
+		snipe_spotlight.position = snipe_spotlight.position.lerp(Vector3(target_pos.x * 0.65, 3.05, target_pos.z * 0.65), 1.0 - exp(-dt * 7.0))
+		snipe_spotlight.look_at(target_pos, Vector3.UP)
+		if revolver.visible and not _revolver_in_fp and _revolver_attached_pid == "":
+			var dir_xz := Vector3(target_pos.x - revolver.position.x, 0.0, target_pos.z - revolver.position.z)
+			if dir_xz.length_squared() > 0.01:
+				var desired_yaw := atan2(dir_xz.x, dir_xz.z)
+				revolver.rotation.y = lerp_angle(revolver.rotation.y, desired_yaw, 1.0 - exp(-dt * 11.0))
+				revolver.rotation.x = lerpf(revolver.rotation.x, -0.10, 1.0 - exp(-dt * 8.0))
+	else:
+		snipe_spotlight.visible = false
 
 	var target_yaw := (sin(elapsed * 0.20) * 0.10 + look_yaw) if is_title_mode else look_yaw
 	var target_pitch := look_pitch
@@ -1038,7 +1109,7 @@ func _process(dt: float) -> void:
 	_set_bone_euler(landlord_skel, landlord_bones, "Spine", Vector3(0.0, landlord_swivel * 0.14, 0.0))
 	_set_bone_euler(landlord_skel, landlord_bones, "Neck", Vector3(0.0, landlord_swivel * 0.34, 0.0))
 	_set_bone_euler(landlord_skel, landlord_bones, "Head", Vector3(0.05 if landlord_rent_mode else 0.0, landlord_swivel * 0.52, owl_tilt))
-	landlord_light.light_energy = lerpf(landlord_light.light_energy, 3.6 if landlord_rent_mode else 1.35, dt * 3.0)
+	landlord_light.light_energy = lerpf(landlord_light.light_energy, 2.8 if landlord_rent_mode else 0.42, dt * 3.0)
 
 	for pid in char_rigs.keys():
 		_tick_character(pid, char_rigs[pid], dt)
@@ -1112,39 +1183,43 @@ func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 	var arm_raise: float = float(r["cur_arm_raise"])
 	var arm_slam: float = float(r["cur_arm_slam"])
 
-	# Highlight Snipe target subtly with warm rim light
-	var target_rim := 3.4 if pid == snipe_highlight_id else (1.75 if int(r["seat"]) != 2 else 1.40)
+	# Highlight Snipe target dramatically while dimming other seats
+	var base_rim := 0.58 if int(r["seat"]) != 2 else 0.42
+	var target_rim := 2.8 if pid == snipe_highlight_id else (0.15 if snipe_highlight_id != "" else base_rim)
 	rim.light_energy = lerpf(rim.light_energy, target_rim, dt * 5.0)
 
 	_set_bone_euler(skel, bones, "Spine", Vector3(float(r["cur_spine_x"]), 0.0, sway))
 	_set_bone_euler(skel, bones, "Neck", Vector3(pitch * 0.35, yaw * 0.38, 0.0), Vector3(1.0, stretch, 1.0))
 	_set_bone_euler(skel, bones, "Head", Vector3(pitch * 0.65, yaw * 0.62, 0.0))
 
-	# Right Arm: exact 2-bone analytical IK holding the 6-shot Revolver visibly beside the character's temple!
+	# Right Arm: exact 2-bone analytical IK holding the 6-shot Revolver's ROSEWOOD GRIP cleanly in palm!
 	if arm_raise > 0.01 and bones.has("Head"):
 		var head_gpos: Vector3 = bones["Head"]["grest_pos"]
 		var gentle_tremor := Vector3(sin(elapsed * 9.0 + off), cos(elapsed * 10.5 + off), 0.0) * 0.004 * arm_raise
-		var temple_wrist := Vector3(-0.34, head_gpos.y + 0.13, 0.18) + gentle_tremor
+		var temple_wrist := Vector3(-0.34, head_gpos.y + 0.06, 0.16) + gentle_tremor
 		_solve_right_arm_ik(skel, bones, temple_wrist, arm_raise)
+		# Curl Hand_R inward cleanly around the revolver grip (no flat open palm slapping the barrel!)
+		_set_bone_euler(skel, bones, "Hand_R", Vector3(0.65 * arm_raise, 0.25 * arm_raise, 0.85 * arm_raise))
 
-		# Keep Revolver barrel aimed cleanly inward at THIS character's temple regardless of Hand_R rest roll!
+		# Aim revolver_hand_pivot (origin = grip inside palm!) so barrel points squarely at THIS character's temple!
 		if _revolver_attached_pid == pid and revolver.visible:
 			var temple_world := root.to_global(Vector3(-0.04, head_gpos.y + 0.16, 0.08))
-			var rev_world := revolver.global_position
-			var aim_dir := (temple_world - rev_world).normalized()
+			var pivot_world := revolver_hand_pivot.global_position
+			var aim_dir := (temple_world - pivot_world).normalized()
 			if aim_dir.length_squared() > 0.01:
 				var up_ref := Vector3.UP
 				var right_v := up_ref.cross(aim_dir).normalized()
 				var true_up := aim_dir.cross(right_v).normalized()
-				# Revolver mesh has barrel along +Z and sights along +Y
-				revolver.global_basis = Basis(right_v, true_up, aim_dir).scaled(Vector3(0.84, 0.84, 0.84))
+				revolver_hand_pivot.global_basis = Basis(right_v, true_up, aim_dir)
 	elif arm_slam > 0.01 and bones.has("Hand_R"):
 		var rest_wr: Vector3 = bones["Hand_R"]["grest_pos"]
 		var slam_wr := rest_wr + Vector3(0.0, -0.025 + sin(arm_slam * PI) * 0.09, 0.03)
 		_solve_right_arm_ik(skel, bones, slam_wr, arm_slam)
+		_set_bone_euler(skel, bones, "Hand_R", Vector3.ZERO)
 	else:
 		_set_bone_euler(skel, bones, "UpperArm_R", Vector3.ZERO)
 		_set_bone_euler(skel, bones, "Forearm_R", Vector3.ZERO)
+		_set_bone_euler(skel, bones, "Hand_R", Vector3.ZERO)
 
 	# Calm resting Left Arm
 	_set_bone_euler(skel, bones, "UpperArm_L", Vector3(sin(elapsed * 1.2 + off) * 0.018, 0.0, 0.0), Vector3.ONE, true)

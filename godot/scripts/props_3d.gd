@@ -308,6 +308,8 @@ class TableCardNode extends Node3D:
 	var card_index := 0
 	var click_area := Area3D.new()
 	var border_mesh: MeshInstance3D
+	var face_mesh: MeshInstance3D
+	var hint_lbl: Label3D
 	var base_pos := Vector3.ZERO
 	var hovered := false
 	var usable := false
@@ -316,19 +318,31 @@ class TableCardNode extends Node3D:
 	func setup(ctype: String, idx: int) -> void:
 		card_type = ctype
 		card_index = idx
-		var brass := Props3D._make_std_mat(Color(0.86, 0.66, 0.28), 0.28, 0.85)
+		var brass := Props3D._make_std_mat(Color(0.68, 0.52, 0.24), 0.42, 0.72)
 		var art_path := "res://assets/ui/card-peek.jpg" if ctype == "PEEK" else "res://assets/ui/card-swap.jpg"
 		var art_tex := load(art_path) as Texture2D
-		var face_mat := Props3D._make_std_mat(Color(1.0, 1.0, 1.0), 0.42, 0.08, art_tex)
+		var face_mat := Props3D._make_std_mat(Color(0.72, 0.68, 0.62), 0.72, 0.04, art_tex)
 
 		border_mesh = Props3D._add_box(self, Vector3(0.185, 0.008, 0.275), Vector3.ZERO, brass)
-		var face := MeshInstance3D.new()
+		face_mesh = MeshInstance3D.new()
 		var q := PlaneMesh.new()
 		q.size = Vector2(0.172, 0.260)
-		face.mesh = q
-		face.position = Vector3(0, 0.0055, 0)
-		face.material_override = face_mat
-		add_child(face)
+		face_mesh.mesh = q
+		face_mesh.position = Vector3(0, 0.0055, 0)
+		face_mesh.material_override = face_mat
+		add_child(face_mesh)
+
+		# Diegetic floating key prompt ONLY shown when this card can actually be used on your turn!
+		hint_lbl = Label3D.new()
+		hint_lbl.font = UiAssets.get_game_font()
+		hint_lbl.position = Vector3(0, 0.14, 0)
+		hint_lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		hint_lbl.pixel_size = 0.0014
+		hint_lbl.font_size = 20
+		hint_lbl.outline_modulate = Color(0.02, 0.01, 0.005, 0.96)
+		hint_lbl.outline_size = 10
+		hint_lbl.visible = false
+		add_child(hint_lbl)
 
 		var col := CollisionShape3D.new()
 		var shape := BoxShape3D.new()
@@ -341,15 +355,31 @@ class TableCardNode extends Node3D:
 		add_child(click_area)
 
 	func tick(dt: float) -> void:
-		var lift := 0.065 if (hovered and usable) or armed else (0.015 if usable else 0.0)
-		var tilt := 0.28 if (hovered and usable) or armed else 0.0
-		position = position.lerp(base_pos + Vector3(0, lift, 0), 1.0 - exp(-dt * 12.0))
-		rotation.x = lerpf(rotation.x, tilt, 1.0 - exp(-dt * 12.0))
-		var m := border_mesh.material_override as StandardMaterial3D
-		if m:
-			m.emission_enabled = usable or armed
-			m.emission = Color(0.95, 0.26, 0.22) if armed else Color(0.95, 0.76, 0.32)
-			m.emission_energy_multiplier = 2.4 if armed else (1.6 if hovered and usable else 0.28)
+		# Flat & muted when unavailable; gently tilted up with clear [F] diegetic label when usable!
+		var lift := 0.055 if armed else (0.024 if usable else 0.0)
+		var tilt := 0.36 if armed else (0.20 if usable else 0.0)
+		position = position.lerp(base_pos + Vector3(0, lift, 0), 1.0 - exp(-dt * 9.0))
+		rotation.x = lerpf(rotation.x, tilt, 1.0 - exp(-dt * 9.0))
+
+		var fm := face_mesh.material_override as StandardMaterial3D
+		if fm:
+			fm.albedo_color = Color(0.95, 0.90, 0.82) if (usable or armed) else Color(0.36, 0.33, 0.30)
+		var bm := border_mesh.material_override as StandardMaterial3D
+		if bm:
+			bm.emission_enabled = usable or armed
+			bm.emission = Color(0.95, 0.28, 0.22) if armed else Color(0.90, 0.72, 0.30)
+			bm.emission_energy_multiplier = 1.4 if armed else (0.55 if usable else 0.0)
+
+		hint_lbl.visible = usable or armed
+		if armed:
+			hint_lbl.text = "[F] 已掉包 · 再次取消"
+			hint_lbl.modulate = Color(1.0, 0.48, 0.42)
+		elif card_type == "PEEK":
+			hint_lbl.text = "[F] 偷窥镜 · 看穿盒内"
+			hint_lbl.modulate = Color(1.0, 0.90, 0.56)
+		else:
+			hint_lbl.text = "[F] 掉包计 · 偷换盒内"
+			hint_lbl.modulate = Color(1.0, 0.62, 0.48)
 
 static func build_whiskey_glass() -> Node3D:
 	return _instantiate_glb("res://assets/models/props/whiskey_glass.glb")

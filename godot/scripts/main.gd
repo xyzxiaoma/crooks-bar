@@ -28,12 +28,18 @@ var vignette_alpha := 0.0
 
 var is_paused := false
 var show_rules := false
-var title_menu_idx := 0  # 0=Play, 1=Rules, 2=Quit
+var pause_idx := 0
 
 var ui_layer := CanvasLayer.new()
 var tension_vignette := ColorRect.new()
 var title_root := Control.new()
 var hud_root := Control.new()
+var pause_root := Control.new()
+var pause_btns: Array[Button] = []
+var guide_root := Control.new()
+var guide_grid := GridContainer.new()
+var gameover_root := Control.new()
+var gameover_vbox := VBoxContainer.new()
 
 var title_char_name := Label.new()
 var title_char_quote := Label.new()
@@ -59,14 +65,9 @@ var focus_main_lbl := Label.new()
 # Iconic Liar's Bar Bottom-Right Keycap Legend (ONLY shows currently valid keys!)
 var keycap_dock := VBoxContainer.new()
 
-# Lower-third Rent Night cinema ribbon (Landlord Owl stays 100% unobstructed!)
-var rent_ribbon := PanelContainer.new()
+# Lower-third Rent Night cinema bar (clean, zero HUD overlap!)
+var rent_root := Control.new()
 var rent_vbox := VBoxContainer.new()
-
-# Pause / Rules / Game Over sheet
-var overlay_backdrop := ColorRect.new()
-var overlay_panel := PanelContainer.new()
-var overlay_vbox := VBoxContainer.new()
 
 func _ready() -> void:
 	game_font = UiAssets.get_game_font()
@@ -77,6 +78,7 @@ func _ready() -> void:
 	_build_tension_vignette()
 	_build_title_ui()
 	_build_hud_ui()
+	_build_pause_and_guide_ui()
 	_enter_title_screen()
 
 func _build_tension_vignette() -> void:
@@ -364,35 +366,216 @@ func _build_hud_ui() -> void:
 	keycap_dock.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud_root.add_child(keycap_dock)
 
-	# Lower-Third Rent Night Cinema Ribbon (Landlord Owl stays 100% unobstructed!)
-	rent_ribbon.add_theme_stylebox_override("panel", UiAssets.make_cinema_ribbon_style())
-	rent_ribbon.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	rent_ribbon.offset_left = 0
-	rent_ribbon.offset_right = 0
-	rent_ribbon.offset_top = -176
-	rent_ribbon.offset_bottom = -24
-	rent_ribbon.visible = false
-	rent_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	# Lower-Third Rent Night Bar (clean dark fade gradient — ZERO box clutter, ZERO HUD overlap!)
+	rent_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	rent_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rent_root.visible = false
+	ui_layer.add_child(rent_root)
+
+	var rent_fade := TextureRect.new()
+	rent_fade.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	rent_fade.offset_top = -210
+	rent_fade.offset_bottom = 0
+	rent_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var rgrad := Gradient.new()
+	rgrad.colors = PackedColorArray([Color(0.015, 0.01, 0.006, 0.0), Color(0.015, 0.01, 0.006, 0.86), Color(0.015, 0.01, 0.006, 0.96)])
+	rgrad.offsets = PackedFloat32Array([0.0, 0.45, 1.0])
+	var rgtex := GradientTexture2D.new()
+	rgtex.gradient = rgrad
+	rgtex.fill_from = Vector2(0.5, 0.0)
+	rgtex.fill_to = Vector2(0.5, 1.0)
+	rgtex.width = 16
+	rgtex.height = 128
+	rent_fade.texture = rgtex
+	rent_fade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	rent_root.add_child(rent_fade)
+
+	rent_vbox.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	rent_vbox.offset_left = -460
+	rent_vbox.offset_right = 460
+	rent_vbox.offset_top = -152
+	rent_vbox.offset_bottom = -24
+	rent_vbox.alignment = BoxContainer.ALIGNMENT_END
 	rent_vbox.add_theme_constant_override("separation", 10)
-	rent_ribbon.add_child(rent_vbox)
-	ui_layer.add_child(rent_ribbon)
+	rent_root.add_child(rent_vbox)
 
-	# Calm Editorial Dark-Smoke Sheet (Pause / Rules / Game Over)
-	overlay_backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
-	overlay_backdrop.color = Color(0.015, 0.01, 0.006, 0.76)
-	overlay_backdrop.visible = false
-	ui_layer.add_child(overlay_backdrop)
+func _build_pause_and_guide_ui() -> void:
+	# 1. Full-Screen Left-Curtain Cinema Pause Menu (authentic Steam game menu — ZERO wireframe dialog box!)
+	pause_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	pause_root.visible = false
+	ui_layer.add_child(pause_root)
 
-	overlay_panel.add_theme_stylebox_override("panel", UiAssets.make_cinema_sheet_style())
-	overlay_panel.set_anchors_preset(Control.PRESET_CENTER)
-	overlay_panel.offset_left = -290
-	overlay_panel.offset_right = 290
-	overlay_panel.offset_top = -195
-	overlay_panel.offset_bottom = 195
-	overlay_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	overlay_vbox.add_theme_constant_override("separation", 14)
-	overlay_panel.add_child(overlay_vbox)
-	overlay_backdrop.add_child(overlay_panel)
+	var pveil := TextureRect.new()
+	pveil.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var pgrad := Gradient.new()
+	pgrad.colors = PackedColorArray([Color(0.012, 0.008, 0.006, 0.95), Color(0.012, 0.008, 0.006, 0.78), Color(0.012, 0.008, 0.006, 0.42)])
+	pgrad.offsets = PackedFloat32Array([0.0, 0.36, 1.0])
+	var pgtex := GradientTexture2D.new()
+	pgtex.gradient = pgrad
+	pgtex.width = 512
+	pgtex.height = 16
+	pveil.texture = pgtex
+	pveil.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	pause_root.add_child(pveil)
+
+	var pcol := VBoxContainer.new()
+	pcol.set_anchors_preset(Control.PRESET_CENTER_LEFT)
+	pcol.offset_left = 88
+	pcol.offset_right = 480
+	pcol.offset_top = -170
+	pcol.offset_bottom = 170
+	pcol.alignment = BoxContainer.ALIGNMENT_CENTER
+	pcol.add_theme_constant_override("separation", 14)
+	pause_root.add_child(pcol)
+
+	pcol.add_child(_make_label("暂 停", 40, Color(0.99, 0.86, 0.50), 6))
+	var rule := ColorRect.new()
+	rule.color = Color(0.88, 0.70, 0.34, 0.45)
+	rule.custom_minimum_size = Vector2(220, 2)
+	rule.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	pcol.add_child(rule)
+	var sp := Control.new()
+	sp.custom_minimum_size = Vector2(0, 10)
+	pcol.add_child(sp)
+
+	var b_res := _make_title_menu_btn("◆  继续牌局", true)
+	b_res.pressed.connect(func():
+		is_paused = false
+		_refresh_overlay()
+		_update_mouse_capture()
+	)
+	var b_gd := _make_title_menu_btn("    图鉴与规则")
+	b_gd.pressed.connect(func():
+		show_rules = true
+		_refresh_overlay()
+	)
+	var b_snd := _make_title_menu_btn("    音效 · 开启")
+	b_snd.pressed.connect(func():
+		sfx.muted = not sfx.muted
+		_refresh_pause_selection()
+	)
+	var b_ret := _make_title_menu_btn("    返回主菜单")
+	b_ret.pressed.connect(_enter_title_screen)
+	pause_btns = [b_res, b_gd, b_snd, b_ret]
+	for b in pause_btns:
+		pcol.add_child(b)
+
+	var pkeys := VBoxContainer.new()
+	pkeys.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	pkeys.offset_left = -280
+	pkeys.offset_right = -36
+	pkeys.offset_top = -110
+	pkeys.offset_bottom = -28
+	pkeys.alignment = BoxContainer.ALIGNMENT_END
+	pkeys.add_theme_constant_override("separation", 8)
+	pkeys.add_child(_make_keycap_row("W / S", "选择"))
+	pkeys.add_child(_make_keycap_row("ENTER", "确认", Color(0.99, 0.84, 0.44), true))
+	pause_root.add_child(pkeys)
+
+	# 2. Visual Icon Card Guide (ZERO wall-of-text essay — readable in 3 seconds!)
+	guide_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	guide_root.visible = false
+	ui_layer.add_child(guide_root)
+
+	var gbg := ColorRect.new()
+	gbg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	gbg.color = Color(0.015, 0.010, 0.007, 0.90)
+	guide_root.add_child(gbg)
+
+	var gcol := VBoxContainer.new()
+	gcol.set_anchors_preset(Control.PRESET_CENTER)
+	gcol.offset_left = -420
+	gcol.offset_right = 420
+	gcol.offset_top = -255
+	gcol.offset_bottom = 255
+	gcol.alignment = BoxContainer.ALIGNMENT_CENTER
+	gcol.add_theme_constant_override("separation", 18)
+	guide_root.add_child(gcol)
+
+	var gtitle := _make_label("酒馆图鉴", 32, Color(0.99, 0.86, 0.50), 5)
+	gtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	gcol.add_child(gtitle)
+
+	var flow := _make_label("掌柜秘窥黑匣子 → 虚实定价推给下家 → 买下开盒 或 跳过降 $50 → 每 3 轮交房租，欠租扣扳机", 16, Color(0.90, 0.85, 0.76), 3)
+	flow.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	gcol.add_child(flow)
+
+	guide_grid.columns = 3
+	guide_grid.add_theme_constant_override("h_separation", 18)
+	guide_grid.add_theme_constant_override("v_separation", 14)
+	guide_grid.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var entries := [
+		["💰", "纯金筹码", "买家独吞高额金币", Color(1.0, 0.86, 0.40)],
+		["💣", "定时炸弹", "买家接盘强制扣扳机", Color(1.0, 0.42, 0.36)],
+		["🎯", "借刀杀人", "指定任一对手立刻开枪", Color(1.0, 0.48, 0.42)],
+		["⚖", "劫富济贫", "买家与全场首富互换筹码", Color(0.45, 0.96, 0.65)],
+		["👁", "偷窥镜  [F]", "买前偷看黑匣子真相", Color(0.96, 0.86, 0.54)],
+		["🎭", "掉包计  [F]", "暗中替换盒内物品", Color(0.98, 0.62, 0.44)],
+	]
+	for e in entries:
+		var card := PanelContainer.new()
+		var csb := StyleBoxFlat.new()
+		csb.bg_color = Color(0.06, 0.045, 0.034, 0.88)
+		csb.border_color = Color(e[3].r, e[3].g, e[3].b, 0.42)
+		csb.set_border_width_all(1)
+		csb.border_width_top = 2
+		csb.set_corner_radius_all(4)
+		csb.content_margin_left = 18.0
+		csb.content_margin_right = 18.0
+		csb.content_margin_top = 14.0
+		csb.content_margin_bottom = 14.0
+		card.add_theme_stylebox_override("panel", csb)
+		card.custom_minimum_size = Vector2(248, 108)
+		var cv := VBoxContainer.new()
+		cv.alignment = BoxContainer.ALIGNMENT_CENTER
+		cv.add_theme_constant_override("separation", 6)
+		var hrow := HBoxContainer.new()
+		hrow.alignment = BoxContainer.ALIGNMENT_CENTER
+		hrow.add_theme_constant_override("separation", 8)
+		hrow.add_child(_make_label(e[0], 22, e[3], 2))
+		hrow.add_child(_make_label(e[1], 19, e[3], 3))
+		cv.add_child(hrow)
+		var d := _make_label(e[2], 14, Color(0.88, 0.84, 0.76), 2)
+		d.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		cv.add_child(d)
+		card.add_child(cv)
+		guide_grid.add_child(card)
+	gcol.add_child(guide_grid)
+
+	var gclose := HBoxContainer.new()
+	gclose.alignment = BoxContainer.ALIGNMENT_CENTER
+	gclose.add_child(_make_keycap_row("F1 / ESC", "关闭图鉴", Color(0.99, 0.84, 0.44), true))
+	gcol.add_child(gclose)
+
+	# 3. Clean Full-Screen Cinema Game Over
+	gameover_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	gameover_root.visible = false
+	ui_layer.add_child(gameover_root)
+	var gobg := ColorRect.new()
+	gobg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	gobg.color = Color(0.015, 0.008, 0.006, 0.84)
+	gameover_root.add_child(gobg)
+	gameover_vbox.set_anchors_preset(Control.PRESET_CENTER)
+	gameover_vbox.offset_left = -360
+	gameover_vbox.offset_right = 360
+	gameover_vbox.offset_top = -180
+	gameover_vbox.offset_bottom = 180
+	gameover_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	gameover_vbox.add_theme_constant_override("separation", 18)
+	gameover_root.add_child(gameover_vbox)
+
+func _refresh_pause_selection() -> void:
+	var labels := [
+		"继续牌局",
+		"图鉴与规则",
+		"音效 · 关闭" if sfx.muted else "音效 · 开启",
+		"返回主菜单",
+	]
+	for i in range(pause_btns.size()):
+		var sel := (i == pause_idx)
+		pause_btns[i].text = ("◆  " if sel else "    ") + labels[i]
+		pause_btns[i].add_theme_color_override("font_color", Color(0.99, 0.86, 0.48) if sel else Color(0.86, 0.82, 0.74))
+		pause_btns[i].add_theme_font_size_override("font_size", 30 if sel else 24)
 
 func _update_mouse_capture() -> void:
 	var need_cursor := world.is_title_mode or is_paused or show_rules or core.phase == "GAME_OVER"
@@ -404,8 +587,10 @@ func _enter_title_screen() -> void:
 	show_rules = false
 	title_root.visible = true
 	hud_root.visible = false
-	rent_ribbon.visible = false
-	overlay_backdrop.visible = false
+	rent_root.visible = false
+	pause_root.visible = false
+	guide_root.visible = false
+	gameover_root.visible = false
 	splash_lbl.text = ""
 	splash_timer = 0.0
 	_update_mouse_capture()
@@ -543,10 +728,18 @@ func _refresh_hud() -> void:
 		focus_dock.visible = true
 		var item: String = core.box["actual_item"]
 		var is_bad := (item == "BOMB" or item == "SNIPE")
-		focus_sub_lbl.text = "盒内秘窥 · %s%s" % [
-			GameCore.get_item_label(item, int(core.box["gold_value"])),
-			"  【已武装掉包】" if draft_use_swap else "",
-		]
+		var tip := ""
+		if draft_use_swap:
+			tip = "已暗中掉包 · 定价推给下家"
+		elif item == "GOLD":
+			tip = "纯金 +%d · 报高价赚差价" % int(core.box["gold_value"])
+		elif item == "BOMB":
+			tip = "定时炸弹 · 报低价诱骗下家接盘"
+		elif item == "SNIPE":
+			tip = "借刀杀人 · 买走的人可指人开枪"
+		else:
+			tip = "劫富济贫 · 买家与首富互换筹码"
+		focus_sub_lbl.text = tip
 		focus_sub_lbl.add_theme_color_override("font_color", Color(1.0, 0.46, 0.40) if is_bad else Color(0.99, 0.90, 0.62))
 		focus_main_lbl.text = "◀   $%d   ▶" % draft_price
 		focus_main_lbl.add_theme_color_override("font_color", Color(1.0, 0.50, 0.44) if draft_use_swap else Color(1.0, 0.88, 0.46))
@@ -560,8 +753,8 @@ func _refresh_hud() -> void:
 		focus_dock.visible = true
 		var knows: bool = already_peeked
 		var merch_name: String = core.get_player(core.merchant_id).get("name", "掌柜")
-		var truth := ("  ·  真相：%s" % GameCore.get_item_label(core.box["actual_item"], int(core.box["gold_value"]))) if knows else ""
-		focus_sub_lbl.text = "%s 开价%s" % [merch_name, truth]
+		var truth := ("  ·  盒内：%s" % GameCore.get_item_label(core.box["actual_item"], int(core.box["gold_value"]))) if knows else "  ·  信还是不信？"
+		focus_sub_lbl.text = "%s 报价%s" % [merch_name, truth]
 		focus_sub_lbl.add_theme_color_override("font_color", Color(0.96, 0.92, 0.82))
 		focus_main_lbl.text = "$%d" % core.asking_price
 		focus_main_lbl.add_theme_color_override("font_color", Color(1.0, 0.88, 0.46) if core.can_afford("p0") else Color(0.75, 0.42, 0.38))
@@ -570,15 +763,15 @@ func _refresh_hud() -> void:
 			keycap_dock.add_child(_make_keycap_row("E", "买下开盒", Color(0.45, 0.94, 0.64), true))
 		keycap_dock.add_child(_make_keycap_row("Q", "跳过降价 (-$50)"))
 		if has_peek:
-			keycap_dock.add_child(_make_keycap_row("F", "发动偷窥镜", Color(0.99, 0.84, 0.44)))
+			keycap_dock.add_child(_make_keycap_row("F", "偷窥镜 · 看穿盒内", Color(0.99, 0.84, 0.44)))
 		elif has_swap:
-			keycap_dock.add_child(_make_keycap_row("F", "发动掉包计", Color(1.0, 0.46, 0.40)))
+			keycap_dock.add_child(_make_keycap_row("F", "掉包计 · 暗换真相", Color(1.0, 0.46, 0.40)))
 
 	elif core.phase == "SNIPE_TARGET" and core.snipe_shooter_id == "p0":
 		focus_dock.visible = true
 		var cands := _get_snipe_candidates()
 		var tname := str(cands[snipe_target_idx]["name"]) if not cands.is_empty() else ""
-		focus_sub_lbl.text = "借刀杀人 · 选择目标"
+		focus_sub_lbl.text = "借刀杀人 · 红光锁定目标"
 		focus_sub_lbl.add_theme_color_override("font_color", Color(1.0, 0.56, 0.48))
 		focus_main_lbl.text = "◀   %s   ▶" % tname
 		focus_main_lbl.add_theme_color_override("font_color", Color(1.0, 0.38, 0.34))
@@ -595,100 +788,84 @@ func _refresh_hud() -> void:
 
 		keycap_dock.add_child(_make_keycap_row("SPACE", "扣动扳机", Color(1.0, 0.36, 0.32), true))
 
-	elif core.phase == "RENT_COLLECTION":
-		var next_txt := "接受审判" if not core.rent_queue.is_empty() else ("进入第 %d 夜" % (core.night + 1))
-		keycap_dock.add_child(_make_keycap_row("SPACE", next_txt, Color(0.99, 0.84, 0.44), true))
+	elif core.phase == "MERCHANT_PEEK_AND_PRICE" or core.phase == "BUYER_DECISION" or core.phase == "ROULETTE":
+		# Quiet 1-line live stage cue during AI turns so player immediately knows who is acting!
+		focus_dock.visible = true
+		focus_main_lbl.text = ""
+		if core.phase == "MERCHANT_PEEK_AND_PRICE":
+			focus_sub_lbl.text = "%s 正在偷看黑匣子并定价…" % core.get_player(core.merchant_id).get("name", "")
+		elif core.phase == "BUYER_DECISION":
+			focus_sub_lbl.text = "%s 正在审视报价 $%d…" % [core.get_player(core.current_buyer_id).get("name", ""), core.asking_price]
+		else:
+			focus_sub_lbl.text = "%s 举起左轮…" % core.get_player(core.roulette_target_id).get("name", "")
+		focus_sub_lbl.add_theme_color_override("font_color", Color(0.92, 0.87, 0.76, 0.86))
 
 func _refresh_overlay() -> void:
-	for ch in overlay_vbox.get_children():
-		ch.queue_free()
 	for ch in rent_vbox.get_children():
 		ch.queue_free()
-	rent_ribbon.visible = false
-	overlay_backdrop.visible = false
+	for ch in gameover_vbox.get_children():
+		ch.queue_free()
+
+	pause_root.visible = false
+	guide_root.visible = false
+	rent_root.visible = false
+	gameover_root.visible = false
+
+	# Hide gameplay HUD whenever full-screen Guide / Pause / Rent / Game Over is active (ZERO overlap!)
+	var hide_hud := world.is_title_mode or show_rules or is_paused or core.phase == "RENT_COLLECTION" or core.phase == "GAME_OVER"
+	hud_root.visible = not hide_hud
 
 	if show_rules:
-		overlay_backdrop.visible = true
-		overlay_vbox.add_child(_make_label("酒馆法则", 28, Color(0.99, 0.86, 0.48)))
-		var body := _make_label("一、鼠标自由转头观察对手微表情；全程键盘操作（右下角提示当前可用按键）。\n二、掌柜秘窥黑匣子后，[A/D] 调价、[E] 拍桌推给下家；买家 [E] 买下 或 [Q] 跳过（降 $50）。\n三、手握老千牌时按 [F] 发动偷窥镜或掉包计；按住 [TAB] 随时查看全场筹码与弹巢。\n四、全员跳过时：金币没收，炸弹退回掌柜自吃一枪。\n五、每 3 轮猫头鹰房东收租（$600 → $900 → $1200），欠租清零并扣扳机；每夜补发 $200 底金。", 16, Color(0.92, 0.88, 0.80), 3)
-		body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		body.custom_minimum_size = Vector2(500, 0)
-		overlay_vbox.add_child(body)
-		var b := _make_cinema_btn("明白  [F1 / ESC]", Color(0.94, 0.78, 0.40), 17, 30.0, 190.0)
-		b.pressed.connect(func():
-			show_rules = false
-			_refresh_overlay()
-			_update_mouse_capture()
-		)
-		overlay_vbox.add_child(b)
+		guide_root.visible = true
 		return
 
 	if is_paused and not world.is_title_mode:
-		overlay_backdrop.visible = true
-		overlay_vbox.add_child(_make_label("暂停", 28, Color(0.99, 0.86, 0.48)))
-		var b_resume := _make_cinema_btn("继续牌局  [ESC]", Color(0.96, 0.80, 0.40), 18, 30.0, 220.0)
-		b_resume.pressed.connect(func():
-			is_paused = false
-			_refresh_overlay()
-			_update_mouse_capture()
-		)
-		var b_mute := _make_cinema_btn("音效：已关闭" if sfx.muted else "音效：已开启", Color(0.78, 0.74, 0.66), 17, 26.0, 220.0)
-		b_mute.pressed.connect(func():
-			sfx.muted = not sfx.muted
-			_refresh_overlay()
-		)
-		var b_rules := _make_cinema_btn("酒馆法则", Color(0.78, 0.74, 0.66), 17, 26.0, 220.0)
-		b_rules.pressed.connect(func():
-			show_rules = true
-			_refresh_overlay()
-		)
-		var b_menu := _make_cinema_btn("返回主菜单", Color(0.92, 0.42, 0.36), 17, 26.0, 220.0)
-		b_menu.pressed.connect(_enter_title_screen)
-		overlay_vbox.add_child(b_resume)
-		overlay_vbox.add_child(b_mute)
-		overlay_vbox.add_child(b_rules)
-		overlay_vbox.add_child(b_menu)
+		pause_root.visible = true
+		_refresh_pause_selection()
 		return
 
 	if core.phase == "RENT_COLLECTION":
-		rent_ribbon.visible = true
-		var hdr := HBoxContainer.new()
-		hdr.alignment = BoxContainer.ALIGNMENT_CENTER
-		hdr.add_theme_constant_override("separation", 22)
-		hdr.add_child(_make_label("第 %d 夜 · 房东收租 $%d" % [core.night, core.rent_amount], 24, Color(0.99, 0.86, 0.48), 5))
-		hdr.add_child(_make_label("“给钱，或者听响。”", 17, Color(0.90, 0.85, 0.76), 4))
-		rent_vbox.add_child(hdr)
-
-		var row := HBoxContainer.new()
-		row.alignment = BoxContainer.ALIGNMENT_CENTER
-		row.add_theme_constant_override("separation", 32)
+		rent_root.visible = true
+		var human_paid := true
 		for o in core.rent_outcomes:
-			var pl := core.get_player(o["player_id"])
-			var paid := bool(o["paid"])
-			var item_txt := "%s   %s" % [pl["name"], ("结清" if paid else "欠租 · 扣扳机")]
-			var col := Color(0.95, 0.92, 0.84) if paid else Color(1.0, 0.44, 0.38)
-			row.add_child(_make_label(item_txt, 18, col, 4))
-		rent_vbox.add_child(row)
+			if o["player_id"] == "p0":
+				human_paid = bool(o["paid"])
+		var title_l := _make_label("第 %d 夜 · 房东收租 $%d" % [core.night, core.rent_amount], 28, Color(0.99, 0.86, 0.48), 5)
+		title_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		rent_vbox.add_child(title_l)
+
+		var self_txt := ("你已结清房租 $%d" % core.rent_amount) if human_paid else "你筹码不足！余额清零并扣动扳机"
+		var self_l := _make_label(self_txt, 19, Color(0.55, 0.96, 0.66) if human_paid else Color(1.0, 0.38, 0.34), 4)
+		self_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		rent_vbox.add_child(self_l)
+
+		var next_txt := "接受审判" if not core.rent_queue.is_empty() else ("进入第 %d 夜" % (core.night + 1))
+		var kc := HBoxContainer.new()
+		kc.alignment = BoxContainer.ALIGNMENT_CENTER
+		kc.add_child(_make_keycap_row("SPACE", next_txt, Color(1.0, 0.40, 0.36) if not core.rent_queue.is_empty() else Color(0.99, 0.84, 0.44), true))
+		rent_vbox.add_child(kc)
 		return
 
 	if core.phase == "GAME_OVER":
-		overlay_backdrop.visible = true
+		gameover_root.visible = true
 		var w := core.get_player(core.winner_id)
 		var won: bool = (not w.is_empty()) and bool(w["is_human"])
-		overlay_vbox.add_child(_make_label("唯一幸存者" if won else "牌局终结", 30, Color(0.99, 0.86, 0.46) if won else Color(1.0, 0.42, 0.36)))
-		overlay_vbox.add_child(_make_label("今晚赢家：%s" % (w["name"] if not w.is_empty() else "无人生还"), 21))
+		var gt := _make_label("唯一幸存者" if won else "牌局终结", 42, Color(0.99, 0.86, 0.46) if won else Color(1.0, 0.38, 0.34), 6)
+		gt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		gameover_vbox.add_child(gt)
+		var gw := _make_label("今晚赢家 · %s" % (w["name"] if not w.is_empty() else "无人生还"), 22)
+		gw.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		gameover_vbox.add_child(gw)
 		var h := core.get_player("p0")
-		overlay_vbox.add_child(_make_label("坚持 %d 夜 · 买入 %d · 坑人 %d · 空枪逃生 %d" % [core.night, int(h["boxes_bought"]), int(h["swindles"]), int(h["bombs_survived"])], 16, Color(0.86, 0.82, 0.74)))
+		var gs := _make_label("第 %d 夜   ·   买入 %d   ·   坑人 %d   ·   空枪逃生 %d" % [core.night, int(h["boxes_bought"]), int(h["swindles"]), int(h["bombs_survived"])], 16, Color(0.84, 0.80, 0.72))
+		gs.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		gameover_vbox.add_child(gs)
 		var row := HBoxContainer.new()
 		row.alignment = BoxContainer.ALIGNMENT_CENTER
-		row.add_theme_constant_override("separation", 14)
-		var b1 := _make_cinema_btn("再来一局  [SPACE]", Color(0.96, 0.80, 0.40), 18, 28.0, 190.0)
-		b1.pressed.connect(_start_new_match)
-		var b2 := _make_cinema_btn("返回标题", Color(0.75, 0.70, 0.62), 18, 26.0, 150.0)
-		b2.pressed.connect(_enter_title_screen)
-		row.add_child(b1)
-		row.add_child(b2)
-		overlay_vbox.add_child(row)
+		row.add_theme_constant_override("separation", 24)
+		row.add_child(_make_keycap_row("SPACE", "再来一局", Color(0.99, 0.84, 0.44), true))
+		row.add_child(_make_keycap_row("ESC", "返回标题"))
+		gameover_vbox.add_child(row)
 
 func _schedule_next_step() -> void:
 	ai_cooldown = 0.0
@@ -823,15 +1000,36 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 
 	if k == KEY_ESCAPE:
+		if core.phase == "GAME_OVER":
+			_enter_title_screen()
+			return
 		if show_rules:
 			show_rules = false
 		else:
 			is_paused = not is_paused
+			pause_idx = 0
 		_refresh_overlay()
 		_update_mouse_capture()
 		return
 
-	if is_paused or show_rules:
+	if show_rules:
+		if k == KEY_SPACE or k == KEY_ENTER:
+			show_rules = false
+			_refresh_overlay()
+			_update_mouse_capture()
+		return
+
+	if is_paused:
+		if k == KEY_W or k == KEY_UP:
+			pause_idx = (pause_idx - 1 + pause_btns.size()) % pause_btns.size()
+			sfx.play("click")
+			_refresh_pause_selection()
+		elif k == KEY_S or k == KEY_DOWN:
+			pause_idx = (pause_idx + 1) % pause_btns.size()
+			sfx.play("click")
+			_refresh_pause_selection()
+		elif k == KEY_ENTER or k == KEY_SPACE:
+			pause_btns[pause_idx].emit_signal("pressed")
 		return
 
 	if k == KEY_M:
