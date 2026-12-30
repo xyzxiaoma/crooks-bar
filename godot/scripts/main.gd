@@ -75,6 +75,12 @@ var _last_turn_key := ""
 var _timer_sync_accum := 0.0
 var _seat_transition_busy := false
 var _pending_confirm_payload: Dictionary = {}
+var _pending_deal_event: Dictionary = {}
+var _pending_ai_cues: Array[Dictionary] = []
+var _last_synced_phase := ""
+var _last_roulette_spin_key := ""
+var _last_broadcast_snipe_target := ""
+var _reveal_sfx_tw: Tween = null
 
 # Pacing & choreographed Roulette state
 const HUMAN_SOCIAL_COOLDOWN_SEC := 3.8
@@ -137,6 +143,7 @@ func _ready() -> void:
 	add_child(router)
 	voice.bind_network(net)
 	_setup_ui_layers()
+	_connect_world_signals()
 	_connect_ui_signals()
 	_connect_net_and_voice_signals()
 	_apply_user_settings(user_cfg, false)
@@ -275,6 +282,7 @@ func _connect_ui_signals() -> void:
 	room_stage_screen.mic_mute_toggled.connect(func(muted: bool) -> void:
 		voice.set_muted(muted)
 		_sync_mic_ui_state()
+		toast_stack.push_toast("麦克风已关闭" if muted else "麦克风已开启", "warn" if muted else "safe", 1.8)
 	)
 	room_stage_screen.ui_sfx.connect(func(key: String) -> void: sfx.play("tick" if key == "click" else key))
 
@@ -313,6 +321,14 @@ func _connect_ui_signals() -> void:
 	gameover_overlay.rematch_requested.connect(_on_rematch_requested)
 	gameover_overlay.return_to_lobby_requested.connect(_on_return_to_lobby_requested)
 	gameover_overlay.return_title_requested.connect(_request_return_title_from_gameover)
+
+func _connect_world_signals() -> void:
+	world.deal_card_launched.connect(func(card_idx: int) -> void:
+		sfx.play("card_whoosh", -2.0, 1.0 + float(card_idx) * 0.05)
+	)
+	world.deal_card_landed.connect(func(card_idx: int) -> void:
+		sfx.play("card_deal", -1.0, 1.0 + float(card_idx) * 0.04)
+	)
 
 func _connect_net_and_voice_signals() -> void:
 	net.lobby_updated.connect(_on_net_lobby_updated)
@@ -719,7 +735,7 @@ func _apply_user_settings(cfg: Dictionary, save_to_disk := true) -> void:
 
 	voice.set_input_device(str(user_cfg.get("mic_device", "")))
 	voice.set_vad_threshold(float(user_cfg.get("vad_threshold", 0.045)))
-	var vm := str(user_cfg.get("voice_mode", "ptt"))
+	var vm := str(user_cfg.get("voice_mode", "vad"))
 	if vm == "muted":
 		voice.set_muted(true)
 	else:
@@ -1189,6 +1205,7 @@ func _on_net_match_started(init_payload: Dictionary) -> void:
 		sfx.play("bell", -4.0)
 		_update_mouse_capture()
 		_sync_all()
+		_flush_pending_ai_cues()
 
 	if was_pre_match:
 		_seat_transition_busy = true
@@ -1229,7 +1246,27 @@ func _on_net_turn_timer_updated(remaining_sec: float, phase_id: int) -> void:
 		pause_overlay.update_turn_countdown(online_turn_timer, core.get_active_actor_id() == local_pid)
 
 func _on_net_ai_cue_received(kind: String, pid_int: int, payload: String) -> void:
-	if not is_online_match or net.is_room_host() or _seat_transition_busy:
+	if not is_online_match or net.is_room_host():
+		return
+	if _seat_transition_busy:
+		_pending_ai_cues.append({"kind": kind, "pid_int": pid_int, "payload": payload})
+		return
+	_apply_net_ai_cue(kind, pid_int, payload)
+
+func _flush_pending_ai_cues() -> void:
+	if _pending_ai_cues.is_empty():
+		return
+	var queued := _pending_ai_cues.duplicate(true)
+	_pending_ai_cues.clear()
+	for cue in queued:
+		_apply_net_ai_cue(
+			str(cue.get("kind", "")),
+			int(cue.get("pid_int", 0)),
+			str(cue.get("payload", ""))
+		)
+
+func _apply_net_ai_cue(kind: String, pid_int: int, payload: String) -> void:
+	if not is_online_match or net.is_room_host():
 		return
 	var net_pid := "p%d" % pid_int
 	var wpid := _net_to_world_pid(net_pid)
@@ -1241,6 +1278,30 @@ func _on_net_ai_cue_received(kind: String, pid_int: int, payload: String) -> voi
 				sfx.play("cock")
 				world.trigger_spin()
 				world.trigger_cock(true)
+		"human_roulette_stage":
+			if net_pid == local_pid:
+				return
+			if payload == "cock":
+				sfx.play("spin")
+				sfx.play("cock")
+				world.trigger_spin()
+				world.trigger_cock(true)
+				world.set_ai_roulette_stage(wpid, "raise_mid")
+			elif payload == "temple":
+				sfx.play("slide", -4.0)
+				world.set_ai_roulette_stage(wpid, "aim_temple")
+		"snipe_highlight":
+			var w_target := _net_to_world_pid(payload) if not payload.is_empty() else ""
+			world.set_snipe_highlight(w_target)
+			if not payload.is_empty():
+				var tp := core.get_player(payload)
+				if not tp.is_empty():
+					world.set_table_projection("借刀杀人", "锁定 %s" % str(tp.get("name", payload)), CrooksTheme.BLOOD_DANGER, _net_to_world_seat(int(tp.get("seat", 0))))
+					sfx.play("tick", -5.0)
+		"ai_emote":
+			if not payload.is_empty():
+				world.play_social_emote(wpid, payload, 0.0)
+				_play_emote_sfx(payload, -7.0)
 		"handoff_consider":
 			world.set_mood(wpid, "consider", 1.25)
 			match_hud.set_handoff_prompt(payload, CrooksTheme.BRASS_HOT)
@@ -1416,6 +1477,15 @@ func _reset_match_runtime_state() -> void:
 	_last_turn_key = ""
 	_timer_sync_accum = 0.0
 	_last_phase = ""
+	_last_synced_phase = ""
+	_last_roulette_spin_key = ""
+	_last_broadcast_snipe_target = ""
+	_pending_deal_event.clear()
+	_pending_ai_cues.clear()
+	if _reveal_sfx_tw != null and _reveal_sfx_tw.is_valid():
+		_reveal_sfx_tw.kill()
+		_reveal_sfx_tw = null
+	world.set_local_voice_rms(0.0)
 
 func _enter_title_screen(animate := true) -> void:
 	if net.is_online():
@@ -1545,16 +1615,88 @@ func _current_snipe_target_name() -> String:
 	return str(cands[clampi(snipe_target_idx, 0, cands.size() - 1)]["name"])
 
 func _play_item_reveal_sfx(item: String) -> void:
-	sfx.play("box_open")
-	match item:
-		"GOLD":
-			sfx.play("gold")
-		"BOMB":
-			sfx.play("bomb")
-		"SNIPE":
-			sfx.play("snipe")
-		"ROBIN_HOOD":
-			sfx.play("robin")
+	if _reveal_sfx_tw != null and _reveal_sfx_tw.is_valid():
+		_reveal_sfx_tw.kill()
+		_reveal_sfx_tw = null
+	sfx.play("box_latch", -0.5)
+	if item == "BOMB":
+		tension_vignette.trigger_impact_punch(false)
+	var play_pop := func() -> void:
+		sfx.play("box_open")
+		match item:
+			"GOLD":
+				sfx.play("gold")
+			"BOMB":
+				sfx.play("bomb")
+			"SNIPE":
+				sfx.play("snipe")
+			"ROBIN_HOOD":
+				sfx.play("robin")
+	if is_inside_tree():
+		_reveal_sfx_tw = create_tween()
+		_reveal_sfx_tw.tween_interval(0.15)
+		_reveal_sfx_tw.tween_callback(play_pop)
+	else:
+		play_pop.call()
+
+func _merge_pending_deal_event(ev: Dictionary) -> void:
+	var new_deals: Array = ev.get("deals", [])
+	if new_deals.is_empty():
+		return
+	if _pending_deal_event.is_empty():
+		_pending_deal_event = {"deals": new_deals.duplicate(true)}
+	else:
+		var merged: Array = (_pending_deal_event.get("deals", []) as Array).duplicate(true)
+		for d in new_deals:
+			merged.append(d.duplicate(true))
+		_pending_deal_event["deals"] = merged
+
+func _play_cards_dealt_visuals(ev: Dictionary) -> void:
+	var deals: Array = ev.get("deals", [])
+	if deals.is_empty():
+		return
+	var pid_totals: Dictionary = {}
+	for d in deals:
+		var dp := str(d.get("pid", ""))
+		pid_totals[dp] = int(pid_totals.get(dp, 0)) + 1
+	var pid_seen: Dictionary = {}
+	var rot_deals: Array = []
+	for d in deals:
+		var dc: Dictionary = d.duplicate()
+		var dp := str(d.get("pid", ""))
+		var k := int(pid_seen.get(dp, 0))
+		pid_seen[dp] = k + 1
+		var p := core.get_player(dp)
+		var total_cards := 1
+		if not p.is_empty():
+			if dp == local_pid:
+				total_cards = (p.get("cheat_cards", []) as Array).size()
+			else:
+				total_cards = int(p.get("cheat_card_count", (p.get("cheat_cards", []) as Array).size()))
+		var batch_n := int(pid_totals.get(dp, 1))
+		dc["pid"] = _net_to_world_pid(dp)
+		dc["seat"] = _net_to_world_seat(int(d.get("seat", 0)))
+		dc["slot_idx"] = clampi(total_cards - batch_n + k, 0, 1)
+		rot_deals.append(dc)
+		if dp == local_pid:
+			var ctype := str(d.get("card_type", "PEEK"))
+			if ctype != "HIDDEN":
+				match_hud.play_card_deal_animation(ctype)
+	world.play_deal_cards_animation(rot_deals)
+
+func _maybe_trigger_roulette_entry_fx() -> void:
+	if core.phase != "ROULETTE" or core.roulette_target_id.is_empty():
+		return
+	var tp := core.get_player(core.roulette_target_id)
+	var shots_n := int(tp.get("shots_fired", 0))
+	var rkey := "%d|%d|%s|%s|%d" % [core.night, core.total_round, core.roulette_target_id, core.roulette_reason, shots_n]
+	if rkey == _last_roulette_spin_key:
+		return
+	_last_roulette_spin_key = rkey
+	sfx.play("spin")
+	world.trigger_spin()
+	if core.roulette_target_id == local_pid:
+		match_hud.pulse_cylinder_spin()
 
 func _play_emote_sfx(emote_id: String, vol_db := 0.0) -> void:
 	match emote_id:
@@ -1571,6 +1713,7 @@ func _play_emote_sfx(emote_id: String, vol_db := 0.0) -> void:
 
 func _sync_all() -> void:
 	var is_client_online := is_online_match and not net.is_room_host()
+	var reveal_mood_override: Dictionary = {}
 	for ev in core.event_log:
 		if int(ev["id"]) <= last_event_id:
 			continue
@@ -1579,52 +1722,49 @@ func _sync_all() -> void:
 		var actor_id: String = str(ev.get("actor_id", ""))
 		var w_actor := _net_to_world_pid(actor_id)
 		var w_merch := _net_to_world_pid(core.merchant_id)
+		var actor_is_human := bool(core.get_player(actor_id).get("is_human", false))
+		var is_remote_or_client_ai := (actor_id != local_pid) and (is_client_online or (is_online_match and actor_is_human))
 
-		if t == "BOX_BOUGHT":
+		if t == "MERCHANT_PRICED":
+			if is_remote_or_client_ai:
+				sfx.play("slam", -2.0)
+				sfx.play("box_slide", -2.0)
+				world.trigger_slam()
+				world.set_mood(w_actor, "slam", 1.0)
+		elif t == "BUYER_PASSED":
+			if is_remote_or_client_ai:
+				sfx.play("box_slide", -2.5)
+				world.set_mood(w_actor, "pass", 1.35)
+		elif t == "CHEAT_PEEK":
+			if is_remote_or_client_ai:
+				sfx.play("card_flick", -2.5)
+				sfx.play("peek", -3.0)
+				world.trigger_card_flick("PEEK", w_actor)
+				world.set_mood(w_actor, "peek", 1.2)
+		elif t == "BOX_BOUGHT":
 			var it: String = str(core.last_resolution.get("item", "GOLD"))
-			if is_online_match and actor_id != local_pid:
-				_play_item_reveal_sfx(it)
+			_play_item_reveal_sfx(it)
 			if it == "BOMB":
 				cinema_banner.show_impact("定时炸弹！", ev["text"], CrooksTheme.BLOOD_DANGER, 1.8)
-				world.set_mood(w_actor, "shock", 2.8)
-				world.set_mood(w_merch, "smug", 2.8)
-				for p in core.get_alive_players():
-					var pid_s := str(p["id"])
-					if pid_s != actor_id and pid_s != core.merchant_id:
-						world.set_mood(_net_to_world_pid(pid_s), "shock", 1.7)
 			elif it == "SNIPE":
 				cinema_banner.show_impact("借刀杀人！", ev["text"], CrooksTheme.BLOOD_DANGER, 1.7)
-				world.set_mood(w_actor, "point", 2.2)
-				for p in core.get_alive_players():
-					var pid_s := str(p["id"])
-					if pid_s != actor_id:
-						world.set_mood(_net_to_world_pid(pid_s), "shock", 1.9)
 			elif it == "ROBIN_HOOD":
 				cinema_banner.show_banner(ev["text"], CrooksTheme.FELT_SAFE, 2.3)
-				world.set_mood(w_actor, "smug", 2.4)
-				for p in core.get_alive_players():
-					var pid_s := str(p["id"])
-					if pid_s != actor_id:
-						world.set_mood(_net_to_world_pid(pid_s), "shock", 1.8)
+				reveal_mood_override[w_actor] = {"mood": "smug", "dur": 2.5}
 			else:
 				cinema_banner.show_banner(ev["text"], CrooksTheme.BRASS_HOT, 2.3)
-				world.set_mood(w_actor, "smug", 2.3)
+				reveal_mood_override[w_actor] = {"mood": "smug", "dur": 2.5}
 				if core.merchant_id != actor_id:
-					world.set_mood(w_merch, "pass", 1.6)
+					reveal_mood_override[w_merch] = {"mood": "pass", "dur": 1.8}
 		elif t == "BOX_UNSOLD":
 			var it: String = str(core.last_resolution.get("item", "GOLD"))
-			if is_online_match:
-				_play_item_reveal_sfx(it)
+			_play_item_reveal_sfx(it)
 			if it == "BOMB":
 				cinema_banner.show_impact("自作自受！", ev["text"], CrooksTheme.BLOOD_DANGER, 1.8)
-				world.set_mood(w_merch, "shock", 2.8)
-				for p in core.get_alive_players():
-					var pid_s := str(p["id"])
-					if pid_s != core.merchant_id:
-						world.set_mood(_net_to_world_pid(pid_s), "smug", 2.4)
 			else:
 				cinema_banner.show_banner(ev["text"], CrooksTheme.BRASS_HOT, 2.2)
-				world.set_mood(w_merch, "pass", 1.8)
+				if it != "SNIPE":
+					reveal_mood_override[w_merch] = {"mood": "pass", "dur": 1.8}
 		elif t == "RENT_DEFAULTED":
 			world.set_mood(w_actor, "shock", 3.0)
 		elif t == "BLACK_MARKET_BAILOUT" or t == "TURN_TIMEOUT":
@@ -1638,18 +1778,20 @@ func _sync_all() -> void:
 					sfx.play("bang")
 					world.trigger_fp_shot(true)
 					world.trigger_nearby_flinch("p0")
+					world.trigger_table_jolt(1.0)
+					tension_vignette.trigger_impact_punch(true)
 					tension_vignette.trigger_death_burst(2.2)
 			else:
 				var pname := str(core.get_player(actor_id).get("name", ""))
 				cinema_banner.show_impact("实弹！", "%s 当场倒下" % pname, CrooksTheme.BLOOD_DANGER, 1.6)
-				if is_client_online or (is_online_match and bool(core.get_player(actor_id).get("is_human", false))):
+				if is_client_online or (is_online_match and actor_is_human):
 					world.hold_roulette_visuals = true
 					post_shot_hold = 2.2
 					sfx.play("bang")
 					world.trigger_ai_shot(w_actor, true)
 					world.trigger_nearby_flinch(w_actor)
-					tension_vignette.trigger_flash(Color(1.0, 0.36, 0.22), 0.30)
-					tension_vignette.trigger_spike(0.38)
+					world.trigger_table_jolt(1.0)
+					tension_vignette.trigger_impact_punch(true)
 		elif t == "ROULETTE_CLICK":
 			if actor_id == local_pid:
 				cinema_banner.show_impact("空 枪 ！", "捡回一条命", CrooksTheme.FELT_SAFE, 1.4)
@@ -1658,49 +1800,64 @@ func _sync_all() -> void:
 					post_shot_hold = 1.75
 					sfx.play("click")
 					sfx.play("relief", -3.0)
+					sfx.play("relief_exhale", -4.0)
 					world.trigger_fp_shot(false)
+					world.trigger_blank_relief("p0")
 					tension_vignette.trigger_spike(0.32)
 					tension_vignette.trigger_flash(CrooksTheme.BRASS_HOT, 0.24)
 			else:
 				var pname := str(core.get_player(actor_id).get("name", ""))
 				cinema_banner.show_impact("空 枪 ！", "%s 惊险逃生" % pname, CrooksTheme.FELT_SAFE, 1.35)
-				if is_client_online or (is_online_match and bool(core.get_player(actor_id).get("is_human", false))):
+				if is_client_online or (is_online_match and actor_is_human):
 					world.hold_roulette_visuals = true
 					post_shot_hold = 1.65
 					sfx.play("click")
 					sfx.play("relief", -4.0)
+					sfx.play("relief_exhale", -4.0)
 					world.trigger_ai_shot(w_actor, false)
+					world.trigger_blank_relief(w_actor)
 		elif t == "SNIPE_CHOSEN":
 			cinema_banner.show_impact("借刀杀人！", ev["text"], CrooksTheme.BLOOD_DANGER, 1.6)
+			sfx.play("snipe")
 			world.set_mood(w_actor, "point", 2.4)
 			if core.roulette_target_id != "":
 				world.set_mood(_net_to_world_pid(core.roulette_target_id), "shock", 2.4)
 		elif t == "CARDS_DEALT":
 			var deals: Array = ev.get("deals", [])
 			if not deals.is_empty():
-				sfx.play("card_deal")
-				var rot_deals: Array = []
-				for d in deals:
-					var dc: Dictionary = d.duplicate()
-					var dp := str(d.get("pid", ""))
-					dc["pid"] = _net_to_world_pid(dp)
-					dc["seat"] = _net_to_world_seat(int(d.get("seat", 0)))
-					rot_deals.append(dc)
-					if dp == local_pid:
-						var ctype := str(d.get("card_type", "PEEK"))
-						if ctype != "HIDDEN":
-							match_hud.play_card_deal_animation(ctype)
-				world.play_deal_cards_animation(rot_deals)
+				if post_shot_hold > 0.0 or world.hold_roulette_visuals:
+					_merge_pending_deal_event(ev)
+				else:
+					_play_cards_dealt_visuals(ev)
 
-	if core.phase == "SNIPE_TARGET" and core.snipe_shooter_id == local_pid:
-		var cands := _get_snipe_candidates()
-		snipe_target_idx = clampi(snipe_target_idx, 0, maxi(0, cands.size() - 1))
-		world.snipe_highlight_id = _net_to_world_pid(str(cands[snipe_target_idx]["id"])) if not cands.is_empty() else ""
+	if core.phase == "SNIPE_TARGET":
+		if core.snipe_shooter_id == local_pid:
+			var cands := _get_snipe_candidates()
+			snipe_target_idx = clampi(snipe_target_idx, 0, maxi(0, cands.size() - 1))
+			var cand_id := str(cands[snipe_target_idx]["id"]) if not cands.is_empty() else ""
+			world.set_snipe_highlight(_net_to_world_pid(cand_id) if not cand_id.is_empty() else "")
+			if is_online_match and not cand_id.is_empty() and cand_id != _last_broadcast_snipe_target:
+				_last_broadcast_snipe_target = cand_id
+				net.broadcast_ai_cue("snipe_highlight", _pid_str_to_int(local_pid), cand_id)
 	else:
-		world.snipe_highlight_id = ""
+		_last_broadcast_snipe_target = ""
+		if not world.snipe_highlight_id.is_empty():
+			world.set_snipe_highlight("")
 
 	var wcore := _get_world_core()
 	world.sync_from_core(wcore, draft_use_swap)
+	for wpid_key in reveal_mood_override.keys():
+		var mood_entry: Dictionary = reveal_mood_override[wpid_key]
+		world.set_mood(str(wpid_key), str(mood_entry["mood"]), float(mood_entry["dur"]))
+
+	var prev_synced_phase := _last_synced_phase
+	_last_synced_phase = core.phase
+	if core.phase == "SNIPE_TARGET" and prev_synced_phase != "SNIPE_TARGET":
+		sfx.play("tension_drone", -2.0)
+		if core.snipe_shooter_id == local_pid:
+			cinema_banner.show_impact("借刀锁定！", "选择一名对手立刻开枪", CrooksTheme.BLOOD_DANGER, 1.4)
+	if not world.hold_roulette_visuals:
+		_maybe_trigger_roulette_entry_fx()
 	if core.phase == "MERCHANT_PEEK_AND_PRICE" and core.merchant_id == local_pid:
 		var hname := str(core.get_player(local_pid).get("name", "你"))
 		world.set_table_projection(
@@ -1838,6 +1995,13 @@ func _schedule_next_step() -> void:
 			if is_online_match:
 				net.broadcast_ai_cue("handoff_merchant", _pid_str_to_int(core.merchant_id), merch_txt)
 			ai_cooldown = 1.05
+		elif ai_act["type"] == "CHOOSE_SNIPE":
+			var tid := str(ai_act.get("target_id", ""))
+			if not tid.is_empty():
+				world.set_snipe_highlight(_net_to_world_pid(tid))
+				if is_online_match:
+					net.broadcast_ai_cue("snipe_highlight", _pid_str_to_int(act_pid), tid)
+			ai_cooldown = 1.25
 		else:
 			ai_cooldown = 1.25
 
@@ -1864,7 +2028,7 @@ func _confirm_merchant_price() -> void:
 		sfx.play("box_slide")
 		if used_swap:
 			sfx.play("card_flick")
-			world.trigger_card_flick("SWAP")
+			world.trigger_card_flick("SWAP", "p0")
 		world.trigger_slam()
 		draft_use_swap = false
 		net.submit_player_action("set_price", {"price": draft_price, "use_swap": used_swap})
@@ -1874,7 +2038,7 @@ func _confirm_merchant_price() -> void:
 		sfx.play("box_slide")
 		if used_swap:
 			sfx.play("card_flick")
-			world.trigger_card_flick("SWAP")
+			world.trigger_card_flick("SWAP", "p0")
 		world.trigger_slam()
 		draft_use_swap = false
 		_sync_all()
@@ -1885,8 +2049,6 @@ func _do_human_buy() -> void:
 		net.submit_player_action("buy")
 		return
 	if core.act_buy_box(local_pid):
-		var it: String = core.last_resolution.get("item", "GOLD")
-		_play_item_reveal_sfx(it)
 		_sync_all()
 
 func _do_human_pass() -> void:
@@ -1905,8 +2067,6 @@ func _do_human_pass() -> void:
 		return
 	if core.act_pass_box(local_pid):
 		sfx.play("box_slide")
-		if core.phase == "BOX_REVEAL":
-			_play_item_reveal_sfx(core.last_resolution.get("item", "GOLD"))
 		_sync_all()
 
 func _do_human_cheat() -> void:
@@ -1918,11 +2078,11 @@ func _do_human_cheat() -> void:
 	if core.phase == "MERCHANT_PEEK_AND_PRICE" and core.merchant_id == local_pid:
 		if cards.has("SWAP"):
 			draft_use_swap = not draft_use_swap
-			sfx.play("card_flick")
-			sfx.play("swap", -3.0)
 			if draft_use_swap:
-				world.trigger_card_flick("SWAP")
-			tension_vignette.trigger_flash(CrooksTheme.BLOOD_DANGER, 0.16)
+				sfx.play("swap", -3.0)
+				tension_vignette.trigger_flash(CrooksTheme.BLOOD_DANGER, 0.16)
+			else:
+				sfx.play("tick", -2.0)
 			_sync_all()
 	elif core.phase == "BUYER_DECISION" and core.current_buyer_id == local_pid:
 		var already_peeked: bool = core.box.get("known_by", []).has(local_pid)
@@ -1930,7 +2090,7 @@ func _do_human_cheat() -> void:
 			sfx.play("card_flick")
 			sfx.play("peek")
 			sfx.play("box_open", -4.0)
-			world.trigger_card_flick("PEEK")
+			world.trigger_card_flick("PEEK", "p0")
 			tension_vignette.trigger_flash(CrooksTheme.BRASS_HOT, 0.18)
 			if is_online_match:
 				net.submit_player_action("use_peek")
@@ -1939,13 +2099,11 @@ func _do_human_cheat() -> void:
 		elif cards.has("SWAP"):
 			sfx.play("card_flick")
 			sfx.play("swap")
-			world.trigger_card_flick("SWAP")
+			world.trigger_card_flick("SWAP", "p0")
 			tension_vignette.trigger_flash(CrooksTheme.BLOOD_DANGER, 0.16)
 			if is_online_match:
 				net.submit_player_action("use_swap")
 			elif core.act_use_swap(local_pid):
-				if core.phase == "BOX_REVEAL":
-					_play_item_reveal_sfx(core.last_resolution.get("item", "GOLD"))
 				_sync_all()
 
 func _do_human_swap_direct() -> void:
@@ -1957,13 +2115,11 @@ func _do_human_swap_direct() -> void:
 		match_hud.flash_keycap("SWAP")
 		sfx.play("card_flick")
 		sfx.play("swap")
-		world.trigger_card_flick("SWAP")
+		world.trigger_card_flick("SWAP", "p0")
 		tension_vignette.trigger_flash(CrooksTheme.BLOOD_DANGER, 0.16)
 		if is_online_match:
 			net.submit_player_action("use_swap")
 		elif core.act_use_swap(local_pid):
-			if core.phase == "BOX_REVEAL":
-				_play_item_reveal_sfx(core.last_resolution.get("item", "GOLD"))
 			_sync_all()
 
 func _do_snipe_confirm() -> void:
@@ -1973,17 +2129,9 @@ func _do_snipe_confirm() -> void:
 	match_hud.flash_keycap("CONFIRM")
 	var tid: String = str(cands[clampi(snipe_target_idx, 0, cands.size() - 1)]["id"])
 	if is_online_match:
-		sfx.play("snipe")
-		sfx.play("spin")
-		world.trigger_spin()
 		net.submit_player_action("snipe", {"target_id": tid})
 		return
 	if core.act_choose_snipe(local_pid, tid):
-		sfx.play("snipe")
-		sfx.play("spin")
-		world.trigger_spin()
-		if tid == local_pid:
-			match_hud.pulse_cylinder_spin()
 		_sync_all()
 
 func _begin_human_pull() -> void:
@@ -1998,6 +2146,8 @@ func _begin_human_pull() -> void:
 	sfx.play("spin")
 	sfx.play("cock")
 	world.set_fp_roulette_stage("cock")
+	if is_online_match:
+		net.broadcast_ai_cue("human_roulette_stage", _pid_str_to_int(local_pid), "cock")
 	tension_vignette.trigger_spike(0.30)
 	match_hud.sync_from_core(core, draft_price, draft_use_swap, _current_snipe_target_name(), human_shot_stage, _is_human_social_on_cooldown(), emote_cooldowns)
 
@@ -2013,12 +2163,16 @@ func _finish_human_pull() -> void:
 			sfx.play("bang")
 			world.trigger_fp_shot(true)
 			world.trigger_nearby_flinch("p0")
+			world.trigger_table_jolt(1.0)
+			tension_vignette.trigger_impact_punch(true)
 			tension_vignette.trigger_death_burst(2.2)
 			post_shot_hold = 2.4
 		else:
 			sfx.play("click")
 			sfx.play("relief", -3.0)
+			sfx.play("relief_exhale", -4.0)
 			world.trigger_fp_shot(false)
+			world.trigger_blank_relief("p0")
 			tension_vignette.trigger_spike(0.32)
 			tension_vignette.trigger_flash(CrooksTheme.BRASS_HOT, 0.24)
 			post_shot_hold = 1.75
@@ -2036,11 +2190,6 @@ func _do_advance_rent() -> void:
 		return
 	sfx.play("tick")
 	core.act_advance_rent()
-	if core.phase == "ROULETTE":
-		sfx.play("spin")
-		world.trigger_spin()
-		if core.roulette_target_id == local_pid:
-			match_hud.pulse_cylinder_spin()
 	_sync_all()
 
 func _input(event: InputEvent) -> void:
@@ -2093,8 +2242,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	# Global Microphone Mute toggle [M] (active in Room Stage and Match!)
 	if k == KEY_M and (_is_in_room_stage() or not _is_in_pre_match_screen()):
 		voice.set_muted(not voice.is_muted())
+		var now_muted := voice.is_muted()
 		sfx.play("tick", -4.0)
 		_sync_mic_ui_state()
+		toast_stack.push_toast("麦克风已关闭" if now_muted else "麦克风已开启", "warn" if now_muted else "safe", 1.8)
 		return
 
 	if _is_in_login():
@@ -2250,7 +2401,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				snipe_target_idx = (snipe_target_idx - 1 + cands.size()) % cands.size()
 				sfx.play("tick")
 				var cand: Dictionary = cands[snipe_target_idx]
-				world.snipe_highlight_id = _net_to_world_pid(str(cand["id"]))
+				var cand_id := str(cand["id"])
+				world.set_snipe_highlight(_net_to_world_pid(cand_id))
+				if is_online_match:
+					_last_broadcast_snipe_target = cand_id
+					net.broadcast_ai_cue("snipe_highlight", _pid_str_to_int(local_pid), cand_id)
 				world.set_table_projection("借刀杀人", "锁定 %s" % str(cand["name"]), CrooksTheme.BLOOD_DANGER, _net_to_world_seat(int(cand["seat"])))
 				match_hud.sync_from_core(core, draft_price, draft_use_swap, _current_snipe_target_name(), 0, _is_human_social_on_cooldown(), emote_cooldowns)
 				match_hud.pulse_dial(-1)
@@ -2259,7 +2414,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				snipe_target_idx = (snipe_target_idx + 1) % cands.size()
 				sfx.play("tick")
 				var cand: Dictionary = cands[snipe_target_idx]
-				world.snipe_highlight_id = _net_to_world_pid(str(cand["id"]))
+				var cand_id := str(cand["id"])
+				world.set_snipe_highlight(_net_to_world_pid(cand_id))
+				if is_online_match:
+					_last_broadcast_snipe_target = cand_id
+					net.broadcast_ai_cue("snipe_highlight", _pid_str_to_int(local_pid), cand_id)
 				world.set_table_projection("借刀杀人", "锁定 %s" % str(cand["name"]), CrooksTheme.BLOOD_DANGER, _net_to_world_seat(int(cand["seat"])))
 				match_hud.sync_from_core(core, draft_price, draft_use_swap, _current_snipe_target_name(), 0, _is_human_social_on_cooldown(), emote_cooldowns)
 				match_hud.pulse_dial(1)
@@ -2289,8 +2448,14 @@ func _process(dt: float) -> void:
 		var local_stage_seat := net.get_local_seat() if net.is_online() else 0
 		if local_stage_seat >= 0:
 			world.set_lobby_speaker_rms(local_stage_seat, 0.0 if voice.is_muted() else local_rms)
-	elif not _is_in_pre_match_screen() and match_hud.visible:
-		match_hud.set_mic_status(voice.get_mic_mode(), voice.is_muted(), voice.is_speaking(), voice.get_local_rms())
+		world.set_local_voice_rms(0.0)
+	elif not _is_in_pre_match_screen():
+		var local_rms := voice.get_local_rms()
+		world.set_local_voice_rms(0.0 if voice.is_muted() else local_rms)
+		if match_hud.visible:
+			match_hud.set_mic_status(voice.get_mic_mode(), voice.is_muted(), voice.is_speaking(), local_rms)
+	else:
+		world.set_local_voice_rms(0.0)
 
 	var in_self_roulette := (not _is_in_pre_match_screen()) and ((core.phase == "ROULETTE" and core.roulette_target_id == local_pid) or human_shot_stage > 0)
 	tension_vignette.step_effect(dt, in_self_roulette)
@@ -2355,14 +2520,8 @@ func _process(dt: float) -> void:
 		if net.is_room_host():
 			_timer_sync_accum += dt
 			if online_turn_timer <= 0.0:
-				var prev_phase := core.phase
 				var res := core.auto_act_timeout()
 				if bool(res.get("handled", false)):
-					if prev_phase == "RENT_COLLECTION" and core.phase == "ROULETTE":
-						sfx.play("spin")
-						world.trigger_spin()
-						if core.roulette_target_id == local_pid:
-							match_hud.pulse_cylinder_spin()
 					_last_turn_key = ""
 					net.broadcast_state_snapshot(_make_turn_timer_dict())
 					_sync_all()
@@ -2378,6 +2537,8 @@ func _process(dt: float) -> void:
 				human_shot_stage = 2
 				human_shot_timer = 0.62
 				world.set_fp_roulette_stage("temple")
+				if is_online_match:
+					net.broadcast_ai_cue("human_roulette_stage", _pid_str_to_int(local_pid), "temple")
 				sfx.play("slide", -4.0)
 				tension_vignette.trigger_spike(0.45)
 				match_hud.sync_from_core(core, draft_price, draft_use_swap, _current_snipe_target_name(), human_shot_stage, _is_human_social_on_cooldown(), emote_cooldowns)
@@ -2396,7 +2557,12 @@ func _process(dt: float) -> void:
 		post_shot_hold -= dt
 		if post_shot_hold <= 0.0:
 			world.hold_roulette_visuals = false
+			if not _pending_deal_event.is_empty():
+				var pending_ev := _pending_deal_event.duplicate(true)
+				_pending_deal_event.clear()
+				_play_cards_dealt_visuals(pending_ev)
 			world.sync_from_core(_get_world_core(), draft_use_swap)
+			_maybe_trigger_roulette_entry_fx()
 			match_hud.sync_from_core(core, draft_price, draft_use_swap, _current_snipe_target_name(), 0, _is_human_social_on_cooldown(), emote_cooldowns)
 			_sync_phase_overlays()
 			_sync_hud_visibility()
@@ -2421,8 +2587,6 @@ func _process(dt: float) -> void:
 		if pending_human_pass_timer <= 0.0:
 			match_hud.clear_handoff_prompt()
 			if core.act_pass_box(local_pid):
-				if core.phase == "BOX_REVEAL":
-					_play_item_reveal_sfx(core.last_resolution.get("item", "GOLD"))
 				_sync_all()
 		return
 
@@ -2437,15 +2601,6 @@ func _process(dt: float) -> void:
 		reveal_cooldown -= dt
 		if reveal_cooldown <= 0.0 and core.phase == "BOX_REVEAL":
 			core.act_continue_reveal()
-			if core.phase == "ROULETTE":
-				sfx.play("spin")
-				world.trigger_spin()
-				if core.roulette_target_id == local_pid:
-					match_hud.pulse_cylinder_spin()
-			elif core.phase == "SNIPE_TARGET":
-				sfx.play("tension_drone", -2.0)
-				if core.snipe_shooter_id == local_pid:
-					cinema_banner.show_impact("借刀锁定！", "选择一名对手立刻开枪", CrooksTheme.BLOOD_DANGER, 1.4)
 			if is_online_match:
 				net.broadcast_state_snapshot(_make_turn_timer_dict())
 			_sync_all()
@@ -2480,17 +2635,20 @@ func _execute_ai_step() -> void:
 		var res := core.act_pull_trigger(shooter_id)
 		if not res.is_empty():
 			var live := bool(res["live"])
+			var w_shooter := _net_to_world_pid(shooter_id)
 			if live:
 				sfx.play("bang")
-				world.trigger_ai_shot(_net_to_world_pid(shooter_id), true)
-				world.trigger_nearby_flinch(_net_to_world_pid(shooter_id))
-				tension_vignette.trigger_flash(Color(1.0, 0.36, 0.22), 0.30)
-				tension_vignette.trigger_spike(0.38)
+				world.trigger_ai_shot(w_shooter, true)
+				world.trigger_nearby_flinch(w_shooter)
+				world.trigger_table_jolt(1.0)
+				tension_vignette.trigger_impact_punch(true)
 				post_shot_hold = 2.2
 			else:
 				sfx.play("click")
 				sfx.play("relief", -4.0)
-				world.trigger_ai_shot(_net_to_world_pid(shooter_id), false)
+				sfx.play("relief_exhale", -4.0)
+				world.trigger_ai_shot(w_shooter, false)
+				world.trigger_blank_relief(w_shooter)
 				post_shot_hold = 1.65
 		if is_online_match:
 			net.broadcast_state_snapshot(_make_turn_timer_dict())
@@ -2553,36 +2711,27 @@ func _execute_ai_step() -> void:
 			world.set_mood(_net_to_world_pid(str(act["player_id"])), "slam", 1.0)
 		"USE_PEEK":
 			core.act_use_peek(act["player_id"])
+			var w_peek := _net_to_world_pid(str(act["player_id"]))
 			sfx.play("card_flick", -3.0)
 			sfx.play("peek", -3.0)
-			world.set_mood(_net_to_world_pid(str(act["player_id"])), "peek", 1.2)
+			world.trigger_card_flick("PEEK", w_peek)
+			world.set_mood(w_peek, "peek", 1.2)
 		"USE_SWAP":
 			# Stealth execution: identical audio & body language to PASS_BOX so zero spoiler leaks!
 			core.act_use_swap(act["player_id"])
 			sfx.play("box_slide")
 			world.set_mood(_net_to_world_pid(str(act["player_id"])), "pass", 1.45)
-			if core.phase == "BOX_REVEAL":
-				_play_item_reveal_sfx(core.last_resolution.get("item", "GOLD"))
 		"BUY_BOX":
 			core.act_buy_box(act["player_id"])
-			var it: String = core.last_resolution.get("item", "GOLD")
 			world.set_mood(_net_to_world_pid(str(act["player_id"])), "buy", 1.1)
-			_play_item_reveal_sfx(it)
 		"PASS_BOX":
 			core.act_pass_box(act["player_id"])
 			sfx.play("box_slide")
 			world.set_mood(_net_to_world_pid(str(act["player_id"])), "pass", 1.45)
-			if core.phase == "BOX_REVEAL":
-				_play_item_reveal_sfx(core.last_resolution.get("item", "GOLD"))
 		"CHOOSE_SNIPE":
 			core.act_choose_snipe(act["player_id"], act["target_id"])
-			sfx.play("snipe")
-			sfx.play("spin")
-			world.trigger_spin()
 			world.set_mood(_net_to_world_pid(str(act["player_id"])), "point", 2.4)
 			world.set_mood(_net_to_world_pid(str(act["target_id"])), "shock", 2.4)
-			if str(act["target_id"]) == local_pid:
-				match_hud.pulse_cylinder_spin()
 	if is_online_match:
 		net.broadcast_state_snapshot(_make_turn_timer_dict())
 	_sync_all()
@@ -2680,6 +2829,7 @@ func _try_autonomous_ai_social_action() -> void:
 			match_hud.update_ledger(core)
 			world.play_social_emote(wpid, "drink", 0.0)
 			if is_online_match:
+				net.broadcast_ai_cue("ai_emote", _pid_str_to_int(chosen_pid), "drink")
 				net.broadcast_state_snapshot(_make_turn_timer_dict())
 	elif roll < 0.72:
 		if core.act_smoke(chosen_pid):
@@ -2688,10 +2838,15 @@ func _try_autonomous_ai_social_action() -> void:
 			match_hud.update_ledger(core)
 			world.play_social_emote(wpid, "smoke", 0.0)
 			if is_online_match:
+				net.broadcast_ai_cue("ai_emote", _pid_str_to_int(chosen_pid), "smoke")
 				net.broadcast_state_snapshot(_make_turn_timer_dict())
 	elif roll < 0.88:
 		_play_emote_sfx("coin_flip", -8.0)
 		world.play_social_emote(wpid, "coin_flip", 0.0)
+		if is_online_match:
+			net.broadcast_ai_cue("ai_emote", _pid_str_to_int(chosen_pid), "coin_flip")
 	else:
 		_play_emote_sfx("laugh", -8.0)
 		world.play_social_emote(wpid, "laugh", 0.0)
+		if is_online_match:
+			net.broadcast_ai_cue("ai_emote", _pid_str_to_int(chosen_pid), "laugh")

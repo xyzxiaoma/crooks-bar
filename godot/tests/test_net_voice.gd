@@ -133,6 +133,7 @@ func _test_mulaw_and_rms() -> void:
 func _test_user_settings_and_log_db() -> void:
 	var defs: Dictionary = UserSettings.get_defaults()
 	_expect(defs.size() == 11, "UserSettings.DEFAULTS must have 11 keys, found %d" % defs.size())
+	_expect(str(defs.get("voice_mode", "")) == "vad", "UserSettings default voice_mode must be 'vad'")
 	var clean: Dictionary = UserSettings.sanitize({
 		"master_vol": 9.0,
 		"sfx_vol": -2.0,
@@ -264,6 +265,7 @@ func _test_voice_chat_headless_and_3d() -> void:
 	holder.add_child(vc)
 	await _pump(2)
 
+	_expect(vc.get_mic_mode() == "open", "VoiceChat default mic mode must be 'open' (continuous VAD)")
 	vc.set_mic_mode("ptt")
 	_expect(vc.get_mic_mode() == "ptt", "Mic mode should be ptt")
 	vc.set_ptt_active(true)
