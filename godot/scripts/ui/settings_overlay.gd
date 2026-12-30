@@ -20,7 +20,7 @@ const DEFAULT_CFG := {
 	"voice_vol": 0.90,
 	"sfx_enabled": true,
 	"mic_device": "",
-	"voice_mode": "ptt",
+	"voice_mode": "vad",
 	"vad_threshold": 0.045,
 	"mouse_sensitivity": 1.0,
 	"window_mode": "windowed",
@@ -378,7 +378,7 @@ func _build_ui() -> void:
 
 	# Main Riveted Poker Card
 	_panel = PanelContainer.new()
-	_panel.custom_minimum_size = Vector2(724, 496)
+	_panel.custom_minimum_size = Vector2(724, 518)
 	_panel.add_theme_stylebox_override("panel", CrooksTheme.make_poker_velvet_style(24.0, 18.0, false))
 	CrooksTheme.attach_poker_frame(_panel, CrooksTheme.BRASS_GOLD)
 	wrap.add_child(_panel)
@@ -425,7 +425,7 @@ func _build_ui() -> void:
 
 	# 2. Tab Page Container (fixed comfortable height so panel never jumps when switching tabs)
 	var stage := Control.new()
-	stage.custom_minimum_size = Vector2(656, 316)
+	stage.custom_minimum_size = Vector2(656, 338)
 	stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root_v.add_child(stage)
@@ -552,25 +552,34 @@ func _build_audio_page() -> VBoxContainer:
 	r_dev.add_child(_mic_device_opt)
 	v.add_child(r_dev)
 
-	# Voice Mode Segmented Control
+	# Voice Mode Segmented Control (continuous open mic primary default, PTT optional)
 	var r_mode := HBoxContainer.new()
 	r_mode.add_theme_constant_override("separation", 12)
 	r_mode.add_child(_make_row_label("语音模式"))
+	var mode_col := VBoxContainer.new()
+	mode_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mode_col.add_theme_constant_override("separation", 4)
+	mode_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	r_mode.add_child(mode_col)
+
 	var mode_seg := HBoxContainer.new()
 	mode_seg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	mode_seg.add_theme_constant_override("separation", 8)
-	r_mode.add_child(mode_seg)
+	mode_seg.add_theme_constant_override("separation", 6)
+	mode_col.add_child(mode_seg)
 
 	var vm_defs := [
-		["ptt", "按键 [V]"],
-		["vad", "自由麦"],
-		["muted", "静音"],
+		["vad", "持续开麦（自由麦，按 M 开关）", 2.15, Vector2(204, 34)],
+		["ptt", "按键说话 [V]", 1.05, Vector2(106, 34)],
+		["muted", "静音", 0.65, Vector2(64, 34)],
 	]
 	for d in vm_defs:
 		var m_key: String = d[0]
 		var m_lbl: String = d[1]
-		var b := _make_seg_button(m_lbl, 13, Vector2(106, 34))
+		var stretch: float = float(d[2])
+		var min_sz: Vector2 = d[3]
+		var b := _make_seg_button(m_lbl, 12, min_sz)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.size_flags_stretch_ratio = stretch
 		var this_mode: String = m_key
 		b.pressed.connect(func() -> void:
 			ui_sfx.emit("click")
@@ -580,12 +589,16 @@ func _build_audio_page() -> VBoxContainer:
 		)
 		mode_seg.add_child(b)
 		_voice_mode_btns[m_key] = b
+
+	var mode_hint := CrooksTheme.make_label("默认持续开麦，对局与候场中按 [M] 一键开/关麦克风", 11, CrooksTheme.ASH_MUTED, false, false)
+	mode_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	mode_col.add_child(mode_hint)
 	v.add_child(r_mode)
 
 	# VAD Sensitivity Slider
 	_vad_row = HBoxContainer.new()
 	(_vad_row as HBoxContainer).add_theme_constant_override("separation", 12)
-	_vad_row.add_child(_make_row_label("自由麦灵敏度", "越低越易触发拾音"))
+	_vad_row.add_child(_make_row_label("持续开麦灵敏度", "越低越易触发拾音"))
 	_vad_slider = _make_slider(VAD_MIN, VAD_MAX, 0.002)
 	_vad_slider.value_changed.connect(func(val: float) -> void:
 		_vad_val_lbl.text = "%.3f" % val
@@ -617,8 +630,8 @@ func _build_audio_page() -> VBoxContainer:
 	_mic_meter = _SettingsMicMeter.new()
 	meter_row.add_child(_mic_meter)
 
-	_mic_state_lbl = CrooksTheme.make_label("按键 [V]", 12, CrooksTheme.BRASS_HOT, false, true)
-	_mic_state_lbl.custom_minimum_size = Vector2(88, 20)
+	_mic_state_lbl = CrooksTheme.make_label("持续开麦 [M]", 12, CrooksTheme.FELT_SAFE, false, true)
+	_mic_state_lbl.custom_minimum_size = Vector2(96, 20)
 	_mic_state_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_mic_state_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	meter_row.add_child(_mic_state_lbl)
@@ -819,11 +832,11 @@ func _refresh_sfx_toggle_visual() -> void:
 	_sfx_slider.modulate.a = 1.0 if en else 0.48
 
 func _refresh_voice_mode_visuals() -> void:
-	var vm := str(_cfg.get("voice_mode", "ptt")).strip_edges().to_lower()
+	var vm := str(_cfg.get("voice_mode", "vad")).strip_edges().to_lower()
 	if vm == "open":
 		vm = "vad"
 	if vm != "ptt" and vm != "vad" and vm != "muted":
-		vm = "ptt"
+		vm = "vad"
 	_cfg["voice_mode"] = vm
 
 	for k in _voice_mode_btns.keys():
@@ -843,13 +856,13 @@ func _refresh_voice_mode_visuals() -> void:
 	_mic_meter.muted = is_muted
 	_mic_meter.show_threshold = is_vad
 	if is_muted:
-		_mic_state_lbl.text = "已静音"
+		_mic_state_lbl.text = "麦克风：关"
 		_mic_state_lbl.add_theme_color_override("font_color", CrooksTheme.BLOOD_DANGER)
 	elif is_vad:
-		_mic_state_lbl.text = "自由麦监听"
+		_mic_state_lbl.text = "持续开麦 [M]"
 		_mic_state_lbl.add_theme_color_override("font_color", CrooksTheme.FELT_SAFE)
 	else:
-		_mic_state_lbl.text = "按键 [V]"
+		_mic_state_lbl.text = "按键说话 [V]"
 		_mic_state_lbl.add_theme_color_override("font_color", CrooksTheme.BRASS_HOT)
 
 func _refresh_window_mode_visuals() -> void:

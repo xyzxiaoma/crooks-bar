@@ -5,7 +5,8 @@ extends Node
 ## - Dynamically provisions a muted "MicCapture" bus with AudioEffectCapture (no .tres edits).
 ## - Resamples microphone capture cleanly to 16000 Hz mono in 30 ms frames (480 samples).
 ## - Compresses frames using fast LUT-accelerated 8-bit ITU-T G.711 mu-law (~16 KB/s per speaker).
-## - Supports Push-to-Talk ("ptt", default [V]) and Open Mic ("open") with VAD + smooth hangover.
+## - Defaults to Continuous Open Mic ("open" / "vad") with VAD + smooth hangover (toggled ON/OFF via [M]),
+##   and optionally supports Push-to-Talk ("ptt", [V]).
 ## - Plays each remote player's voice spatially from their 3D seat head Node3D via AudioStreamPlayer3D
 ##   + AudioStreamGenerator (falling back to 2D AudioStreamPlayer while in the Lobby!).
 ## - Emits speaker_rms_changed(pid, rms) with smooth decay to 0.0 for real-time jaw lip-sync & HUD glow.
@@ -31,7 +32,7 @@ static var _mulaw_dec_lut: PackedFloat32Array = PackedFloat32Array()
 
 var vad_threshold: float = 0.018
 
-var _mic_mode: String = "ptt"        # "ptt" | "open"
+var _mic_mode: String = "open"       # "open" (continuous VAD) | "ptt"
 var _ptt_active: bool = false
 var _muted: bool = false
 var _lobby_mic_test: bool = false
@@ -112,6 +113,10 @@ func set_mic_mode(mode: String) -> void:
 		_set_speaking(false)
 
 
+func set_mode(mode: String) -> void:
+	set_mic_mode(mode)
+
+
 func get_mic_mode() -> String:
 	return _mic_mode
 
@@ -126,6 +131,10 @@ func set_ptt_active(active: bool) -> void:
 		_ptt_hangover = minf(_ptt_hangover, PTT_HANGOVER_SEC)
 
 
+func set_ptt_held(active: bool) -> void:
+	set_ptt_active(active)
+
+
 func is_ptt_active() -> bool:
 	return _ptt_active
 
@@ -137,6 +146,11 @@ func set_muted(muted: bool) -> void:
 		_ptt_hangover = 0.0
 		_set_speaking(false)
 		_update_local_rms(0.0)
+
+
+func toggle_mute() -> bool:
+	set_muted(not _muted)
+	return _muted
 
 
 func is_muted() -> bool:

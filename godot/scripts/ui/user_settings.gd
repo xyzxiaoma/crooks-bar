@@ -9,7 +9,7 @@ extends RefCounted
 const SETTINGS_PATH := "user://settings.cfg"
 const SECTION_NAME := "settings"
 
-const VALID_VOICE_MODES := ["ptt", "vad", "muted"]
+const VALID_VOICE_MODES := ["vad", "ptt", "muted"]
 const VALID_WINDOW_MODES := ["windowed", "borderless", "fullscreen"]
 
 const DEFAULTS := {
@@ -18,7 +18,7 @@ const DEFAULTS := {
 	"voice_vol": 0.90,
 	"sfx_enabled": true,
 	"mic_device": "",
-	"voice_mode": "ptt",
+	"voice_mode": "vad",
 	"vad_threshold": 0.045,
 	"mouse_sensitivity": 1.0,
 	"window_mode": "windowed",

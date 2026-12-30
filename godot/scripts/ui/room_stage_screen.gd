@@ -260,8 +260,8 @@ var _bottom_dock: PanelContainer
 var _char_btns: Array[Dictionary] = []  # { cid, btn, frame, outer_box, taken_veil, name_lbl }
 var _mic_glyph: _MicGlyph
 var _mic_meter: _MicLevelMeter
-var _mic_mode_btn: Button
 var _mic_mute_btn: Button
+var _mic_btn_tw: Tween = null
 var _start_reason_lbl: Label
 var _primary_cta_btn: Button
 
@@ -285,7 +285,7 @@ var _room_code := ""
 var _room_address := ""
 var _is_public := true
 var _streamer_mode := false
-var _mic_mode := "ptt"
+var _mic_mode := "open"
 var _mic_muted := false
 var _mic_transmitting := false
 var _mic_rms := 0.0
@@ -833,13 +833,15 @@ func _build_bottom_action_dock() -> void:
 	_mic_meter = _MicLevelMeter.new(10, Vector2(68, 10))
 	mic_row.add_child(_mic_meter)
 
-	_mic_mode_btn = CrooksTheme.make_ghost_button("[V 按键]", 12, Vector2(78, 28), CrooksTheme.BRASS_GOLD)
-	_mic_mode_btn.tooltip_text = "切换按键说话 [V] / 自由麦"
-	_mic_mode_btn.pressed.connect(_on_toggle_mic_mode)
-	mic_row.add_child(_mic_mode_btn)
-
-	_mic_mute_btn = CrooksTheme.make_ghost_button("[M 静音]", 12, Vector2(74, 28), CrooksTheme.ASH_MUTED)
-	_mic_mute_btn.tooltip_text = "麦克风静音 [M]"
+	_mic_mute_btn = Button.new()
+	_mic_mute_btn.text = "麦克风：开 [M]"
+	_mic_mute_btn.focus_mode = Control.FOCUS_ALL
+	_mic_mute_btn.custom_minimum_size = Vector2(130, 30)
+	_mic_mute_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_mic_mute_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_mic_mute_btn.add_theme_font_override("font", CrooksTheme.zh_bold())
+	_mic_mute_btn.add_theme_font_size_override("font_size", 12)
+	_mic_mute_btn.tooltip_text = "点击关闭麦克风 [M]"
 	_mic_mute_btn.pressed.connect(_on_toggle_mic_mute)
 	mic_row.add_child(_mic_mute_btn)
 
@@ -1196,26 +1198,67 @@ func _on_char_btn_pressed(cid: String) -> void:
 	_refresh_char_buttons()
 	character_change_requested.emit(cid)
 
-func _on_toggle_mic_mode() -> void:
-	ui_sfx.emit("click")
-	_mic_mode = "open" if _mic_mode == "ptt" else "ptt"
-	_refresh_mic_ui()
-	mic_mode_changed.emit(_mic_mode)
+func _style_mic_toggle_btn(btn: Button, muted: bool) -> void:
+	if btn == null:
+		return
+	var norm := StyleBoxFlat.new()
+	norm.set_corner_radius_all(6)
+	norm.border_width_left = 2
+	norm.border_width_right = 2
+	norm.border_width_top = 2
+	norm.border_width_bottom = 3
+	norm.content_margin_left = 10.0
+	norm.content_margin_right = 10.0
+	norm.content_margin_top = 3.0
+	norm.content_margin_bottom = 4.0
+
+	var hov := norm.duplicate() as StyleBoxFlat
+	if muted:
+		norm.bg_color = Color(0.30, 0.06, 0.08, 0.96)
+		norm.border_color = CrooksTheme.BLOOD_DANGER
+		norm.shadow_color = Color(0.04, 0.012, 0.015, 0.65)
+		norm.shadow_size = 4
+		norm.shadow_offset = Vector2(0, 2)
+		hov.bg_color = Color(0.42, 0.085, 0.11, 0.98)
+		hov.border_color = Color(0.96, 0.36, 0.30, 1.0)
+	else:
+		norm.bg_color = Color(0.10, 0.34, 0.22, 0.96)
+		norm.border_color = CrooksTheme.FELT_SAFE
+		norm.shadow_color = Color(0.08, 0.28, 0.16, 0.48)
+		norm.shadow_size = 5
+		norm.shadow_offset = Vector2(0, 2)
+		hov.bg_color = Color(0.14, 0.44, 0.29, 0.98)
+		hov.border_color = CrooksTheme.BRASS_HOT
+
+	btn.add_theme_stylebox_override("normal", norm)
+	btn.add_theme_stylebox_override("hover", hov)
+	btn.add_theme_stylebox_override("focus", hov)
+	btn.add_theme_stylebox_override("pressed", hov)
+
+	var txt_col := Color(1.0, 0.80, 0.76) if muted else CrooksTheme.BRASS_HOT
+	btn.add_theme_color_override("font_color", txt_col)
+	btn.add_theme_color_override("font_hover_color", Color.WHITE if muted else CrooksTheme.BRASS_HOT)
+	btn.add_theme_color_override("font_focus_color", Color.WHITE if muted else CrooksTheme.BRASS_HOT)
 
 func _on_toggle_mic_mute() -> void:
 	ui_sfx.emit("click")
 	_mic_muted = not _mic_muted
 	_refresh_mic_ui()
+	if _mic_mute_btn != null and is_inside_tree():
+		_mic_mute_btn.pivot_offset = _mic_mute_btn.size * 0.5
+		if _mic_btn_tw != null and _mic_btn_tw.is_valid():
+			_mic_btn_tw.kill()
+		_mic_btn_tw = create_tween()
+		_mic_btn_tw.tween_property(_mic_mute_btn, "scale", Vector2(0.95, 0.95), 0.05).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		_mic_btn_tw.tween_property(_mic_mute_btn, "scale", Vector2.ONE, 0.09).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	mic_mute_toggled.emit(_mic_muted)
 
 func _refresh_mic_ui() -> void:
-	if _mic_mode_btn == null:
+	if _mic_mute_btn == null:
 		return
-	var is_ptt := (_mic_mode == "ptt")
-	_mic_mode_btn.text = "[V 按键]" if is_ptt else "[自由麦]"
-	_mic_mode_btn.add_theme_color_override("font_color", CrooksTheme.BRASS_HOT if is_ptt else CrooksTheme.FELT_SAFE)
-	_mic_mute_btn.text = "[M 已静音]" if _mic_muted else "[M 静音]"
-	_mic_mute_btn.add_theme_color_override("font_color", CrooksTheme.BLOOD_DANGER if _mic_muted else CrooksTheme.PARCHMENT)
+	_mic_mute_btn.text = "麦克风：关 [M]" if _mic_muted else "麦克风：开 [M]"
+	_mic_mute_btn.tooltip_text = "点击开启麦克风 [M]" if _mic_muted else "点击关闭麦克风 [M]"
+	_style_mic_toggle_btn(_mic_mute_btn, _mic_muted)
 	_mic_glyph.muted = _mic_muted
 	_mic_glyph.active = _mic_transmitting and not _mic_muted
 	_mic_meter.muted = _mic_muted
@@ -1613,7 +1656,8 @@ func set_local_mic_level(rms: float, transmitting: bool) -> void:
 			break
 
 func set_mic_state(mode: String, muted: bool) -> void:
-	_mic_mode = mode if (mode == "ptt" or mode == "open") else "ptt"
+	var clean := mode.strip_edges().to_lower()
+	_mic_mode = "ptt" if clean == "ptt" else "open"
 	_mic_muted = muted
 	_refresh_mic_ui()
 
