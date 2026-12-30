@@ -13,18 +13,55 @@ extends Node
 ## - Fast unreliable channels carry head-look (~15 Hz), social emotes, and mu-law voice packets
 ##   (with optional dead-spectator voice isolation).
 
+const PROTOCOL_VERSION := "0.5.0"
 const DEFAULT_PORT := 24567
 const MAX_SEATS := 4
 const MAX_CLIENTS := 3
 const LOOK_SEND_INTERVAL_MS := 66  # ~15 Hz throttle
 const VOICE_MAX_BYTES := 2048
+const CONNECT_TIMEOUT_SEC := 8.0
+const START_COUNTDOWN_SEC := 3
 
 const VALID_EMOTES := ["drink", "smoke", "slam_point", "laugh", "coin_flip"]
+const CORE_RULE_KEYS := ["starting_chips", "base_rent", "rounds_per_night", "turn_timeout_sec", "cheat_cards_enabled"]
+
+const RULE_PRESETS := {
+	"standard": {
+		"starting_chips": 1000,
+		"base_rent": 1000,
+		"rounds_per_night": 3,
+		"turn_timeout_sec": 20,
+		"cheat_cards_enabled": true,
+		"spectator_voice_isolation": false,
+	},
+	"blitz": {
+		"starting_chips": 800,
+		"base_rent": 800,
+		"rounds_per_night": 2,
+		"turn_timeout_sec": 15,
+		"cheat_cards_enabled": true,
+		"spectator_voice_isolation": false,
+	},
+	"chaos": {
+		"starting_chips": 1500,
+		"base_rent": 1200,
+		"rounds_per_night": 3,
+		"turn_timeout_sec": 20,
+		"cheat_cards_enabled": true,
+		"spectator_voice_isolation": false,
+	},
+}
 
 signal lobby_updated(seats: Array)
+signal room_state_changed(snapshot: Dictionary)
 signal connection_state_changed(state: String, detail: String)
+signal countdown_changed(seconds_left: int)
+signal room_notice(level: String, text: String)
+signal returned_to_lobby()
 signal match_started(init_payload: Dictionary)
 signal state_snapshot_received(masked_state: Dictionary, events: Array)
+signal turn_timer_updated(remaining_sec: float, phase: int)
+signal ai_cue_received(kind: String, pid: int, payload: String)
 signal remote_emote_received(pid: String, emote_id: String, target_yaw: float)
 signal remote_look_received(pid: String, yaw: float, pitch: float)
 signal voice_packet_received(sender_pid: String, encoded_pcm: PackedByteArray, rms: float)
@@ -51,9 +88,51 @@ var _mp_signals_bound: bool = false
 var _bound_mp: MultiplayerAPI = null
 var _peer: ENetMultiplayerPeer = null
 
+var _room_rules: Dictionary = {}
+var _rule_preset: String = "standard"
+var _countdown_seconds: int = 0
+var _countdown_accum: float = 0.0
+var _connect_timeout_remaining: float = 0.0
+var _remote_can_start: Dictionary = {"ok": false, "reason": ""}
+
 
 func _ready() -> void:
+	_reset_default_rules()
 	_reset_default_seats()
+
+
+func _process(delta: float) -> void:
+	if _connect_timeout_remaining > 0.0:
+		if _is_online and not _is_host and (connection_state == "connecting" or (connection_state == "connected" and _local_seat < 0)):
+			_connect_timeout_remaining = maxf(0.0, _connect_timeout_remaining - delta)
+			if _connect_timeout_remaining <= 0.0:
+				var target: String = "%s:%d" % [room_host_ip, room_port]
+				var msg: String = "连接超时 (%s)，请检查地址、端口或防火墙" % target
+				_cleanup_peer_only()
+				_set_connection_state("error", msg)
+				room_notice.emit("danger", msg)
+				_emit_room_state_changed()
+		else:
+			_connect_timeout_remaining = 0.0
+
+	if _is_host and _is_online and not _match_active and _countdown_seconds > 0:
+		_countdown_accum += delta
+		while _countdown_accum >= 1.0 and _countdown_seconds > 0:
+			_countdown_accum -= 1.0
+			_countdown_seconds -= 1
+			if _countdown_seconds > 0:
+				_broadcast_countdown(_countdown_seconds)
+				_broadcast_lobby()
+			else:
+				_broadcast_countdown(0)
+				var check: Dictionary = can_start_match()
+				if bool(check.get("ok", false)):
+					start_network_match()
+				else:
+					var reason: String = str(check.get("reason", "开局条件未满足"))
+					_broadcast_room_notice("warn", reason)
+					_broadcast_lobby()
+				break
 
 
 func _exit_tree() -> void:
@@ -122,10 +201,17 @@ func host_room(player_name: String, char_id: String, port: int = DEFAULT_PORT) -
 	room_port = port
 	room_host_ip = get_local_ip()
 	_last_broadcast_event_id = 0
+	_countdown_seconds = 0
+	_countdown_accum = 0.0
+	_connect_timeout_remaining = 0.0
+	if _room_rules.is_empty():
+		_reset_default_rules()
+	_room_rules["spectator_voice_isolation"] = spectator_voice_isolation
 
 	_init_host_seats(clean_name, clean_char)
 	_set_connection_state("hosting", "%s:%d" % [room_host_ip, room_port])
 	lobby_updated.emit(get_lobby_seats())
+	_emit_room_state_changed()
 	return OK
 
 
@@ -162,10 +248,33 @@ func join_room(host_ip: String, port: int, player_name: String, char_id: String)
 	room_host_ip = ip_clean
 	_pending_name = clean_name
 	_pending_char_id = clean_char
+	_countdown_seconds = 0
+	_countdown_accum = 0.0
+	_connect_timeout_remaining = CONNECT_TIMEOUT_SEC
 	_reset_default_seats()
 
 	_set_connection_state("connecting", "%s:%d" % [ip_clean, port])
+	_emit_room_state_changed()
 	return OK
+
+
+func cancel_connect() -> void:
+	if _is_host:
+		return
+	var is_attempting: bool = (
+		connection_state == "connecting"
+		or _connect_timeout_remaining > 0.0
+		or (_is_online and _local_seat < 0)
+	)
+	if not is_attempting:
+		return
+	_connect_timeout_remaining = 0.0
+	_cleanup_peer_only()
+	_reset_default_seats()
+	_set_connection_state("offline", "已取消连接")
+	room_notice.emit("info", "已取消连接")
+	lobby_updated.emit(get_lobby_seats())
+	_emit_room_state_changed()
 
 
 func leave_room() -> void:
@@ -174,6 +283,7 @@ func leave_room() -> void:
 
 func _cleanup_room(emit_signals: bool) -> void:
 	var was_online: bool = _is_online or _peer != null or connection_state != "offline"
+	var had_countdown: bool = _countdown_seconds > 0
 	_unbind_mp_signals()
 
 	if _peer != null:
@@ -190,15 +300,23 @@ func _cleanup_room(emit_signals: bool) -> void:
 	_peer_to_seat.clear()
 	_last_broadcast_event_id = 0
 	_last_look_sent_ms = -1000
+	_countdown_seconds = 0
+	_countdown_accum = 0.0
+	_connect_timeout_remaining = 0.0
+	_remote_can_start = {"ok": false, "reason": ""}
 	host_core = null
 	room_host_ip = ""
 	_reset_default_seats()
 
 	if was_online:
+		_reset_default_rules()
 		connection_state = "offline"
 		if emit_signals:
+			if had_countdown:
+				countdown_changed.emit(0)
 			connection_state_changed.emit("offline", "")
 			lobby_updated.emit(get_lobby_seats())
+			_emit_room_state_changed()
 
 
 # --- Public Query Helpers ---
@@ -246,8 +364,239 @@ func get_peer_for_pid(pid: String) -> int:
 	return 0
 
 
+func get_protocol_version() -> String:
+	return PROTOCOL_VERSION
+
+
 func set_spectator_voice_isolation(enabled: bool) -> void:
 	spectator_voice_isolation = enabled
+	if _room_rules.is_empty():
+		_reset_default_rules()
+	_room_rules["spectator_voice_isolation"] = enabled
+	if is_room_host() and not _match_active:
+		_broadcast_lobby()
+
+
+# --- Room Rules, Presets, Countdown & Lobby Snapshot API ---
+
+static func get_rule_presets() -> Dictionary:
+	return RULE_PRESETS.duplicate(true)
+
+
+func get_room_rules() -> Dictionary:
+	if _room_rules.is_empty():
+		_reset_default_rules()
+	var out: Dictionary = _room_rules.duplicate(true)
+	out["spectator_voice_isolation"] = spectator_voice_isolation
+	return out
+
+
+func get_rule_preset() -> String:
+	return _rule_preset
+
+
+func set_room_rules(rules: Dictionary) -> void:
+	if _is_online and not _is_host:
+		return
+	if _match_active:
+		return
+	if _room_rules.is_empty():
+		_reset_default_rules()
+
+	var prev: Dictionary = _room_rules.duplicate(true)
+	var sanitized_core: Dictionary = GameCore.sanitize_rules(rules, _room_rules)
+	for k in CORE_RULE_KEYS:
+		_room_rules[k] = sanitized_core[k]
+
+	if rules.has("spectator_voice_isolation"):
+		spectator_voice_isolation = bool(rules["spectator_voice_isolation"])
+	_room_rules["spectator_voice_isolation"] = spectator_voice_isolation
+
+	var core_changed: bool = false
+	for k in CORE_RULE_KEYS:
+		if prev.get(k) != _room_rules.get(k):
+			core_changed = true
+			break
+
+	var any_changed: bool = core_changed or (bool(prev.get("spectator_voice_isolation", false)) != spectator_voice_isolation)
+	_rule_preset = _detect_rule_preset(_room_rules)
+
+	if not any_changed:
+		if is_room_host():
+			_broadcast_lobby()
+		return
+
+	if core_changed:
+		_reset_non_host_ready()
+		var cancelled_cd: bool = _countdown_seconds > 0
+		if cancelled_cd:
+			_countdown_seconds = 0
+			_countdown_accum = 0.0
+			_broadcast_countdown(0)
+		var notice_text: String = "房主调整了赌桌规则，倒计时已中止，请重新准备" if cancelled_cd else "房主调整了赌桌规则，请确认并重新准备"
+		if is_room_host():
+			_broadcast_room_notice("info", notice_text)
+		else:
+			room_notice.emit("info", "已更新赌桌规则")
+
+	if is_room_host():
+		_broadcast_lobby()
+	else:
+		_emit_room_state_changed()
+
+
+func apply_rule_preset(preset_id: String) -> void:
+	var clean_id: String = preset_id.strip_edges().to_lower()
+	if not RULE_PRESETS.has(clean_id):
+		return
+	var preset_rules: Dictionary = (RULE_PRESETS[clean_id] as Dictionary).duplicate(true)
+	preset_rules["spectator_voice_isolation"] = spectator_voice_isolation
+	set_room_rules(preset_rules)
+
+
+func can_start_match() -> Dictionary:
+	if not _is_online:
+		return {"ok": false, "reason": "尚未创建联机房间"}
+	if not _is_host:
+		return {"ok": false, "reason": "仅房主可以开始牌局"}
+	if _match_active and (host_core == null or host_core.phase != "GAME_OVER"):
+		return {"ok": false, "reason": "牌局正在进行中"}
+
+	var unready_names: PackedStringArray = PackedStringArray()
+	for i in range(1, _seats.size()):
+		var s: Dictionary = _seats[i]
+		if bool(s.get("is_human", false)) and not bool(s.get("ready", false)):
+			unready_names.append(str(s.get("name", "P%d" % (i + 1))))
+
+	if not unready_names.is_empty():
+		return {"ok": false, "reason": "等待玩家准备：%s" % "、".join(unready_names)}
+	return {"ok": true, "reason": ""}
+
+
+func request_start_countdown() -> void:
+	if not is_room_host():
+		return
+	var check: Dictionary = can_start_match()
+	if not bool(check.get("ok", false)):
+		var reason: String = str(check.get("reason", "尚无法开始牌局"))
+		room_notice.emit("warn", reason)
+		action_rejected.emit(reason)
+		return
+	if _countdown_seconds > 0:
+		return
+
+	_countdown_seconds = START_COUNTDOWN_SEC
+	_countdown_accum = 0.0
+	_broadcast_countdown(_countdown_seconds)
+	_broadcast_room_notice("info", "全员就绪，%d 秒后发牌开局…" % _countdown_seconds)
+	_broadcast_lobby()
+
+
+func cancel_start_countdown(reason: String = "") -> void:
+	if _is_online and not _is_host:
+		return
+	if _countdown_seconds <= 0:
+		return
+	_countdown_seconds = 0
+	_countdown_accum = 0.0
+	_broadcast_countdown(0)
+	if not reason.is_empty():
+		if is_room_host():
+			_broadcast_room_notice("warn", reason)
+		else:
+			room_notice.emit("warn", reason)
+	if is_room_host():
+		_broadcast_lobby()
+	else:
+		_emit_room_state_changed()
+
+
+func mark_match_ended() -> void:
+	_match_active = false
+	_countdown_seconds = 0
+	_countdown_accum = 0.0
+	if _is_online:
+		if _is_host:
+			connection_state = "hosting"
+		elif _local_seat >= 0:
+			connection_state = "connected"
+	_emit_room_state_changed()
+
+
+func return_to_lobby() -> void:
+	if not is_room_host():
+		return
+	var had_countdown: bool = _countdown_seconds > 0
+	_match_active = false
+	_countdown_seconds = 0
+	_countdown_accum = 0.0
+	_reset_non_host_ready()
+	if had_countdown:
+		_broadcast_countdown(0)
+
+	_set_connection_state("hosting", "%s:%d" % [room_host_ip, room_port])
+	var snap: Dictionary = get_room_snapshot()
+	var wire_seats: Array = _to_wire_seats(get_lobby_seats())
+	var meta: Dictionary = _build_room_meta()
+
+	for peer_id_var in _peer_to_seat.keys():
+		var peer_id: int = int(peer_id_var)
+		if peer_id > 1:
+			_rpc_return_to_lobby.rpc_id(peer_id, wire_seats, meta)
+
+	returned_to_lobby.emit()
+	lobby_updated.emit(get_lobby_seats())
+	room_state_changed.emit(snap)
+	room_notice.emit("info", "已返回房间候场，语聊保持连通")
+
+
+func kick_peer(peer_id: int, reason: String = "你已被房主移出房间") -> void:
+	if not is_room_host():
+		return
+	if peer_id <= 1 or not _peer_to_seat.has(peer_id):
+		return
+
+	var seat_idx: int = int(_peer_to_seat[peer_id])
+	var clean_reason: String = reason.strip_edges()
+	if clean_reason.is_empty():
+		clean_reason = "你已被房主移出房间"
+	var kicked_name: String = "玩家"
+	if seat_idx >= 0 and seat_idx < _seats.size():
+		kicked_name = str(_seats[seat_idx].get("name", kicked_name))
+
+	if _countdown_seconds > 0:
+		cancel_start_countdown("%s 已被移出房间，倒计时已中止" % kicked_name)
+
+	_rpc_kicked.rpc_id(peer_id, clean_reason)
+	_remove_peer_from_seat(peer_id, true, kicked_name)
+
+	if _peer != null:
+		_peer.disconnect_peer(peer_id, false)
+
+
+func get_room_snapshot() -> Dictionary:
+	var can_start_info: Dictionary = can_start_match() if _is_host else _remote_can_start.duplicate(true)
+	if not _is_host and can_start_info.is_empty():
+		can_start_info = {"ok": false, "reason": "等待房主开始"}
+	return {
+		"online": _is_online,
+		"in_room": _is_online and (_is_host or _local_seat >= 0),
+		"is_host": is_room_host(),
+		"match_active": is_match_active(),
+		"connection_state": connection_state,
+		"host_ip": room_host_ip,
+		"port": room_port,
+		"address": ("%s:%d" % [room_host_ip, room_port]) if not room_host_ip.is_empty() else "",
+		"local_pid": _local_pid,
+		"local_seat": _local_seat,
+		"protocol_version": PROTOCOL_VERSION,
+		"seats": get_lobby_seats(),
+		"rules": get_room_rules(),
+		"preset": _rule_preset,
+		"countdown": _countdown_seconds,
+		"can_start": can_start_info,
+		"spectator_voice_isolation": spectator_voice_isolation,
+	}
 
 
 # --- Lobby Seat Actions ---
@@ -284,6 +633,12 @@ func start_network_match(seed_val: int = -1) -> bool:
 	if host_core == null:
 		host_core = GameCore.new()
 
+	var had_countdown: bool = _countdown_seconds > 0
+	_countdown_seconds = 0
+	_countdown_accum = 0.0
+	if had_countdown:
+		_broadcast_countdown(0)
+
 	var actual_seed: int = seed_val if seed_val >= 0 else int(Time.get_unix_time_from_system()) ^ randi()
 	_configure_core_from_seats(host_core, actual_seed)
 
@@ -294,6 +649,7 @@ func start_network_match(seed_val: int = -1) -> bool:
 	_set_connection_state("in_match", "牌局已开始")
 
 	var seats_wire: Array = _to_wire_seats(get_lobby_seats())
+	var active_rules: Dictionary = get_room_rules()
 	for s in _seats:
 		if not bool(s["is_human"]):
 			continue
@@ -310,6 +666,8 @@ func start_network_match(seed_val: int = -1) -> bool:
 			"events": masked_events,
 			"seed": actual_seed,
 			"spectator_voice_isolation": spectator_voice_isolation,
+			"rules": active_rules.duplicate(true),
+			"preset": _rule_preset,
 		}
 		if peer_id == 1:
 			match_started.emit(payload)
@@ -318,7 +676,30 @@ func start_network_match(seed_val: int = -1) -> bool:
 			_rpc_match_started.rpc_id(peer_id, payload)
 			_rpc_state_snapshot.rpc_id(peer_id, masked_state, masked_events)
 
+	_emit_room_state_changed()
 	return true
+
+
+func broadcast_turn_timer(remaining_sec: float, phase: int) -> void:
+	if not is_room_host() or not _match_active:
+		return
+	var rem: float = maxf(0.0, remaining_sec if is_finite(remaining_sec) else 0.0)
+	for peer_id_var in _peer_to_seat.keys():
+		var peer_id: int = int(peer_id_var)
+		if peer_id > 1:
+			_rpc_turn_timer.rpc_id(peer_id, rem, phase)
+
+
+func broadcast_ai_cue(kind: String, pid: int, payload: String) -> void:
+	if not is_room_host() or not _match_active:
+		return
+	var clean_kind: String = kind.strip_edges()
+	if clean_kind.is_empty():
+		return
+	for peer_id_var in _peer_to_seat.keys():
+		var peer_id: int = int(peer_id_var)
+		if peer_id > 1:
+			_rpc_ai_cue.rpc_id(peer_id, clean_kind, pid, payload)
 
 
 func broadcast_state_snapshot(extra_turn_timer: Dictionary = {}) -> void:
@@ -448,6 +829,21 @@ func _on_peer_disconnected(peer_id: int) -> void:
 		return
 
 	var seat_idx: int = int(_peer_to_seat[peer_id])
+	var leaving_name: String = "玩家"
+	if seat_idx >= 0 and seat_idx < _seats.size():
+		leaving_name = str(_seats[seat_idx].get("name", leaving_name))
+
+	if not _match_active and _countdown_seconds > 0:
+		cancel_start_countdown("%s 离开了房间，倒计时已中止" % leaving_name)
+
+	_remove_peer_from_seat(peer_id, false, leaving_name)
+
+
+func _remove_peer_from_seat(peer_id: int, was_kicked: bool, display_name: String) -> void:
+	if not _peer_to_seat.has(peer_id):
+		return
+
+	var seat_idx: int = int(_peer_to_seat[peer_id])
 	_peer_to_seat.erase(peer_id)
 	if seat_idx < 0 or seat_idx >= _seats.size():
 		return
@@ -470,9 +866,16 @@ func _on_peer_disconnected(peer_id: int) -> void:
 		if not p.is_empty():
 			p["is_human"] = false
 			p["name"] = ai_name
-		_set_connection_state("peer_left", "%s 已断线，由 AI 接管" % pid)
+		var detail_msg: String = ("%s 已被移出，由 AI 接管" % display_name) if was_kicked else ("%s 已断线，由 AI 接管" % pid)
+		_set_connection_state("peer_left", detail_msg)
+		_broadcast_room_notice("warn", detail_msg)
 		broadcast_state_snapshot()
+		_emit_room_state_changed()
 	else:
+		if was_kicked:
+			_broadcast_room_notice("info", "已将 %s 移出房间" % display_name)
+		else:
+			_broadcast_room_notice("info", "%s 离开了房间" % display_name)
 		_broadcast_lobby()
 
 
@@ -480,20 +883,26 @@ func _on_connected_to_server() -> void:
 	if _is_host:
 		return
 	_set_connection_state("connected", "已连接房主，正在入座…")
-	_rpc_register_player.rpc_id(1, _pending_name, _pending_char_id)
+	_rpc_register_player.rpc_id(1, _pending_name, _pending_char_id, PROTOCOL_VERSION)
 
 
 func _on_connection_failed() -> void:
-	_set_connection_state("error", "无法连接到房主 %s:%d" % [room_host_ip, room_port])
+	var target: String = "%s:%d" % [room_host_ip, room_port]
 	_cleanup_peer_only()
+	_set_connection_state("error", "无法连接到房主 %s" % target)
+	room_notice.emit("danger", "无法连接到房主 %s" % target)
+	_emit_room_state_changed()
 
 
 func _on_server_disconnected() -> void:
-	_set_connection_state("disconnected", "房主已关闭房间或连接断开")
 	_cleanup_peer_only()
+	_set_connection_state("disconnected", "房主已关闭房间或连接断开")
+	room_notice.emit("danger", "房主已关闭房间或连接断开")
+	_emit_room_state_changed()
 
 
 func _cleanup_peer_only() -> void:
+	var had_countdown: bool = _countdown_seconds > 0
 	_unbind_mp_signals()
 	if _peer != null:
 		_peer.close()
@@ -505,7 +914,14 @@ func _cleanup_peer_only() -> void:
 	_match_active = false
 	_local_seat = -1
 	_local_pid = ""
+	_countdown_seconds = 0
+	_countdown_accum = 0.0
+	_connect_timeout_remaining = 0.0
+	_remote_can_start = {"ok": false, "reason": ""}
 	_peer_to_seat.clear()
+	_reset_default_rules()
+	if had_countdown:
+		countdown_changed.emit(0)
 
 
 # --- Host Seat Management Internals ---
@@ -594,6 +1010,13 @@ func _host_assign_client_seat(peer_id: int, player_name: String, requested_char:
 	_peer_to_seat[peer_id] = free_idx
 
 	_rpc_seat_assigned.rpc_id(peer_id, free_idx, str(seat["pid"]))
+	if _countdown_seconds > 0:
+		_countdown_seconds = 0
+		_countdown_accum = 0.0
+		_broadcast_countdown(0)
+		_broadcast_room_notice("warn", "%s 加入了房间，倒计时已中止，请等待其准备" % clean_name)
+	else:
+		_broadcast_room_notice("info", "%s 加入了房间" % clean_name)
 	_broadcast_lobby()
 
 
@@ -626,18 +1049,80 @@ func _host_toggle_ready(peer_id: int) -> void:
 	if seat_idx == 0:
 		_seats[0]["ready"] = true
 	else:
-		_seats[seat_idx]["ready"] = not bool(_seats[seat_idx]["ready"])
+		var next_ready: bool = not bool(_seats[seat_idx]["ready"])
+		_seats[seat_idx]["ready"] = next_ready
+		if not next_ready and _countdown_seconds > 0:
+			cancel_start_countdown("%s 取消了准备，倒计时已中止" % str(_seats[seat_idx]["name"]))
+			return
 	_broadcast_lobby()
 
 
 func _broadcast_lobby() -> void:
 	var copy: Array[Dictionary] = get_lobby_seats()
 	var wire: Array = _to_wire_seats(copy)
+	var meta: Dictionary = _build_room_meta()
 	lobby_updated.emit(copy)
+	_emit_room_state_changed()
 	for peer_id in _peer_to_seat.keys():
 		var pid_int: int = int(peer_id)
 		if pid_int > 1:
-			_rpc_sync_lobby.rpc_id(pid_int, wire)
+			_rpc_sync_lobby.rpc_id(pid_int, wire, meta)
+
+
+func _build_room_meta() -> Dictionary:
+	return {
+		"rules": get_room_rules(),
+		"preset": _rule_preset,
+		"countdown": _countdown_seconds,
+		"can_start": can_start_match(),
+		"spectator_voice_isolation": spectator_voice_isolation,
+	}
+
+
+func _emit_room_state_changed() -> void:
+	room_state_changed.emit(get_room_snapshot())
+
+
+func _broadcast_countdown(seconds_left: int) -> void:
+	countdown_changed.emit(seconds_left)
+	for peer_id_var in _peer_to_seat.keys():
+		var peer_id: int = int(peer_id_var)
+		if peer_id > 1:
+			_rpc_countdown_changed.rpc_id(peer_id, seconds_left)
+
+
+func _broadcast_room_notice(level: String, text: String) -> void:
+	room_notice.emit(level, text)
+	for peer_id_var in _peer_to_seat.keys():
+		var peer_id: int = int(peer_id_var)
+		if peer_id > 1:
+			_rpc_room_notice.rpc_id(peer_id, level, text)
+
+
+func _reset_default_rules() -> void:
+	_room_rules = (RULE_PRESETS["standard"] as Dictionary).duplicate(true)
+	_room_rules["spectator_voice_isolation"] = spectator_voice_isolation
+	_rule_preset = "standard"
+
+
+func _reset_non_host_ready() -> void:
+	for i in range(1, _seats.size()):
+		if bool(_seats[i].get("is_human", false)):
+			_seats[i]["ready"] = false
+
+
+func _detect_rule_preset(rules: Dictionary) -> String:
+	for preset_key_var in RULE_PRESETS.keys():
+		var preset_key: String = str(preset_key_var)
+		var preset_dict: Dictionary = RULE_PRESETS[preset_key]
+		var matched: bool = true
+		for k in CORE_RULE_KEYS:
+			if rules.get(k) != preset_dict.get(k):
+				matched = false
+				break
+		if matched:
+			return preset_key
+	return "custom"
 
 
 func _to_wire_seats(typed_seats: Array[Dictionary]) -> Array:
@@ -657,6 +1142,9 @@ func _find_seat_by_char(char_id: String) -> int:
 # --- Host Authoritative Gameplay Processing ---
 
 func _configure_core_from_seats(core: GameCore, seed_val: int) -> void:
+	if core.has_method("apply_rules"):
+		core.apply_rules(get_room_rules())
+
 	var seat0_char: String = str(_seats[0]["char_id"])
 	if core.has_method("start_multiplayer_game"):
 		core.start_multiplayer_game(_to_wire_seats(get_lobby_seats()), seed_val)
@@ -676,7 +1164,7 @@ func _configure_core_from_seats(core: GameCore, seed_val: int) -> void:
 	if not core.event_log.is_empty():
 		var last_ev: Dictionary = core.event_log[core.event_log.size() - 1]
 		if str(last_ev.get("type", "")) == "ROUND_STARTED" and str(last_ev.get("actor_id", "")) == "p0":
-			last_ev["text"] = "第 %d 夜 · %d/%d 轮：%s 坐庄" % [core.night, core.round_in_night, GameCore.ROUNDS_PER_NIGHT, str(_seats[0]["name"])]
+			last_ev["text"] = "第 %d 夜 · %d/%d 轮：%s 坐庄" % [core.night, core.round_in_night, core.rounds_per_night, str(_seats[0]["name"])]
 
 
 func _host_process_action(sender_peer_id: int, action_type: String, payload: Dictionary) -> void:
@@ -968,34 +1456,104 @@ func _host_relay_voice(sender_peer_id: int, encoded_pcm: PackedByteArray, rms: f
 # --- RPC Endpoints ---
 
 @rpc("any_peer", "reliable")
-func _rpc_register_player(player_name: String, char_id: String) -> void:
+func _rpc_register_player(player_name: String, char_id: String, protocol_version: String = "") -> void:
 	if not is_room_host():
 		return
 	var sender: int = multiplayer.get_remote_sender_id()
+	if protocol_version != PROTOCOL_VERSION:
+		var got_ver: String = protocol_version if not protocol_version.is_empty() else "未知"
+		var err_msg: String = "协议版本不匹配（房间 %s，你的版本 %s），请使用相同版本联机" % [PROTOCOL_VERSION, got_ver]
+		_rpc_join_rejected.rpc_id(sender, err_msg)
+		if _peer != null:
+			_peer.disconnect_peer(sender, false)
+		return
 	_host_assign_client_seat(sender, player_name, char_id)
 
 
 @rpc("authority", "reliable")
 func _rpc_seat_assigned(seat_idx: int, pid: String) -> void:
+	_connect_timeout_remaining = 0.0
 	_local_seat = seat_idx
 	_local_pid = pid
 	_set_connection_state("connected", "已入座 %s" % pid.to_upper())
+	_emit_room_state_changed()
 
 
 @rpc("authority", "reliable")
 func _rpc_join_rejected(reason: String) -> void:
+	_connect_timeout_remaining = 0.0
+	_cleanup_peer_only()
 	_set_connection_state("error", reason)
 	action_rejected.emit(reason)
-	_cleanup_peer_only()
+	room_notice.emit("danger", reason)
+	_emit_room_state_changed()
 
 
 @rpc("authority", "reliable")
-func _rpc_sync_lobby(seats: Array) -> void:
+func _rpc_kicked(reason: String) -> void:
+	_connect_timeout_remaining = 0.0
+	_cleanup_peer_only()
+	_set_connection_state("disconnected", reason)
+	action_rejected.emit(reason)
+	room_notice.emit("danger", reason)
+	_emit_room_state_changed()
+
+
+@rpc("authority", "reliable")
+func _rpc_sync_lobby(seats: Array, room_meta: Dictionary = {}) -> void:
+	_apply_wire_seats_and_meta(seats, room_meta)
+	lobby_updated.emit(get_lobby_seats())
+	_emit_room_state_changed()
+
+
+@rpc("authority", "reliable")
+func _rpc_return_to_lobby(seats: Array, room_meta: Dictionary = {}) -> void:
+	_match_active = false
+	_countdown_seconds = 0
+	_countdown_accum = 0.0
+	_apply_wire_seats_and_meta(seats, room_meta)
+	_set_connection_state("connected", "已返回房间候场")
+	returned_to_lobby.emit()
+	lobby_updated.emit(get_lobby_seats())
+	_emit_room_state_changed()
+	room_notice.emit("info", "房主已将全员带回房间候场")
+
+
+@rpc("authority", "reliable")
+func _rpc_countdown_changed(seconds_left: int) -> void:
+	_countdown_seconds = maxi(0, seconds_left)
+	countdown_changed.emit(_countdown_seconds)
+	_emit_room_state_changed()
+
+
+@rpc("authority", "reliable")
+func _rpc_room_notice(level: String, text: String) -> void:
+	room_notice.emit(level, text)
+
+
+func _apply_wire_seats_and_meta(seats: Array, room_meta: Dictionary) -> void:
 	_seats.clear()
 	for s in seats:
 		if s is Dictionary:
 			_seats.append((s as Dictionary).duplicate(true))
-	lobby_updated.emit(get_lobby_seats())
+	if not room_meta.is_empty():
+		if room_meta.has("rules") and room_meta["rules"] is Dictionary:
+			var incoming_rules: Dictionary = (room_meta["rules"] as Dictionary).duplicate(true)
+			var sanitized: Dictionary = GameCore.sanitize_rules(incoming_rules, _room_rules)
+			for k in CORE_RULE_KEYS:
+				_room_rules[k] = sanitized[k]
+			if incoming_rules.has("spectator_voice_isolation"):
+				spectator_voice_isolation = bool(incoming_rules["spectator_voice_isolation"])
+			_room_rules["spectator_voice_isolation"] = spectator_voice_isolation
+		if room_meta.has("spectator_voice_isolation"):
+			spectator_voice_isolation = bool(room_meta["spectator_voice_isolation"])
+			_room_rules["spectator_voice_isolation"] = spectator_voice_isolation
+		if room_meta.has("preset"):
+			_rule_preset = str(room_meta["preset"])
+		if room_meta.has("countdown"):
+			_countdown_seconds = maxi(0, int(room_meta["countdown"]))
+		if room_meta.has("can_start") and room_meta["can_start"] is Dictionary:
+			_remote_can_start = (room_meta["can_start"] as Dictionary).duplicate(true)
 
 
 @rpc("any_peer", "reliable")
@@ -1017,12 +1575,26 @@ func _rpc_request_toggle_ready() -> void:
 @rpc("authority", "reliable")
 func _rpc_match_started(init_payload: Dictionary) -> void:
 	_match_active = true
+	_countdown_seconds = 0
+	_countdown_accum = 0.0
+	_connect_timeout_remaining = 0.0
 	if init_payload.has("local_pid"):
 		_local_pid = str(init_payload["local_pid"])
 	if init_payload.has("local_seat"):
 		_local_seat = int(init_payload["local_seat"])
 	if init_payload.has("spectator_voice_isolation"):
 		spectator_voice_isolation = bool(init_payload["spectator_voice_isolation"])
+		_room_rules["spectator_voice_isolation"] = spectator_voice_isolation
+	if init_payload.has("rules") and init_payload["rules"] is Dictionary:
+		var incoming_rules: Dictionary = (init_payload["rules"] as Dictionary).duplicate(true)
+		var sanitized: Dictionary = GameCore.sanitize_rules(incoming_rules, _room_rules)
+		for k in CORE_RULE_KEYS:
+			_room_rules[k] = sanitized[k]
+		if incoming_rules.has("spectator_voice_isolation"):
+			spectator_voice_isolation = bool(incoming_rules["spectator_voice_isolation"])
+		_room_rules["spectator_voice_isolation"] = spectator_voice_isolation
+	if init_payload.has("preset"):
+		_rule_preset = str(init_payload["preset"])
 	if init_payload.has("seats") and init_payload["seats"] is Array:
 		_seats.clear()
 		for s in init_payload["seats"]:
@@ -1030,11 +1602,23 @@ func _rpc_match_started(init_payload: Dictionary) -> void:
 				_seats.append((s as Dictionary).duplicate(true))
 	_set_connection_state("in_match", "牌局已开始")
 	match_started.emit(init_payload)
+	_emit_room_state_changed()
 
 
 @rpc("authority", "reliable")
 func _rpc_state_snapshot(masked_state: Dictionary, events: Array) -> void:
 	state_snapshot_received.emit(masked_state, events)
+
+
+@rpc("authority", "unreliable_ordered")
+func _rpc_turn_timer(remaining_sec: float, phase: int) -> void:
+	var rem: float = maxf(0.0, remaining_sec if is_finite(remaining_sec) else 0.0)
+	turn_timer_updated.emit(rem, phase)
+
+
+@rpc("authority", "reliable")
+func _rpc_ai_cue(kind: String, pid: int, payload: String) -> void:
+	ai_cue_received.emit(kind, pid, payload)
 
 
 @rpc("any_peer", "reliable")

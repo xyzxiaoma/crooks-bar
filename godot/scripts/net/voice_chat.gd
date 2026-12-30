@@ -54,6 +54,11 @@ var _remote_players: Dictionary = {}    # pid -> AudioStreamPlayer3D | AudioStre
 var _remote_playbacks: Dictionary = {}  # pid -> AudioStreamGeneratorPlayback
 var _remote_rms: Dictionary = {}        # pid -> float
 
+var _peer_muted: Dictionary = {}        # int seat_pid -> bool
+var _peer_volumes: Dictionary = {}      # int seat_pid -> float (linear 0.0..2.0)
+var _voice_master_volume: float = 1.0
+var _selected_input_device: String = ""
+
 
 func _ready() -> void:
 	_ensure_mulaw_luts()
@@ -98,7 +103,10 @@ func _unbind_network() -> void:
 
 func set_mic_mode(mode: String) -> void:
 	var clean: String = mode.strip_edges().to_lower()
-	_mic_mode = "open" if clean == "open" else "ptt"
+	if clean == "muted":
+		set_muted(true)
+		return
+	_mic_mode = "open" if (clean == "open" or clean == "vad") else "ptt"
 	if _mic_mode == "ptt" and not _ptt_active:
 		_vad_hangover = 0.0
 		_set_speaking(false)
@@ -141,6 +149,79 @@ func set_lobby_mic_test(enabled: bool) -> void:
 
 func set_vad_threshold(threshold: float) -> void:
 	vad_threshold = clampf(threshold, 0.002, 0.5)
+
+
+func get_vad_threshold() -> float:
+	return vad_threshold
+
+
+func set_voice_master_volume(linear: float) -> void:
+	var val: float = linear if is_finite(linear) else 1.0
+	_voice_master_volume = clampf(val, 0.0, 2.0)
+	_refresh_all_remote_volumes()
+
+
+func get_voice_master_volume() -> float:
+	return _voice_master_volume
+
+
+func set_peer_muted(pid: int, muted: bool) -> void:
+	if muted:
+		_peer_muted[pid] = true
+	else:
+		_peer_muted.erase(pid)
+	var key: String = _pid_int_to_str(pid)
+	_apply_remote_player_volume(key)
+	if muted and float(_remote_rms.get(key, 0.0)) > 0.0:
+		_remote_rms[key] = 0.0
+		speaker_rms_changed.emit(key, 0.0)
+
+
+func is_peer_muted(pid: int) -> bool:
+	return bool(_peer_muted.get(pid, false))
+
+
+func get_muted_peers() -> Dictionary:
+	return _peer_muted.duplicate()
+
+
+func set_peer_volume(pid: int, linear: float) -> void:
+	var val: float = linear if is_finite(linear) else 1.0
+	_peer_volumes[pid] = clampf(val, 0.0, 2.0)
+	_apply_remote_player_volume(_pid_int_to_str(pid))
+
+
+func get_peer_volume(pid: int) -> float:
+	return float(_peer_volumes.get(pid, 1.0))
+
+
+func get_input_devices() -> PackedStringArray:
+	if _is_headless_or_dummy_audio():
+		return PackedStringArray()
+	return AudioServer.get_input_device_list()
+
+
+func set_input_device(device_name: String) -> void:
+	var clean: String = device_name.strip_edges()
+	_selected_input_device = clean
+	if _is_headless_or_dummy_audio():
+		return
+	var devices: PackedStringArray = AudioServer.get_input_device_list()
+	if devices.is_empty():
+		return
+	if clean.is_empty():
+		if devices.has("Default"):
+			AudioServer.input_device = "Default"
+		else:
+			AudioServer.input_device = str(devices[0])
+	elif devices.has(clean):
+		AudioServer.input_device = clean
+
+
+func get_input_device() -> String:
+	if _is_headless_or_dummy_audio():
+		return _selected_input_device
+	return AudioServer.input_device
 
 
 func is_speaking() -> bool:
@@ -189,6 +270,13 @@ func unbind_remote_speakers() -> void:
 
 func receive_voice_packet(sender_pid: String, encoded_pcm: PackedByteArray, rms: float) -> void:
 	if sender_pid.is_empty() or encoded_pcm.is_empty():
+		return
+
+	var pid_idx: int = _pid_str_to_int(sender_pid)
+	if pid_idx >= 0 and is_peer_muted(pid_idx):
+		if float(_remote_rms.get(sender_pid, 0.0)) > 0.0:
+			_remote_rms[sender_pid] = 0.0
+			speaker_rms_changed.emit(sender_pid, 0.0)
 		return
 
 	var decoded: PackedFloat32Array = decode_mulaw(encoded_pcm)
@@ -279,19 +367,25 @@ static func compute_rms(samples: PackedFloat32Array) -> float:
 
 # --- Internal Microphone Capture Pipeline ---
 
-func _setup_mic_capture() -> void:
-	_capture_available = false
-	_capture_effect = null
-
+func _is_headless_or_dummy_audio() -> bool:
 	if DisplayServer.get_name().to_lower() == "headless":
-		return
+		return true
 	var cmd_args: PackedStringArray = OS.get_cmdline_args()
 	for i in range(cmd_args.size()):
 		var arg: String = str(cmd_args[i]).to_lower()
 		if arg == "--headless" or arg == "--audio-driver=dummy":
-			return
+			return true
 		if arg == "--audio-driver" and i + 1 < cmd_args.size() and str(cmd_args[i + 1]).to_lower() == "dummy":
-			return
+			return true
+	return false
+
+
+func _setup_mic_capture() -> void:
+	_capture_available = false
+	_capture_effect = null
+
+	if _is_headless_or_dummy_audio():
+		return
 	if not bool(ProjectSettings.get_setting("audio/driver/enable_input", false)):
 		return
 	var input_devices: PackedStringArray = AudioServer.get_input_device_list()
@@ -457,12 +551,13 @@ func _ensure_speaker_player(pid: String) -> Node:
 		p3d.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
 		p3d.unit_size = 2.2
 		p3d.max_distance = 10.0
-		p3d.max_db = 3.0
+		p3d.max_db = 6.0
 		p3d.panning_strength = 1.15
 		head_node.add_child(p3d)
 		p3d.play()
 		_remote_players[pid] = p3d
 		_remote_playbacks[pid] = p3d.get_stream_playback()
+		_apply_remote_player_volume(pid)
 		return p3d
 
 	# Lobby / unbound 2D fallback so friends can talk & test mics before entering 3D seats!
@@ -473,7 +568,55 @@ func _ensure_speaker_player(pid: String) -> Node:
 	p2d.play()
 	_remote_players[pid] = p2d
 	_remote_playbacks[pid] = p2d.get_stream_playback()
+	_apply_remote_player_volume(pid)
 	return p2d
+
+
+func _pid_int_to_str(pid: int) -> String:
+	return "p%d" % pid
+
+
+func _pid_str_to_int(pid_str: String) -> int:
+	var clean: String = pid_str.strip_edges().to_lower()
+	if clean.begins_with("p") and clean.length() > 1:
+		var suffix: String = clean.substr(1)
+		if suffix.is_valid_int():
+			return int(suffix)
+	if clean.is_valid_int():
+		return int(clean)
+	return -1
+
+
+func _linear_to_db_safe(linear: float) -> float:
+	if not is_finite(linear) or linear <= 0.001:
+		return -80.0
+	return maxf(-80.0, 20.0 * log(clampf(linear, 0.001, 4.0)) / log(10.0))
+
+
+func _compute_effective_volume_db(pid_str: String) -> float:
+	var pid_idx: int = _pid_str_to_int(pid_str)
+	if pid_idx >= 0 and is_peer_muted(pid_idx):
+		return -80.0
+	var peer_vol: float = get_peer_volume(pid_idx) if pid_idx >= 0 else 1.0
+	return _linear_to_db_safe(_voice_master_volume * peer_vol)
+
+
+func _apply_remote_player_volume(pid_str: String) -> void:
+	if not _remote_players.has(pid_str):
+		return
+	var pl: Variant = _remote_players[pid_str]
+	if not (pl is Node) or not is_instance_valid(pl):
+		return
+	var db: float = _compute_effective_volume_db(pid_str)
+	if pl is AudioStreamPlayer3D:
+		(pl as AudioStreamPlayer3D).volume_db = db
+	elif pl is AudioStreamPlayer:
+		(pl as AudioStreamPlayer).volume_db = db
+
+
+func _refresh_all_remote_volumes() -> void:
+	for pid_var in _remote_players.keys():
+		_apply_remote_player_volume(str(pid_var))
 
 
 func _ensure_speaker_playback(pid: String) -> AudioStreamGeneratorPlayback:

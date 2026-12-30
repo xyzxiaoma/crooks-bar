@@ -5,7 +5,17 @@ extends RefCounted
 ## Rebalanced economy prevents the Night 3 all-zero-chips deadlock!
 
 const INITIAL_CHIPS := 1000
+const DEFAULT_BASE_RENT := 1000
 const ROUNDS_PER_NIGHT := 3
+const MIN_STARTING_CHIPS := 500
+const MAX_STARTING_CHIPS := 3000
+const MIN_BASE_RENT := 500
+const MAX_BASE_RENT := 2500
+const MIN_ROUNDS_PER_NIGHT := 2
+const MAX_ROUNDS_PER_NIGHT := 5
+const MIN_TURN_TIMEOUT_SEC := 10
+const MAX_TURN_TIMEOUT_SEC := 60
+const DEFAULT_TURN_TIMEOUT_SEC := 20
 const MIN_ASKING_PRICE := 150
 const MAX_ASKING_PRICE := 1200
 const PRICE_STEP := 50
@@ -176,6 +186,44 @@ var winner_id: String = ""
 var event_log: Array = []
 var next_event_id: int = 1
 
+# Configurable room rules (defaults keep original balance 100% intact)
+var starting_chips: int = INITIAL_CHIPS
+var base_rent: int = DEFAULT_BASE_RENT
+var rounds_per_night: int = ROUNDS_PER_NIGHT
+var turn_timeout_sec: int = DEFAULT_TURN_TIMEOUT_SEC
+var cheat_cards_enabled: bool = true
+
+static func get_default_rules() -> Dictionary:
+	return {
+		"starting_chips": INITIAL_CHIPS,
+		"base_rent": DEFAULT_BASE_RENT,
+		"rounds_per_night": ROUNDS_PER_NIGHT,
+		"turn_timeout_sec": DEFAULT_TURN_TIMEOUT_SEC,
+		"cheat_cards_enabled": true,
+	}
+
+static func sanitize_rules(rules: Dictionary, base: Dictionary = {}) -> Dictionary:
+	var out: Dictionary = get_default_rules() if base.is_empty() else base.duplicate(true)
+	if rules.has("starting_chips"):
+		out["starting_chips"] = clampi(int(rules["starting_chips"]), MIN_STARTING_CHIPS, MAX_STARTING_CHIPS)
+	if rules.has("base_rent"):
+		out["base_rent"] = clampi(int(rules["base_rent"]), MIN_BASE_RENT, MAX_BASE_RENT)
+	if rules.has("rounds_per_night"):
+		out["rounds_per_night"] = clampi(int(rules["rounds_per_night"]), MIN_ROUNDS_PER_NIGHT, MAX_ROUNDS_PER_NIGHT)
+	if rules.has("turn_timeout_sec"):
+		out["turn_timeout_sec"] = clampi(int(round(float(rules["turn_timeout_sec"]))), MIN_TURN_TIMEOUT_SEC, MAX_TURN_TIMEOUT_SEC)
+	if rules.has("cheat_cards_enabled"):
+		out["cheat_cards_enabled"] = bool(rules["cheat_cards_enabled"])
+	return out
+
+static func compute_rent_for_night(n: int, base_rent_val: int) -> int:
+	var std_rent: int = get_rent_for_night(n)
+	var clamped_base: int = clampi(base_rent_val, MIN_BASE_RENT, MAX_BASE_RENT)
+	if clamped_base == DEFAULT_BASE_RENT:
+		return std_rent
+	var scaled: float = float(std_rent) * (float(clamped_base) / float(DEFAULT_BASE_RENT))
+	return maxi(50, int(round(scaled / 50.0)) * 50)
+
 static func get_rent_for_night(n: int) -> int:
 	if n <= 1:
 		return 600
@@ -204,6 +252,92 @@ static func get_odds_text(p: Dictionary) -> String:
 
 static func get_turn_timeout_for_phase(p: String) -> float:
 	return float(TURN_TIMEOUT_SEC.get(p, 0.0))
+
+func get_phase_timeout(p: String) -> float:
+	var base_sec: float = float(TURN_TIMEOUT_SEC.get(p, 0.0))
+	if base_sec <= 0.0:
+		return 0.0
+	if turn_timeout_sec == DEFAULT_TURN_TIMEOUT_SEC:
+		return base_sec
+	if p == "BOX_REVEAL" or p == "RENT_COLLECTION":
+		return base_sec
+	var scale: float = float(turn_timeout_sec) / TURN_TIMEOUT_PRICING
+	return maxf(4.0, snappedf(base_sec * scale, 0.5))
+
+func get_rent_for_current_rules(n: int) -> int:
+	return compute_rent_for_night(n, base_rent)
+
+func apply_rules(rules: Dictionary) -> void:
+	if rules.is_empty():
+		return
+	var merged: Dictionary = sanitize_rules(rules, get_active_rules())
+	starting_chips = int(merged["starting_chips"])
+	base_rent = int(merged["base_rent"])
+	rounds_per_night = int(merged["rounds_per_night"])
+	turn_timeout_sec = int(merged["turn_timeout_sec"])
+	cheat_cards_enabled = bool(merged["cheat_cards_enabled"])
+	if phase == "TITLE":
+		rent_amount = get_rent_for_current_rules(1)
+
+func get_active_rules() -> Dictionary:
+	return {
+		"starting_chips": starting_chips,
+		"base_rent": base_rent,
+		"rounds_per_night": rounds_per_night,
+		"turn_timeout_sec": turn_timeout_sec,
+		"cheat_cards_enabled": cheat_cards_enabled,
+	}
+
+func reset_with_rules(rules: Dictionary, seat_configs: Array = [], seed_val: int = -1) -> void:
+	var sanitized: Dictionary = sanitize_rules(rules, get_default_rules())
+	starting_chips = int(sanitized["starting_chips"])
+	base_rent = int(sanitized["base_rent"])
+	rounds_per_night = int(sanitized["rounds_per_night"])
+	turn_timeout_sec = int(sanitized["turn_timeout_sec"])
+	cheat_cards_enabled = bool(sanitized["cheat_cards_enabled"])
+
+	if not seat_configs.is_empty():
+		start_multiplayer_game(seat_configs, seed_val)
+		return
+
+	phase = "TITLE"
+	night = 1
+	round_in_night = 1
+	total_round = 1
+	rent_amount = get_rent_for_current_rules(1)
+	players.clear()
+	merchant_id = "p0"
+	box = {}
+	asking_price = 450
+	buyer_queue.clear()
+	current_buyer_id = ""
+	last_resolution = {}
+	roulette_target_id = ""
+	roulette_reason = ""
+	snipe_shooter_id = ""
+	rent_queue.clear()
+	rent_outcomes.clear()
+	winner_id = ""
+	event_log.clear()
+	next_event_id = 1
+
+func start_match(seat_configs: Array = [], seed_val: int = -1) -> void:
+	if not seat_configs.is_empty():
+		start_multiplayer_game(seat_configs, seed_val)
+		return
+	if players.size() == 4:
+		var rebuilt: Array = []
+		for p in players:
+			rebuilt.append({
+				"seat": int(p.get("seat", 0)),
+				"pid": str(p.get("id", "p0")),
+				"character_id": str(p.get("character_id", CHARACTER_ORDER[0])),
+				"name": str(p.get("name", "")),
+				"is_human": bool(p.get("is_human", false)),
+			})
+		start_multiplayer_game(rebuilt, seed_val)
+		return
+	start_game(CHARACTER_ORDER[0], seed_val)
 
 func get_active_actor_id() -> String:
 	match phase:
@@ -289,7 +423,7 @@ func start_multiplayer_game(seat_configs: Array, seed_val: int = -1) -> void:
 			"character_id": cid,
 			"name": pname,
 			"is_human": bool(cfg.get("is_human", false)),
-			"chips": INITIAL_CHIPS,
+			"chips": starting_chips,
 			"alive": true,
 			"shots_fired": 0,
 			"total_chambers": 6,
@@ -303,7 +437,7 @@ func start_multiplayer_game(seat_configs: Array, seed_val: int = -1) -> void:
 	night = 1
 	round_in_night = 1
 	total_round = 1
-	rent_amount = get_rent_for_night(1)
+	rent_amount = get_rent_for_current_rules(1)
 	winner_id = ""
 	event_log.clear()
 	next_event_id = 1
@@ -364,6 +498,8 @@ func _quip(pid: String, key: String, extra: Dictionary = {}) -> void:
 	_push_event("SPEECH", pid, line, extra)
 
 func _grant_smart_card(p: Dictionary) -> String:
+	if not cheat_cards_enabled:
+		return ""
 	var cards: Array = p["cheat_cards"]
 	if cards.size() >= MAX_CHEAT_CARDS:
 		return ""
@@ -381,6 +517,8 @@ func _grant_smart_card(p: Dictionary) -> String:
 	return drawn
 
 func _deal_night_cards() -> void:
+	if not cheat_cards_enabled:
+		return
 	var deals: Array = []
 	for p in players:
 		if p["alive"]:
@@ -453,7 +591,7 @@ func _start_round(m_id: String) -> void:
 	snipe_shooter_id = ""
 	phase = "MERCHANT_PEEK_AND_PRICE"
 	var m := get_player(m_id)
-	_push_event("ROUND_STARTED", m_id, "第 %d 夜 · %d/%d 轮：%s 坐庄" % [night, round_in_night, ROUNDS_PER_NIGHT, m["name"]])
+	_push_event("ROUND_STARTED", m_id, "第 %d 夜 · %d/%d 轮：%s 坐庄" % [night, round_in_night, rounds_per_night, m["name"]])
 
 func _check_game_over() -> bool:
 	var alive := get_alive_players()
@@ -468,7 +606,7 @@ func _check_game_over() -> bool:
 func _finish_round_or_rent() -> void:
 	if _check_game_over():
 		return
-	if round_in_night >= ROUNDS_PER_NIGHT:
+	if round_in_night >= rounds_per_night:
 		rent_outcomes.clear()
 		rent_queue.clear()
 		var quote: String = OWL_QUOTES[rng.randi_range(0, OWL_QUOTES.size() - 1)]
@@ -499,7 +637,7 @@ func _advance_to_next_night() -> void:
 	night += 1
 	round_in_night = 1
 	total_round += 1
-	rent_amount = get_rent_for_night(night)
+	rent_amount = get_rent_for_current_rules(night)
 	rent_outcomes.clear()
 	rent_queue.clear()
 	# Anti-soft-lock Black-Market Bailout (< $150 -> +$200) + Nightly Stipend (+$200)
@@ -516,7 +654,10 @@ func _advance_to_next_night() -> void:
 				)
 			p["chips"] = int(p["chips"]) + NIGHT_STIPEND
 	_deal_night_cards()
-	_push_event("NIGHT_STARTED", "", "第 %d 夜降临！全员领 $%d 续命底金与 1 张老千牌，本夜房租 $%d" % [night, NIGHT_STIPEND, rent_amount])
+	if cheat_cards_enabled:
+		_push_event("NIGHT_STARTED", "", "第 %d 夜降临！全员领 $%d 续命底金与 1 张老千牌，本夜房租 $%d" % [night, NIGHT_STIPEND, rent_amount])
+	else:
+		_push_event("NIGHT_STARTED", "", "第 %d 夜降临！全员领 $%d 续命底金，本夜房租 $%d" % [night, NIGHT_STIPEND, rent_amount])
 	_start_round(_next_alive_merchant(merchant_id))
 
 # --- Public State Machine Actions ---
@@ -957,8 +1098,10 @@ func get_state_for_player(viewer_pid: String, spectator_spoilers: bool = false) 
 		"phase": phase,
 		"night": night,
 		"round_in_night": round_in_night,
+		"rounds_per_night": rounds_per_night,
 		"total_round": total_round,
 		"rent_amount": rent_amount,
+		"rules": get_active_rules(),
 		"merchant_id": merchant_id,
 		"asking_price": asking_price,
 		"buyer_queue": buyer_queue.duplicate(),
@@ -980,7 +1123,7 @@ func get_state_for_player(viewer_pid: String, spectator_spoilers: bool = false) 
 		"players": masked_players,
 		"event_log": masked_events,
 		"next_event_id": next_event_id,
-		"turn_timeout_sec": get_turn_timeout_for_phase(phase),
+		"turn_timeout_sec": get_phase_timeout(phase),
 		"active_actor_id": get_active_actor_id(),
 	}
 
@@ -988,11 +1131,15 @@ func get_state_for_player(viewer_pid: String, spectator_spoilers: bool = false) 
 func apply_network_snapshot(snap: Dictionary) -> bool:
 	if snap.is_empty() or not snap.has("phase") or not snap.has("players"):
 		return false
+	if snap.has("rules") and snap["rules"] is Dictionary:
+		apply_rules(snap["rules"] as Dictionary)
+	elif snap.has("rounds_per_night"):
+		rounds_per_night = clampi(int(snap["rounds_per_night"]), MIN_ROUNDS_PER_NIGHT, MAX_ROUNDS_PER_NIGHT)
 	phase = str(snap.get("phase", "TITLE"))
 	night = int(snap.get("night", 1))
 	round_in_night = int(snap.get("round_in_night", 1))
 	total_round = int(snap.get("total_round", 1))
-	rent_amount = int(snap.get("rent_amount", get_rent_for_night(night)))
+	rent_amount = int(snap.get("rent_amount", get_rent_for_current_rules(night)))
 	merchant_id = str(snap.get("merchant_id", "p0"))
 	asking_price = int(snap.get("asking_price", 450))
 	buyer_queue = snap.get("buyer_queue", []).duplicate()
@@ -1188,7 +1335,7 @@ func decide_ai_action() -> Dictionary:
 			if not affordable:
 				return {"type": "PASS_BOX", "player_id": current_buyer_id}
 
-			var urgency := 0.30 if int(b["chips"]) < rent_amount and round_in_night >= 3 else (0.14 if int(b["chips"]) < rent_amount else 0.0)
+			var urgency := 0.30 if int(b["chips"]) < rent_amount and round_in_night >= rounds_per_night else (0.14 if int(b["chips"]) < rent_amount else 0.0)
 			var attract := maxf(0.0, (800.0 - float(asking_price)) / 700.0)
 			var prob := 0.14 + attract * 0.44 + float(st["risk"]) * 0.22 + urgency + rng.randf_range(-0.15, 0.15) * float(st["chaos"])
 			if rng.randf() < prob:
