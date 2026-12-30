@@ -121,7 +121,7 @@ func _make_toast_style(accent: Color, is_danger: bool) -> StyleBoxFlat:
 	sb.content_margin_bottom = 9.0
 	return sb
 
-func _set_slide_margin(slot: MarginContainer, px: float) -> void:
+func _set_slide_margin(px: float, slot: MarginContainer) -> void:
 	if is_instance_valid(slot):
 		var v := int(round(px))
 		slot.add_theme_constant_override("margin_left", v)
@@ -146,7 +146,7 @@ func push_toast(text: String, level: String = "info", duration: float = 3.0) -> 
 	slot.custom_minimum_size = Vector2(TOAST_WIDTH, 0.0)
 	slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_set_slide_margin(slot, SLIDE_OFFSET_PX)
+	_set_slide_margin(SLIDE_OFFSET_PX, slot)
 
 	var card := PanelContainer.new()
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -190,7 +190,7 @@ func push_toast(text: String, level: String = "info", duration: float = 3.0) -> 
 		tw.chain().tween_callback(func() -> void: _dismiss_entry(entry, false))
 	else:
 		slot.modulate.a = 1.0
-		_set_slide_margin(slot, 0.0)
+		_set_slide_margin(0.0, slot)
 
 func _dismiss_entry(entry: Dictionary, immediate: bool) -> void:
 	if bool(entry.get("dismissing", false)):
