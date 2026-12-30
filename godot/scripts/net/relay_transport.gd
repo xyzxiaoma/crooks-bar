@@ -71,7 +71,7 @@ func _process(delta: float) -> void:
 			var reason_text: String = close_reason
 			if reason_text.is_empty():
 				if not had_opened:
-					reason_text = "无法建立实时房间连接，请检查网络或服务器地址"
+					reason_text = "无法建立实时房间连接，请检查网络连接后重试"
 				elif close_code != -1 and close_code != 1000:
 					reason_text = "实时房间连接已断开 (code=%d)" % close_code
 				else:

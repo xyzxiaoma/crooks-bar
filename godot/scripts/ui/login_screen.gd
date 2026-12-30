@@ -42,7 +42,7 @@ const DEFAULT_SERVER_URL := "http://127.0.0.1:8080"
 
 var _mode := "login"  # "login" | "register"
 var _busy := false
-var _server_expanded := false
+var _server_url := DEFAULT_SERVER_URL
 
 var _left_col: VBoxContainer
 var _fields_box: VBoxContainer
@@ -62,9 +62,6 @@ var _confirm_row: VBoxContainer
 var _confirm_edit: LineEdit
 
 var _remember_cb: CheckBox
-var _server_toggle_btn: Button
-var _server_row: VBoxContainer
-var _server_edit: LineEdit
 
 var _feedback_lbl: Label
 var _submit_btn: Button
@@ -79,7 +76,6 @@ func _ready() -> void:
 	theme = CrooksTheme.get_theme()
 	_build_ui()
 	_set_mode("login", false)
-	_set_server_expanded(false, false)
 
 func _build_ui() -> void:
 	# 1. Full-screen soft left-to-right gradient curtain leaving right ~65% 3D tavern open
@@ -223,24 +219,6 @@ func _build_ui() -> void:
 	_remember_cb.add_theme_color_override("font_pressed_color", CrooksTheme.BRASS_HOT)
 	opt_row.add_child(_remember_cb)
 
-	var opt_spacer := Control.new()
-	opt_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	opt_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	opt_row.add_child(opt_spacer)
-
-	_server_toggle_btn = _make_flat_link("服务器地址 ▸", 12, CrooksTheme.ASH_MUTED)
-	_server_toggle_btn.pressed.connect(func() -> void: _set_server_expanded(not _server_expanded, true))
-	opt_row.add_child(_server_toggle_btn)
-
-	# Collapsible Inline Server URL Field (stacked label + input)
-	_server_edit = CrooksTheme.make_input_field(DEFAULT_SERVER_URL, Vector2(200, 34), true, false)
-	_server_edit.text = DEFAULT_SERVER_URL
-	_server_edit.text_submitted.connect(func(_t: String) -> void:
-		server_health_retry_requested.emit(_get_server_url())
-	)
-	_server_row = _make_stacked_field("服务器地址", _server_edit)
-	_left_col.add_child(_server_row)
-
 	# Inline Error / Status Feedback Label (hidden when empty)
 	_feedback_lbl = CrooksTheme.make_label("", 12, CrooksTheme.BLOOD_DANGER, false, false)
 	_feedback_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -378,18 +356,10 @@ func _set_mode(next_mode: String, play_sfx: bool) -> void:
 	_apply_input_height(_pass_edit, h, pv)
 	_apply_input_height(_nick_edit, 36.0, 5.0)
 	_apply_input_height(_confirm_edit, 36.0, 5.0)
-	_apply_input_height(_server_edit, 34.0, 4.0)
 	set_error("")
 
-func _set_server_expanded(expanded: bool, play_sfx: bool) -> void:
-	_server_expanded = expanded
-	if play_sfx:
-		ui_sfx.emit("click")
-	_server_row.visible = _server_expanded
-	_server_toggle_btn.text = "收起服务器地址" if _server_expanded else "服务器地址 ▸"
-
 func _get_server_url() -> String:
-	var s := _server_edit.text.strip_edges()
+	var s := _server_url.strip_edges()
 	return s if not s.is_empty() else DEFAULT_SERVER_URL
 
 func _is_valid_username(u: String) -> bool:
@@ -489,7 +459,6 @@ func set_busy(busy: bool, msg: String = "") -> void:
 	_pass_edit.editable = not busy
 	_confirm_edit.editable = not busy
 	_remember_cb.disabled = busy
-	_server_edit.editable = not busy
 	_submit_btn.disabled = busy
 	_retry_btn.disabled = busy
 	if busy:
@@ -514,7 +483,7 @@ func set_error(msg: String) -> void:
 func prefill(username: String, server_url: String, remember: bool) -> void:
 	if _user_edit != null and not username.strip_edges().is_empty():
 		_user_edit.text = username.strip_edges()
-	if _server_edit != null and not server_url.strip_edges().is_empty():
-		_server_edit.text = server_url.strip_edges()
+	if not server_url.strip_edges().is_empty():
+		_server_url = server_url.strip_edges()
 	if _remember_cb != null:
 		_remember_cb.button_pressed = remember

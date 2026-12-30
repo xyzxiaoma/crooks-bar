@@ -7,8 +7,8 @@ extends Node
 ##   { "ok": bool, "status": int, "data": Dictionary, "error": String, "message": String }
 
 const REQUEST_TIMEOUT_SEC := 10.0
-const NETWORK_UNREACHABLE_MSG := "无法连接至酒馆服务器，请检查网络或服务器地址"
-const NETWORK_TIMEOUT_MSG := "无法连接至酒馆服务器（请求超时），请检查网络或服务器地址"
+const NETWORK_UNREACHABLE_MSG := "无法连接至酒馆服务器，请检查网络连接后重试"
+const NETWORK_TIMEOUT_MSG := "无法连接至酒馆服务器（请求超时），请检查网络连接后重试"
 
 signal auth_changed(authenticated: bool, user: Dictionary)
 

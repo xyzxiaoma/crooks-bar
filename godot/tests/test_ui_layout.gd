@@ -185,6 +185,8 @@ func _initialize() -> void:
 		_check_bounds(vp0, login, "LoginScreen[login]", size)
 		if _count_visible_buttons_with_text(login, "游客") > 0 or _count_visible_buttons_with_text(login, "guest") > 0:
 			_fail("LoginScreen must NOT contain any guest login button at %s" % size)
+		if _count_visible_buttons_with_text(login, "服务器地址") > 0:
+			_fail("LoginScreen must NOT expose server URL toggle/field to players at %s" % size)
 		if not login._tab_login_btn.visible or not login._tab_register_btn.visible:
 			_fail("LoginScreen must display login and register tabs at %s" % size)
 		if not login._submit_btn.visible:
@@ -193,12 +195,11 @@ func _initialize() -> void:
 			_fail("LoginScreen[login] has no focus owner at %s" % size)
 
 		login._set_mode("register", false)
-		login._set_server_expanded(true, false)
 		await process_frame
 		await process_frame
-		_check_bounds(vp0, login, "LoginScreen[register+server]", size)
-		if not login._nick_row.visible or not login._confirm_row.visible or not login._server_row.visible:
-			_fail("LoginScreen register + server expanded rows not visible at %s" % size)
+		_check_bounds(vp0, login, "LoginScreen[register]", size)
+		if not login._nick_row.visible or not login._confirm_row.visible:
+			_fail("LoginScreen register rows not visible at %s" % size)
 		vp0.free()
 
 		# 1. TitleScreen (HOME: AccountBadge, 5 menu actions, 4 portrait buttons, zero old foot-plates)
