@@ -1,12 +1,12 @@
 class_name LoginScreen
 extends Control
 
-## Standalone Account Login & Registration Screen for Crook's Bar.
+## Standalone Editorial Left-Curtain Account Login & Registration Screen for Crook's Bar.
 ## - Account + Password Login & Register ONLY (no guest mode).
-## - Subtle radial vignette framing open 3D ambient tavern background.
-## - Centered hanging logo-bilingual-sign.png + 9-Slice panel-ledger.png form card
-##   + primary button-brass.png CTA.
-## - Responsive layout verified cleanly at 1280x720, 1600x900, and 1920x1080.
+## - Soft left-to-right gradient curtain leaves the right ~65% of the warm 3D tavern open.
+## - Borderless editorial title, minimalist underline tabs, stacked-label inputs,
+##   and solid burnished antique-gold CTA.
+## - Verified strictly in-bounds at 1280x720, 1600x900, and 1920x1080.
 
 signal login_submitted(username: String, password: String, remember: bool, server_url: String)
 signal register_submitted(username: String, nickname: String, password: String, remember: bool, server_url: String)
@@ -24,7 +24,7 @@ class _ServerStatusDot extends Control:
 				queue_redraw()
 
 	func _init() -> void:
-		custom_minimum_size = Vector2(10, 10)
+		custom_minimum_size = Vector2(9, 9)
 		size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 
@@ -35,8 +35,8 @@ class _ServerStatusDot extends Control:
 			col = CrooksTheme.FELT_SAFE
 		elif state == "offline":
 			col = CrooksTheme.BLOOD_DANGER
-		draw_circle(c, 4.6, Color(col.r, col.g, col.b, 0.28))
-		draw_circle(c, 2.7, col)
+		draw_circle(c, 4.2, Color(col.r, col.g, col.b, 0.28))
+		draw_circle(c, 2.5, col)
 
 const DEFAULT_SERVER_URL := "http://127.0.0.1:8080"
 
@@ -44,12 +44,9 @@ var _mode := "login"  # "login" | "register"
 var _busy := false
 var _server_expanded := false
 
-var _center_stack: VBoxContainer
-var _logo_rect: TextureRect
-var _logo_sway_tw: Tween = null
-var _ledger_panel: PanelContainer
+var _left_col: VBoxContainer
+var _fields_box: VBoxContainer
 
-var _status_pill: PanelContainer
 var _status_dot: _ServerStatusDot
 var _status_lbl: Label
 var _retry_btn: Button
@@ -58,15 +55,15 @@ var _tab_login_btn: Button
 var _tab_register_btn: Button
 
 var _user_edit: LineEdit
-var _nick_row: HBoxContainer
+var _nick_row: VBoxContainer
 var _nick_edit: LineEdit
 var _pass_edit: LineEdit
-var _confirm_row: HBoxContainer
+var _confirm_row: VBoxContainer
 var _confirm_edit: LineEdit
 
 var _remember_cb: CheckBox
 var _server_toggle_btn: Button
-var _server_row: HBoxContainer
+var _server_row: VBoxContainer
 var _server_edit: LineEdit
 
 var _feedback_lbl: Label
@@ -85,155 +82,110 @@ func _ready() -> void:
 	_set_server_expanded(false, false)
 
 func _build_ui() -> void:
-	# 1. Soft radial vignette framing the warm open 3D ambient tavern
-	var vignette := TextureRect.new()
-	vignette.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	vignette.mouse_filter = Control.MOUSE_FILTER_STOP
-	vignette.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	var vgrad := Gradient.new()
-	vgrad.colors = PackedColorArray([
-		Color(CrooksTheme.INK_DEEP.r, CrooksTheme.INK_DEEP.g, CrooksTheme.INK_DEEP.b, 0.16),
-		Color(CrooksTheme.INK_DEEP.r, CrooksTheme.INK_DEEP.g, CrooksTheme.INK_DEEP.b, 0.44),
-		Color(CrooksTheme.INK_DEEP.r, CrooksTheme.INK_DEEP.g, CrooksTheme.INK_DEEP.b, 0.84),
+	# 1. Full-screen soft left-to-right gradient curtain leaving right ~65% 3D tavern open
+	var curtain := TextureRect.new()
+	curtain.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	curtain.mouse_filter = Control.MOUSE_FILTER_STOP
+	curtain.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	var cgrad := Gradient.new()
+	cgrad.colors = PackedColorArray([
+		Color(0.039, 0.024, 0.016, 0.92),
+		Color(0.039, 0.024, 0.016, 0.92),
+		Color(0.039, 0.024, 0.016, 0.52),
+		Color(0.039, 0.024, 0.016, 0.16),
+		Color(0.039, 0.024, 0.016, 0.06),
 	])
-	vgrad.offsets = PackedFloat32Array([0.0, 0.56, 1.0])
-	var vgtex := GradientTexture2D.new()
-	vgtex.gradient = vgrad
-	vgtex.fill = GradientTexture2D.FILL_RADIAL
-	vgtex.fill_from = Vector2(0.5, 0.46)
-	vgtex.fill_to = Vector2(1.06, 0.5)
-	vgtex.width = 256
-	vgtex.height = 192
-	vignette.texture = vgtex
-	add_child(vignette)
+	cgrad.offsets = PackedFloat32Array([0.0, 0.34, 0.48, 0.72, 1.0])
+	var cgtex := GradientTexture2D.new()
+	cgtex.gradient = cgrad
+	cgtex.fill_from = Vector2(0.0, 0.5)
+	cgtex.fill_to = Vector2(1.0, 0.5)
+	cgtex.width = 256
+	cgtex.height = 16
+	curtain.texture = cgtex
+	add_child(curtain)
 
-	# 2. Top-Right Server Status Pill
-	_status_pill = PanelContainer.new()
-	_status_pill.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	_status_pill.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	_status_pill.offset_top = 18.0
-	_status_pill.offset_right = -24.0
-	_status_pill.offset_left = -280.0
-	_status_pill.offset_bottom = 54.0
-	_status_pill.add_theme_stylebox_override("panel", CrooksTheme.make_noir_panel_style(12.0, 6.0, CrooksTheme.BRASS_DIM, 0.82))
-	add_child(_status_pill)
+	# 2. Left Editorial Auth Column (x = 48..468, vertically centered, zero box-in-box!)
+	_left_col = VBoxContainer.new()
+	_left_col.anchor_left = 0.0
+	_left_col.anchor_right = 0.0
+	_left_col.anchor_top = 0.0
+	_left_col.anchor_bottom = 1.0
+	_left_col.offset_left = 56.0
+	_left_col.offset_right = 456.0
+	_left_col.offset_top = 24.0
+	_left_col.offset_bottom = -24.0
+	_left_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	_left_col.add_theme_constant_override("separation", 14)
+	_left_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_left_col)
 
-	var srow := HBoxContainer.new()
-	srow.alignment = BoxContainer.ALIGNMENT_CENTER
-	srow.add_theme_constant_override("separation", 8)
-	srow.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_status_pill.add_child(srow)
+	# Editorial Typographic Title Block (left-aligned)
+	var title_block := CrooksTheme.make_editorial_title("奸商酒馆", "CROOK'S BAR", true)
+	title_block.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_left_col.add_child(title_block)
 
-	_status_dot = _ServerStatusDot.new()
-	srow.add_child(_status_dot)
+	# Minimalist Underlined Tab Bar over a 1px horizontal divider
+	var tab_wrap := VBoxContainer.new()
+	tab_wrap.add_theme_constant_override("separation", 0)
+	tab_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_left_col.add_child(tab_wrap)
 
-	_status_lbl = CrooksTheme.make_label("连接中…", 12, CrooksTheme.PARCHMENT, false, true)
-	_status_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	srow.add_child(_status_lbl)
-
-	_retry_btn = CrooksTheme.make_noir_button("重试", 12, Vector2(54, 24), CrooksTheme.BRASS_GOLD)
-	_apply_compact_btn(_retry_btn, CrooksTheme.BRASS_GOLD, 8.0, 2.0)
-	_retry_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	_retry_btn.pressed.connect(func() -> void:
-		ui_sfx.emit("click")
-		server_health_retry_requested.emit(_get_server_url())
-	)
-	srow.add_child(_retry_btn)
-
-	# 3. Centered Upper Logo + Ledger Card
-	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(center)
-
-	_center_stack = VBoxContainer.new()
-	_center_stack.alignment = BoxContainer.ALIGNMENT_CENTER
-	_center_stack.add_theme_constant_override("separation", 4)
-	_center_stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	center.add_child(_center_stack)
-
-	var logo_wrap := Control.new()
-	logo_wrap.custom_minimum_size = Vector2(216, 110)
-	logo_wrap.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	logo_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_center_stack.add_child(logo_wrap)
-
-	_logo_rect = TextureRect.new()
-	_logo_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_logo_rect.texture = CrooksTheme.load_tex(CrooksTheme.TEX_LOGO_SIGN)
-	_logo_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_logo_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	_logo_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_logo_rect.pivot_offset = Vector2(108.0, 10.0)
-	logo_wrap.add_child(_logo_rect)
-
-	_ledger_panel = PanelContainer.new()
-	_ledger_panel.custom_minimum_size = Vector2(458, 0)
-	_ledger_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_ledger_panel.add_theme_stylebox_override("panel", CrooksTheme.make_ledger_panel_style(22.0, 10.0))
-	_center_stack.add_child(_ledger_panel)
-
-	var fv := VBoxContainer.new()
-	fv.add_theme_constant_override("separation", 4)
-	fv.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_ledger_panel.add_child(fv)
-
-	# Mode Tabs
 	var tabs := HBoxContainer.new()
-	tabs.alignment = BoxContainer.ALIGNMENT_CENTER
-	tabs.add_theme_constant_override("separation", 10)
+	tabs.alignment = BoxContainer.ALIGNMENT_BEGIN
+	tabs.add_theme_constant_override("separation", 24)
 	tabs.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	fv.add_child(tabs)
+	tab_wrap.add_child(tabs)
 
-	_tab_login_btn = CrooksTheme.make_noir_button("账号登录", 15, Vector2(166, 34), CrooksTheme.BRASS_HOT)
-	_tab_login_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_tab_login_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_tab_login_btn = CrooksTheme.make_underline_tab("账号登录", true, 16)
 	_tab_login_btn.pressed.connect(func() -> void: _set_mode("login", true))
 	tabs.add_child(_tab_login_btn)
 
-	_tab_register_btn = CrooksTheme.make_noir_button("注册新账号", 15, Vector2(166, 34), CrooksTheme.BRASS_DIM)
-	_tab_register_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_tab_register_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_tab_register_btn = CrooksTheme.make_underline_tab("注册新账号", false, 16)
 	_tab_register_btn.pressed.connect(func() -> void: _set_mode("register", true))
 	tabs.add_child(_tab_register_btn)
 
-	var divider := CrooksTheme.ArtDecoDivider.new(340.0, CrooksTheme.BRASS_GOLD, false, false)
-	divider.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	fv.add_child(divider)
+	var tab_rule := ColorRect.new()
+	tab_rule.custom_minimum_size = Vector2(0, 1)
+	tab_rule.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tab_rule.color = Color(0.878, 0.706, 0.353, 0.18)
+	tab_rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tab_wrap.add_child(tab_rule)
 
-	# Form Fields (compact 2-column rows so Register + Server URL fits cleanly at 1280x720!)
-	_user_edit = CrooksTheme.make_input_field("3-24位字母数字下划线", Vector2(260, 28), false, false)
-	_apply_compact_input(_user_edit)
+	# Stacked-Label Form Fields
+	_fields_box = VBoxContainer.new()
+	_fields_box.add_theme_constant_override("separation", 11)
+	_fields_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_left_col.add_child(_fields_box)
+
+	_user_edit = CrooksTheme.make_input_field("3-24位字母、数字或下划线", Vector2(360, 38), false, false)
 	_user_edit.max_length = 24
 	_user_edit.text_submitted.connect(func(_t: String) -> void: _on_submit_pressed())
-	fv.add_child(_make_form_row("账号", _user_edit))
+	_fields_box.add_child(_make_stacked_field("账号", _user_edit))
 
-	_nick_edit = CrooksTheme.make_input_field("酒馆昵称（选填，1-16字）", Vector2(260, 28), false, false)
-	_apply_compact_input(_nick_edit)
+	_nick_edit = CrooksTheme.make_input_field("1-16字，留空则默认使用账号", Vector2(360, 34), false, false)
 	_nick_edit.max_length = 16
 	_nick_edit.text_submitted.connect(func(_t: String) -> void: _on_submit_pressed())
-	_nick_row = _make_form_row("酒馆昵称", _nick_edit)
-	fv.add_child(_nick_row)
+	_nick_row = _make_stacked_field("酒馆昵称（选填）", _nick_edit)
+	_fields_box.add_child(_nick_row)
 
-	_pass_edit = CrooksTheme.make_input_field("输入密码（注册至少6位）", Vector2(260, 28), false, true)
-	_apply_compact_input(_pass_edit)
+	_pass_edit = CrooksTheme.make_input_field("输入密码（注册至少6位）", Vector2(360, 38), false, true)
 	_pass_edit.max_length = 64
 	_pass_edit.text_submitted.connect(func(_t: String) -> void: _on_submit_pressed())
-	fv.add_child(_make_form_row("密码", _pass_edit))
+	_fields_box.add_child(_make_stacked_field("密码", _pass_edit))
 
-	_confirm_edit = CrooksTheme.make_input_field("再次输入密码", Vector2(260, 28), false, true)
-	_apply_compact_input(_confirm_edit)
+	_confirm_edit = CrooksTheme.make_input_field("再次输入密码", Vector2(360, 34), false, true)
 	_confirm_edit.max_length = 64
 	_confirm_edit.text_submitted.connect(func(_t: String) -> void: _on_submit_pressed())
-	_confirm_row = _make_form_row("确认密码", _confirm_edit)
-	fv.add_child(_confirm_row)
+	_confirm_row = _make_stacked_field("确认密码", _confirm_edit)
+	_fields_box.add_child(_confirm_row)
 
-	# Options Row: Remember Pass + Collapsible Server URL
+	# Options Row: Borderless Remember CheckBox + Subtle Server Toggle Link
 	var opt_row := HBoxContainer.new()
-	opt_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	opt_row.alignment = BoxContainer.ALIGNMENT_BEGIN
 	opt_row.add_theme_constant_override("separation", 8)
 	opt_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	fv.add_child(opt_row)
+	_left_col.add_child(opt_row)
 
 	var flat_sb := StyleBoxEmpty.new()
 	flat_sb.content_margin_left = 2.0
@@ -260,105 +212,134 @@ func _build_ui() -> void:
 	opt_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	opt_row.add_child(opt_spacer)
 
-	_server_toggle_btn = Button.new()
-	_server_toggle_btn.text = "服务器地址"
-	_server_toggle_btn.flat = true
-	_server_toggle_btn.focus_mode = Control.FOCUS_ALL
-	_server_toggle_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	for st in ["normal", "hover", "focus", "pressed", "disabled"]:
-		_server_toggle_btn.add_theme_stylebox_override(st, flat_sb)
-	_server_toggle_btn.add_theme_font_override("font", CrooksTheme.zh_regular())
-	_server_toggle_btn.add_theme_font_size_override("font_size", 12)
-	_server_toggle_btn.add_theme_color_override("font_color", CrooksTheme.ASH_MUTED)
-	_server_toggle_btn.add_theme_color_override("font_hover_color", CrooksTheme.BRASS_HOT)
-	_server_toggle_btn.add_theme_color_override("font_focus_color", CrooksTheme.BRASS_HOT)
+	_server_toggle_btn = _make_flat_link("服务器地址 ▸", 12, CrooksTheme.ASH_MUTED)
 	_server_toggle_btn.pressed.connect(func() -> void: _set_server_expanded(not _server_expanded, true))
 	opt_row.add_child(_server_toggle_btn)
 
-	_server_edit = CrooksTheme.make_input_field(DEFAULT_SERVER_URL, Vector2(260, 26), true, false)
-	_apply_compact_input(_server_edit)
+	# Collapsible Inline Server URL Field (stacked label + input)
+	_server_edit = CrooksTheme.make_input_field(DEFAULT_SERVER_URL, Vector2(360, 34), true, false)
 	_server_edit.text = DEFAULT_SERVER_URL
 	_server_edit.text_submitted.connect(func(_t: String) -> void:
 		server_health_retry_requested.emit(_get_server_url())
 	)
-	_server_row = _make_form_row("服务器", _server_edit)
-	fv.add_child(_server_row)
+	_server_row = _make_stacked_field("服务器地址", _server_edit)
+	_left_col.add_child(_server_row)
 
-	# Inline Error / Status Feedback Label
+	# Inline Error / Status Feedback Label (hidden when empty)
 	_feedback_lbl = CrooksTheme.make_label("", 12, CrooksTheme.BLOOD_DANGER, false, false)
-	_feedback_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_feedback_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_feedback_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_feedback_lbl.visible = false
-	fv.add_child(_feedback_lbl)
+	_left_col.add_child(_feedback_lbl)
 
-	# Primary Brass CTA
-	var cta_wrap := CenterContainer.new()
-	cta_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	fv.add_child(cta_wrap)
-
-	_submit_btn = CrooksTheme.make_primary_brass_cta("推门入馆", Vector2(246, 42))
+	# Full-Width Solid Antique-Gold Primary CTA
+	_submit_btn = CrooksTheme.make_primary_brass_cta("推门入馆", Vector2(360, 44))
+	_submit_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_submit_btn.pressed.connect(_on_submit_pressed)
-	cta_wrap.add_child(_submit_btn)
+	_left_col.add_child(_submit_btn)
 
-	# 4. Bottom-Right Quiet Utility Buttons ([设置] [退出])
+	# 3. Top-Right Floating Minimal Server Status Indicator (zero chunky box!)
+	var status_row := HBoxContainer.new()
+	status_row.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	status_row.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	status_row.offset_top = 22.0
+	status_row.offset_right = -28.0
+	status_row.offset_left = -280.0
+	status_row.offset_bottom = 52.0
+	status_row.alignment = BoxContainer.ALIGNMENT_END
+	status_row.add_theme_constant_override("separation", 8)
+	status_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(status_row)
+
+	_status_dot = _ServerStatusDot.new()
+	status_row.add_child(_status_dot)
+
+	_status_lbl = CrooksTheme.make_label("连接中…", 12, CrooksTheme.ASH_MUTED, false, false)
+	_status_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	status_row.add_child(_status_lbl)
+
+	_retry_btn = CrooksTheme.make_ghost_button("重试", 12, Vector2(52, 26), CrooksTheme.BRASS_GOLD)
+	_retry_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_retry_btn.pressed.connect(func() -> void:
+		ui_sfx.emit("click")
+		server_health_retry_requested.emit(_get_server_url())
+	)
+	status_row.add_child(_retry_btn)
+
+	# 4. Bottom-Right Subtle Borderless Utility Links (设置 | 退出)
 	var bot_row := HBoxContainer.new()
 	bot_row.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	bot_row.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	bot_row.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	bot_row.offset_left = -210.0
-	bot_row.offset_right = -24.0
-	bot_row.offset_top = -54.0
-	bot_row.offset_bottom = -18.0
+	bot_row.offset_left = -180.0
+	bot_row.offset_right = -28.0
+	bot_row.offset_top = -48.0
+	bot_row.offset_bottom = -20.0
 	bot_row.alignment = BoxContainer.ALIGNMENT_END
-	bot_row.add_theme_constant_override("separation", 10)
+	bot_row.add_theme_constant_override("separation", 12)
 	bot_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(bot_row)
 
-	_settings_btn = CrooksTheme.make_noir_button("设置", 13, Vector2(82, 34), CrooksTheme.BRASS_DIM)
-	_apply_compact_btn(_settings_btn, CrooksTheme.BRASS_DIM, 14.0, 5.0)
-	_settings_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_settings_btn = _make_flat_link("设置", 13, CrooksTheme.ASH_MUTED)
 	_settings_btn.pressed.connect(func() -> void:
 		ui_sfx.emit("click")
 		settings_requested.emit()
 	)
 	bot_row.add_child(_settings_btn)
 
-	_quit_btn = CrooksTheme.make_noir_button("退出", 13, Vector2(82, 34), Color(CrooksTheme.ASH_MUTED.r, CrooksTheme.ASH_MUTED.g, CrooksTheme.ASH_MUTED.b, 0.72))
-	_apply_compact_btn(_quit_btn, CrooksTheme.ASH_MUTED, 14.0, 5.0)
-	_quit_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	var bot_sep := ColorRect.new()
+	bot_sep.custom_minimum_size = Vector2(1, 13)
+	bot_sep.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bot_sep.color = Color(CrooksTheme.ASH_MUTED.r, CrooksTheme.ASH_MUTED.g, CrooksTheme.ASH_MUTED.b, 0.34)
+	bot_sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bot_row.add_child(bot_sep)
+
+	_quit_btn = _make_flat_link("退出", 13, CrooksTheme.ASH_MUTED)
 	_quit_btn.pressed.connect(func() -> void:
 		ui_sfx.emit("click")
 		quit_requested.emit()
 	)
 	bot_row.add_child(_quit_btn)
 
-func _apply_compact_input(le: LineEdit) -> void:
+func _make_flat_link(text: String, font_size: int, col: Color) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.flat = true
+	b.focus_mode = Control.FOCUS_ALL
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	var empty := StyleBoxEmpty.new()
+	empty.content_margin_left = 4.0
+	empty.content_margin_right = 4.0
+	empty.content_margin_top = 2.0
+	empty.content_margin_bottom = 2.0
+	for st in ["normal", "hover", "focus", "pressed", "disabled"]:
+		b.add_theme_stylebox_override(st, empty)
+	b.add_theme_font_override("font", CrooksTheme.zh_regular())
+	b.add_theme_font_size_override("font_size", font_size)
+	b.add_theme_color_override("font_color", col)
+	b.add_theme_color_override("font_hover_color", CrooksTheme.BRASS_HOT)
+	b.add_theme_color_override("font_focus_color", CrooksTheme.BRASS_HOT)
+	b.add_theme_color_override("font_pressed_color", CrooksTheme.BRASS_GOLD)
+	return b
+
+func _make_stacked_field(label_text: String, field: LineEdit) -> VBoxContainer:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 3)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var lbl := CrooksTheme.make_label(label_text, 12, CrooksTheme.ASH_MUTED, false, false)
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	box.add_child(lbl)
+	field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_child(field)
+	return box
+
+func _apply_input_height(le: LineEdit, height: float, pad_v: float) -> void:
+	le.custom_minimum_size.y = height
 	for st in ["normal", "focus", "read_only"]:
 		var sb := CrooksTheme.make_input_style(st == "focus")
-		sb.content_margin_top = 2.0
-		sb.content_margin_bottom = 2.0
+		sb.content_margin_top = pad_v
+		sb.content_margin_bottom = pad_v
 		le.add_theme_stylebox_override(st, sb)
-
-func _make_form_row(label_text: String, field: LineEdit) -> HBoxContainer:
-	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 10)
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var lbl := CrooksTheme.make_label(label_text, 13, CrooksTheme.ASH_MUTED, false, true)
-	lbl.custom_minimum_size = Vector2(68, 0)
-	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	row.add_child(lbl)
-	field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(field)
-	return row
-
-func _apply_compact_btn(btn: Button, accent: Color, pad_x: float, pad_y: float, focused := false) -> void:
-	btn.add_theme_stylebox_override("normal", CrooksTheme.make_noir_button_style("focus" if focused else "normal", accent, pad_x, pad_y))
-	btn.add_theme_stylebox_override("hover", CrooksTheme.make_noir_button_style("hover", accent, pad_x, pad_y))
-	btn.add_theme_stylebox_override("focus", CrooksTheme.make_noir_button_style("focus", accent, pad_x, pad_y))
-	btn.add_theme_stylebox_override("pressed", CrooksTheme.make_noir_button_style("pressed", accent, pad_x, pad_y))
-	btn.add_theme_stylebox_override("disabled", CrooksTheme.make_noir_button_style("disabled", CrooksTheme.BRASS_DIM, pad_x, pad_y))
 
 func _set_mode(next_mode: String, play_sfx: bool) -> void:
 	if _busy:
@@ -370,10 +351,19 @@ func _set_mode(next_mode: String, play_sfx: bool) -> void:
 	_nick_row.visible = is_reg
 	_confirm_row.visible = is_reg
 	_submit_btn.text = "注册并入馆" if is_reg else "推门入馆"
-	_apply_compact_btn(_tab_login_btn, CrooksTheme.BRASS_HOT if not is_reg else CrooksTheme.BRASS_DIM, 14.0, 2.0, not is_reg)
-	_apply_compact_btn(_tab_register_btn, CrooksTheme.BRASS_HOT if is_reg else CrooksTheme.BRASS_DIM, 14.0, 2.0, is_reg)
-	_tab_login_btn.add_theme_color_override("font_color", CrooksTheme.BRASS_HOT if not is_reg else CrooksTheme.ASH_MUTED)
-	_tab_register_btn.add_theme_color_override("font_color", CrooksTheme.BRASS_HOT if is_reg else CrooksTheme.ASH_MUTED)
+	CrooksTheme.set_underline_tab_active(_tab_login_btn, not is_reg)
+	CrooksTheme.set_underline_tab_active(_tab_register_btn, is_reg)
+
+	# Keep Login spacious (38px inputs) and Register sleek & comfortable at 1280x720 (34px inputs)
+	var h := 34.0 if is_reg else 38.0
+	var pv := 5.0 if is_reg else 7.0
+	_left_col.add_theme_constant_override("separation", 10 if is_reg else 14)
+	_fields_box.add_theme_constant_override("separation", 7 if is_reg else 11)
+	_apply_input_height(_user_edit, h, pv)
+	_apply_input_height(_pass_edit, h, pv)
+	_apply_input_height(_nick_edit, 34.0, 5.0)
+	_apply_input_height(_confirm_edit, 34.0, 5.0)
+	_apply_input_height(_server_edit, 34.0, 5.0)
 	set_error("")
 
 func _set_server_expanded(expanded: bool, play_sfx: bool) -> void:
@@ -437,30 +427,14 @@ func _on_submit_pressed() -> void:
 		set_error("")
 		login_submitted.emit(uname, pwd, remember, server_url)
 
-func _start_logo_sway() -> void:
-	_stop_logo_sway()
-	if not is_inside_tree() or _logo_rect == null:
-		return
-	_logo_rect.pivot_offset = Vector2(_logo_rect.size.x * 0.5, 10.0)
-	_logo_rect.rotation_degrees = -1.1
-	_logo_sway_tw = create_tween().set_loops()
-	_logo_sway_tw.tween_property(_logo_rect, "rotation_degrees", 1.1, 2.8).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	_logo_sway_tw.tween_property(_logo_rect, "rotation_degrees", -1.1, 2.8).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-
-func _stop_logo_sway() -> void:
-	if _logo_sway_tw != null and _logo_sway_tw.is_valid():
-		_logo_sway_tw.kill()
-	_logo_sway_tw = null
-
 # --- Public API ---
 
 func show_screen(animate := true) -> void:
 	if animate and is_inside_tree():
-		CrooksTheme.animate_overlay(self, true, _center_stack, 14.0)
+		CrooksTheme.animate_overlay(self, true, _left_col, 12.0)
 	else:
 		visible = true
 		modulate.a = 1.0
-	_start_logo_sway()
 	if is_inside_tree():
 		if _user_edit.text.strip_edges().is_empty():
 			_user_edit.grab_focus()
@@ -468,9 +442,8 @@ func show_screen(animate := true) -> void:
 			_pass_edit.grab_focus()
 
 func hide_screen(animate := true) -> void:
-	_stop_logo_sway()
 	if animate and visible and is_inside_tree():
-		CrooksTheme.animate_overlay(self, false, _center_stack, 10.0)
+		CrooksTheme.animate_overlay(self, false, _left_col, 10.0)
 	else:
 		visible = false
 
@@ -482,13 +455,13 @@ func set_server_status(online: bool, text: String) -> void:
 		_status_dot.state = "online"
 		_status_lbl.text = trimmed if not trimmed.is_empty() else "服务在线"
 		_status_lbl.add_theme_color_override("font_color", CrooksTheme.FELT_SAFE)
-		_status_pill.add_theme_stylebox_override("panel", CrooksTheme.make_noir_panel_style(12.0, 6.0, CrooksTheme.FELT_SAFE, 0.82))
+		_retry_btn.visible = false
 	else:
 		var is_checking := trimmed.contains("连接中") or trimmed.contains("检查")
 		_status_dot.state = "checking" if is_checking else "offline"
 		_status_lbl.text = trimmed if not trimmed.is_empty() else "服务离线"
 		_status_lbl.add_theme_color_override("font_color", CrooksTheme.BRASS_GOLD if is_checking else CrooksTheme.BLOOD_DANGER)
-		_status_pill.add_theme_stylebox_override("panel", CrooksTheme.make_noir_panel_style(12.0, 6.0, CrooksTheme.BRASS_GOLD if is_checking else CrooksTheme.BLOOD_DANGER, 0.82))
+		_retry_btn.visible = true
 
 func set_busy(busy: bool, msg: String = "") -> void:
 	_busy = busy

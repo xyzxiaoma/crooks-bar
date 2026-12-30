@@ -1,9 +1,9 @@
 class_name AccountBadge
 extends PanelContainer
 
-## Compact top-right brass-trimmed player account card shared by HOME & LOBBY_HUB.
-## Displays framed character portrait, live online indicator dot, Chinese nickname,
-## muted Cinzel #tag, and a compact [切换账号] button.
+## Compact top-right translucent player account pill shared by HOME & LOBBY_HUB.
+## Displays framed mini portrait, live online indicator dot, nickname + muted #tag,
+## and a compact ghost [换号] button.
 
 signal logout_requested
 signal settings_requested
@@ -18,15 +18,15 @@ class _OnlineDot extends Control:
 				queue_redraw()
 
 	func _init() -> void:
-		custom_minimum_size = Vector2(10, 10)
+		custom_minimum_size = Vector2(9, 9)
 		size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	func _draw() -> void:
 		var c := size * 0.5
 		var col := CrooksTheme.FELT_SAFE if online else CrooksTheme.ASH_MUTED
-		draw_circle(c, 4.6, Color(col.r, col.g, col.b, 0.28))
-		draw_circle(c, 2.6, col)
+		draw_circle(c, 4.2, Color(col.r, col.g, col.b, 0.28))
+		draw_circle(c, 2.4, col)
 
 var _portrait_frame: Control
 var _online_dot: _OnlineDot
@@ -40,9 +40,24 @@ var _online := true
 func _ready() -> void:
 	theme = CrooksTheme.get_theme()
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	add_theme_stylebox_override("panel", CrooksTheme.make_noir_panel_style(12.0, 7.0, CrooksTheme.BRASS_GOLD, 0.84))
+	add_theme_stylebox_override("panel", _make_pill_style())
 	_build_ui()
 	set_user(_user, _online)
+
+func _make_pill_style() -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.055, 0.035, 0.024, 0.72)
+	sb.border_color = Color(0.878, 0.706, 0.353, 0.22)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(6)
+	sb.shadow_color = Color(0.02, 0.012, 0.008, 0.42)
+	sb.shadow_size = 10
+	sb.shadow_offset = Vector2(0, 4)
+	sb.content_margin_left = 10.0
+	sb.content_margin_right = 10.0
+	sb.content_margin_top = 6.0
+	sb.content_margin_bottom = 6.0
+	return sb
 
 func _build_ui() -> void:
 	var row := HBoxContainer.new()
@@ -51,7 +66,7 @@ func _build_ui() -> void:
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(row)
 
-	_portrait_frame = CrooksTheme.make_portrait_frame("deadpan-shiba", Vector2(38, 40), true)
+	_portrait_frame = CrooksTheme.make_portrait_frame("deadpan-shiba", Vector2(34, 36), true)
 	row.add_child(_portrait_frame)
 
 	var info := VBoxContainer.new()
@@ -69,28 +84,25 @@ func _build_ui() -> void:
 	_online_dot = _OnlineDot.new()
 	name_row.add_child(_online_dot)
 
-	_nick_lbl = CrooksTheme.make_label("酒馆贵客", 14, CrooksTheme.BRASS_HOT, false, true)
-	_nick_lbl.custom_minimum_size = Vector2(72, 0)
+	_nick_lbl = CrooksTheme.make_label("酒馆贵客", 14, Color(0.96, 0.92, 0.84), false, true)
+	_nick_lbl.custom_minimum_size = Vector2(68, 0)
 	_nick_lbl.clip_text = true
 	_nick_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	name_row.add_child(_nick_lbl)
 
-	_tag_lbl = CrooksTheme.make_label("#0000 · ONLINE", 11, CrooksTheme.ASH_MUTED, true, true)
+	_tag_lbl = CrooksTheme.make_label("#0000", 11, CrooksTheme.ASH_MUTED, true, false)
 	_tag_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	info.add_child(_tag_lbl)
 
-	var vsep := CrooksTheme.make_vertical_fading_rule(CrooksTheme.BRASS_DIM, 0.45)
-	vsep.custom_minimum_size = Vector2(1, 28)
+	var vsep := ColorRect.new()
+	vsep.custom_minimum_size = Vector2(1, 24)
 	vsep.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	vsep.color = Color(0.878, 0.706, 0.353, 0.18)
+	vsep.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(vsep)
 
-	_switch_btn = CrooksTheme.make_noir_button("切换账号", 12, Vector2(78, 28), CrooksTheme.BRASS_DIM)
-	_switch_btn.add_theme_stylebox_override("normal", CrooksTheme.make_noir_button_style("normal", CrooksTheme.BRASS_DIM, 9.0, 3.0))
-	_switch_btn.add_theme_stylebox_override("hover", CrooksTheme.make_noir_button_style("hover", CrooksTheme.BRASS_GOLD, 9.0, 3.0))
-	_switch_btn.add_theme_stylebox_override("focus", CrooksTheme.make_noir_button_style("focus", CrooksTheme.BRASS_GOLD, 9.0, 3.0))
-	_switch_btn.add_theme_stylebox_override("pressed", CrooksTheme.make_noir_button_style("pressed", CrooksTheme.BRASS_GOLD, 9.0, 3.0))
+	_switch_btn = CrooksTheme.make_ghost_button("换号", 12, Vector2(54, 28), CrooksTheme.BRASS_GOLD)
 	_switch_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_switch_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_switch_btn.pressed.connect(func() -> void:
 		ui_sfx.emit("click")
 		logout_requested.emit()

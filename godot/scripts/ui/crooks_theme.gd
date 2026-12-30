@@ -29,6 +29,7 @@ const TEX_CARD_SWAP := "res://assets/ui/card-swap.jpg"
 static var _zh_regular: Font = null
 static var _zh_bold: Font = null
 static var _display_num: Font = null
+static var _display_tracked: Font = null
 static var _theme_cache: Theme = null
 static var _tex_cache: Dictionary = {}
 
@@ -40,7 +41,7 @@ static func zh_regular() -> Font:
 		if base != null:
 			var fv := FontVariation.new()
 			fv.base_font = base
-			fv.variation_opentype = {"wght": 700}
+			fv.variation_opentype = {"wght": 600}
 			_zh_regular = fv
 		else:
 			_zh_regular = ThemeDB.fallback_font
@@ -52,7 +53,7 @@ static func zh_bold() -> Font:
 		if base != null:
 			var fv := FontVariation.new()
 			fv.base_font = base
-			fv.variation_opentype = {"wght": 800}
+			fv.variation_opentype = {"wght": 700}
 			fv.spacing_glyph = 1
 			_zh_bold = fv
 		else:
@@ -70,6 +71,18 @@ static func display_num() -> Font:
 		else:
 			_display_num = zh_bold()
 	return _display_num
+
+static func _display_tracked_font() -> Font:
+	if _display_tracked == null:
+		var base := load("res://assets/fonts/Cinzel.ttf") as FontFile
+		if base != null:
+			var fv := FontVariation.new()
+			fv.base_font = base
+			fv.spacing_glyph = 5
+			_display_tracked = fv
+		else:
+			_display_tracked = display_num()
+	return _display_tracked
 
 static func load_tex(path: String) -> Texture2D:
 	if _tex_cache.has(path):
@@ -288,109 +301,120 @@ static func set_noir_button_text(b: Button, text: String) -> void:
 	else:
 		b.text = text
 
-# --- StyleBox Factories ---
+# --- StyleBox Factories (Modern AAA Noir Editorial — Zero Stretched Raster 9-Slice) ---
+
+## Rich obsidian-mahogany translucent glass card with razor-thin antique brass hairline
+static func make_glass_card_style(pad_h := 24.0, pad_v := 20.0, top_accent := false, bg_alpha := 0.84) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.070, 0.047, 0.033, bg_alpha)
+	if top_accent:
+		sb.border_width_top = 2
+		sb.border_width_left = 1
+		sb.border_width_right = 1
+		sb.border_width_bottom = 1
+		sb.border_color = Color(0.878, 0.706, 0.353, 0.68)
+		sb.border_blend = true
+	else:
+		sb.set_border_width_all(1)
+		sb.border_color = Color(0.878, 0.706, 0.353, 0.18)
+	sb.set_corner_radius_all(6)
+	sb.shadow_color = Color(0.025, 0.015, 0.010, 0.55)
+	sb.shadow_size = 18
+	sb.shadow_offset = Vector2(0, 8)
+	sb.content_margin_left = pad_h
+	sb.content_margin_right = pad_h
+	sb.content_margin_top = pad_v
+	sb.content_margin_bottom = pad_v
+	return sb
 
 static func make_brass_panel_style(pad_h := 40.0, pad_v := 32.0) -> StyleBox:
-	var tex := load_tex(TEX_PANEL_LEDGER)
-	if tex != null:
-		var sb := StyleBoxTexture.new()
-		sb.texture = tex
-		sb.texture_margin_left = 56.0
-		sb.texture_margin_right = 56.0
-		sb.texture_margin_top = 52.0
-		sb.texture_margin_bottom = 52.0
-		sb.axis_stretch_horizontal = StyleBoxTexture.AXIS_STRETCH_MODE_STRETCH
-		sb.axis_stretch_vertical = StyleBoxTexture.AXIS_STRETCH_MODE_STRETCH
-		sb.content_margin_left = pad_h
-		sb.content_margin_right = pad_h
-		sb.content_margin_top = pad_v
-		sb.content_margin_bottom = pad_v
-		return sb
+	return make_glass_card_style(pad_h, pad_v, true, 0.88)
 
-	var fb := StyleBoxFlat.new()
-	fb.bg_color = Color(WOOD_DARK.r, WOOD_DARK.g, WOOD_DARK.b, 0.95)
-	fb.border_color = BRASS_GOLD
-	fb.set_border_width_all(2)
-	fb.set_corner_radius_all(4)
-	fb.content_margin_left = pad_h
-	fb.content_margin_right = pad_h
-	fb.content_margin_top = pad_v
-	fb.content_margin_bottom = pad_v
-	return fb
-
-## Carved brass-and-mahogany 9-slice plaque for HUD decision dock (uses button-brass.png)
+## Clean obsidian-and-brass plaque for HUD decision dock
 static func make_brass_plaque_style(accent: Color = BRASS_GOLD, pad_h := 34.0, pad_v := 14.0) -> StyleBox:
-	var tex := load_tex(TEX_BUTTON_BRASS)
-	if tex != null:
-		var sb := StyleBoxTexture.new()
-		sb.texture = tex
-		sb.texture_margin_left = 34.0
-		sb.texture_margin_right = 34.0
-		sb.texture_margin_top = 18.0
-		sb.texture_margin_bottom = 18.0
-		sb.axis_stretch_horizontal = StyleBoxTexture.AXIS_STRETCH_MODE_STRETCH
-		sb.axis_stretch_vertical = StyleBoxTexture.AXIS_STRETCH_MODE_STRETCH
-		sb.content_margin_left = pad_h
-		sb.content_margin_right = pad_h
-		sb.content_margin_top = pad_v
-		sb.content_margin_bottom = pad_v
-		if accent == BLOOD_DANGER:
-			sb.modulate_color = Color(1.08, 0.80, 0.76, 0.97)
-		elif accent == FELT_SAFE:
-			sb.modulate_color = Color(0.92, 1.04, 0.94, 0.97)
-		else:
-			sb.modulate_color = Color(1.0, 0.96, 0.90, 0.97)
-		return sb
 	return make_hud_stamp_style(accent, pad_h, pad_v)
 
-static func make_brass_button_style(state := "normal", accent: Color = BRASS_GOLD, pad_h := 26.0, pad_v := 8.0) -> StyleBox:
-	var tex := load_tex(TEX_BUTTON_BRASS)
-	if tex != null:
-		var sb := StyleBoxTexture.new()
-		sb.texture = tex
-		sb.texture_margin_left = 34.0
-		sb.texture_margin_right = 34.0
-		sb.texture_margin_top = 18.0
-		sb.texture_margin_bottom = 18.0
-		sb.axis_stretch_horizontal = StyleBoxTexture.AXIS_STRETCH_MODE_STRETCH
-		sb.axis_stretch_vertical = StyleBoxTexture.AXIS_STRETCH_MODE_STRETCH
-		sb.content_margin_left = pad_h
-		sb.content_margin_right = pad_h
-		sb.content_margin_top = pad_v
-		sb.content_margin_bottom = pad_v
-		match state:
-			"hover":
-				sb.modulate_color = Color(1.22, 1.16, 1.04, 1.0)
-			"focus":
-				sb.modulate_color = Color(1.28, 1.20, 1.06, 1.0)
-			"pressed":
-				sb.modulate_color = Color(0.84, 0.78, 0.70, 1.0)
-				sb.content_margin_top = pad_v + 1.5
-				sb.content_margin_bottom = maxf(2.0, pad_v - 1.5)
-			"disabled":
-				sb.modulate_color = Color(0.55, 0.50, 0.45, 0.52)
-			_:
-				if accent != BRASS_GOLD:
-					sb.modulate_color = Color(
-						lerpf(1.0, accent.r * 1.18, 0.28),
-						lerpf(1.0, accent.g * 1.18, 0.28),
-						lerpf(1.0, accent.b * 1.18, 0.28),
-						0.97
-					)
-				else:
-					sb.modulate_color = Color(0.97, 0.94, 0.89, 0.97)
-		return sb
+## Solid burnished antique-gold StyleBoxFlat for primary hero CTAs
+static func make_primary_brass_cta_style(state := "normal", pad_h := 24.0, pad_v := 9.0) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.set_corner_radius_all(5)
+	sb.border_width_left = 0
+	sb.border_width_right = 0
+	sb.border_width_bottom = 0
+	sb.border_width_top = 1
+	sb.content_margin_left = pad_h
+	sb.content_margin_right = pad_h
+	sb.content_margin_top = pad_v
+	sb.content_margin_bottom = pad_v
+	match state:
+		"hover", "focus":
+			sb.bg_color = Color(0.93, 0.76, 0.40, 1.0)
+			sb.border_color = Color(1.0, 0.96, 0.80, 0.72)
+			sb.shadow_color = Color(0.84, 0.60, 0.20, 0.36)
+			sb.shadow_size = 12
+			sb.shadow_offset = Vector2(0, 4)
+		"pressed":
+			sb.bg_color = Color(0.72, 0.53, 0.20, 1.0)
+			sb.border_color = Color(0.42, 0.28, 0.10, 0.35)
+			sb.content_margin_top = pad_v + 1.0
+			sb.content_margin_bottom = maxf(2.0, pad_v - 1.0)
+			sb.shadow_color = Color(0.05, 0.03, 0.01, 0.45)
+			sb.shadow_size = 4
+			sb.shadow_offset = Vector2(0, 1)
+		"disabled":
+			sb.bg_color = Color(0.35, 0.28, 0.18, 0.48)
+			sb.border_color = Color(0.65, 0.52, 0.30, 0.18)
+			sb.shadow_size = 0
+		_:
+			sb.bg_color = Color(0.84, 0.65, 0.29, 1.0)
+			sb.border_color = Color(1.0, 0.92, 0.70, 0.55)
+			sb.shadow_color = Color(0.055, 0.032, 0.014, 0.52)
+			sb.shadow_size = 10
+			sb.shadow_offset = Vector2(0, 4)
+	return sb
 
-	var fb := StyleBoxFlat.new()
-	fb.bg_color = WOOD_DARK
-	fb.border_color = BRASS_HOT if (state == "hover" or state == "focus") else accent
-	fb.set_border_width_all(2 if (state == "hover" or state == "focus") else 1)
-	fb.set_corner_radius_all(4)
-	fb.content_margin_left = pad_h
-	fb.content_margin_right = pad_h
-	fb.content_margin_top = pad_v
-	fb.content_margin_bottom = pad_v
-	return fb
+static func make_brass_button_style(state := "normal", _accent: Color = BRASS_GOLD, pad_h := 26.0, pad_v := 8.0) -> StyleBox:
+	return make_primary_brass_cta_style(state, pad_h, pad_v)
+
+## Clean low-noise translucent glass button style
+static func make_ghost_button_style(state := "normal", accent: Color = BRASS_GOLD, pad_h := 14.0, pad_v := 6.0) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.set_corner_radius_all(5)
+	sb.set_border_width_all(1)
+	sb.content_margin_left = pad_h
+	sb.content_margin_right = pad_h
+	sb.content_margin_top = pad_v
+	sb.content_margin_bottom = pad_v
+	match state:
+		"hover", "focus":
+			sb.bg_color = Color(accent.r, accent.g, accent.b, 0.14)
+			sb.border_color = Color(accent.r, accent.g, accent.b, 0.68)
+		"pressed":
+			sb.bg_color = Color(accent.r, accent.g, accent.b, 0.22)
+			sb.border_color = Color(lerpf(accent.r, BRASS_HOT.r, 0.4), lerpf(accent.g, BRASS_HOT.g, 0.4), lerpf(accent.b, BRASS_HOT.b, 0.4), 0.85)
+			sb.content_margin_top = pad_v + 1.0
+			sb.content_margin_bottom = maxf(2.0, pad_v - 1.0)
+		"disabled":
+			sb.bg_color = Color(1.0, 0.941, 0.831, 0.02)
+			sb.border_color = Color(ASH_MUTED.r, ASH_MUTED.g, ASH_MUTED.b, 0.14)
+		_:
+			sb.bg_color = Color(1.0, 0.941, 0.831, 0.05)
+			sb.border_color = Color(accent.r, accent.g, accent.b, 0.24)
+	return sb
+
+static func _make_underline_tab_style(active: bool, hovered: bool) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(1.0, 0.941, 0.831, 0.03) if (hovered and not active) else Color(0.0, 0.0, 0.0, 0.0)
+	sb.border_width_left = 0
+	sb.border_width_right = 0
+	sb.border_width_top = 0
+	sb.border_width_bottom = 2 if active else (1 if hovered else 0)
+	sb.border_color = BRASS_GOLD if active else Color(BRASS_GOLD.r, BRASS_GOLD.g, BRASS_GOLD.b, 0.34)
+	sb.content_margin_left = 4.0
+	sb.content_margin_right = 4.0
+	sb.content_margin_top = 6.0
+	sb.content_margin_bottom = 9.0
+	return sb
 
 ## Sleek dark-mahogany engraved HUD stamp with a brass left accent pillar
 static func make_hud_stamp_style(accent: Color = BRASS_GOLD, pad_h := 14.0, pad_v := 9.0) -> StyleBoxFlat:
@@ -888,66 +912,132 @@ static func make_label(text: String, font_size: int, col: Color = PARCHMENT, use
 	l.add_theme_constant_override("outline_size", 1)
 	return l
 
-static func make_brass_button(text: String, font_size := 18, min_size := Vector2(190, 48), accent: Color = BRASS_GOLD) -> Button:
+static func make_brass_button(text: String, font_size := 18, min_size := Vector2(190, 48), _accent: Color = BRASS_GOLD) -> Button:
+	var b := make_primary_brass_cta(text, min_size)
+	b.add_theme_font_size_override("font_size", font_size)
+	return b
+
+## Solid burnished antique-gold primary hero CTA with crisp deep espresso ink text
+static func make_primary_brass_cta(text: String, min_size := Vector2(220, 46)) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.focus_mode = Control.FOCUS_ALL
 	b.custom_minimum_size = min_size
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	b.add_theme_font_override("font", zh_bold())
+	b.add_theme_font_size_override("font_size", 17 if min_size.y >= 46.0 else 16)
+	var ink := Color(0.08, 0.05, 0.03)
+	b.add_theme_color_override("font_color", ink)
+	b.add_theme_color_override("font_hover_color", ink)
+	b.add_theme_color_override("font_focus_color", ink)
+	b.add_theme_color_override("font_pressed_color", Color(0.06, 0.03, 0.02))
+	b.add_theme_color_override("font_disabled_color", Color(ASH_MUTED.r, ASH_MUTED.g, ASH_MUTED.b, 0.55))
+	b.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.0))
+	b.add_theme_constant_override("shadow_offset_x", 0)
+	b.add_theme_constant_override("shadow_offset_y", 0)
+	b.add_theme_constant_override("outline_size", 0)
+	var pad_v := 8.0 if min_size.y >= 44.0 else 5.0
+	b.add_theme_stylebox_override("normal", make_primary_brass_cta_style("normal", 24.0, pad_v))
+	b.add_theme_stylebox_override("hover", make_primary_brass_cta_style("hover", 24.0, pad_v))
+	b.add_theme_stylebox_override("focus", make_primary_brass_cta_style("focus", 24.0, pad_v))
+	b.add_theme_stylebox_override("pressed", make_primary_brass_cta_style("pressed", 24.0, pad_v))
+	b.add_theme_stylebox_override("disabled", make_primary_brass_cta_style("disabled", 24.0, pad_v))
+	return b
+
+## Clean obsidian-glass ledger card (zero stretched panel-ledger.png)
+static func make_ledger_panel_style(pad_x := 24.0, pad_y := 20.0) -> StyleBoxFlat:
+	return make_glass_card_style(pad_x, pad_y, true, 0.86)
+
+## Clean low-noise translucent glass button for secondary/utility actions
+static func make_ghost_button(text: String, font_size := 14, min_size := Vector2(80, 34), accent: Color = BRASS_GOLD) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.focus_mode = Control.FOCUS_ALL
+	b.custom_minimum_size = min_size
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	b.add_theme_font_override("font", zh_regular())
 	b.add_theme_font_size_override("font_size", font_size)
 	b.add_theme_color_override("font_color", PARCHMENT)
 	b.add_theme_color_override("font_hover_color", BRASS_HOT)
 	b.add_theme_color_override("font_focus_color", BRASS_HOT)
 	b.add_theme_color_override("font_pressed_color", BRASS_HOT)
-	b.add_theme_stylebox_override("normal", make_brass_button_style("normal", accent))
-	b.add_theme_stylebox_override("hover", make_brass_button_style("hover", accent))
-	b.add_theme_stylebox_override("focus", make_brass_button_style("focus", accent))
-	b.add_theme_stylebox_override("pressed", make_brass_button_style("pressed", accent))
-	b.add_theme_stylebox_override("disabled", make_brass_button_style("disabled", accent))
+	b.add_theme_color_override("font_disabled_color", Color(ASH_MUTED.r, ASH_MUTED.g, ASH_MUTED.b, 0.45))
+	var pad_h := 10.0 if min_size.x <= 72.0 else 14.0
+	var pad_v := 3.0 if min_size.y <= 30.0 else 6.0
+	b.add_theme_stylebox_override("normal", make_ghost_button_style("normal", accent, pad_h, pad_v))
+	b.add_theme_stylebox_override("hover", make_ghost_button_style("hover", accent, pad_h, pad_v))
+	b.add_theme_stylebox_override("focus", make_ghost_button_style("focus", accent, pad_h, pad_v))
+	b.add_theme_stylebox_override("pressed", make_ghost_button_style("pressed", accent, pad_h, pad_v))
+	b.add_theme_stylebox_override("disabled", make_ghost_button_style("disabled", accent, pad_h, pad_v))
 	return b
 
-## Bespoke carved-brass primary hero CTA using button-brass.png 9-Slice + warm BRASS_HOT highlight
-static func make_primary_brass_cta(text: String, min_size := Vector2(220, 48)) -> Button:
+## Borderless flat editorial underline tab with crisp 2px bottom gold bar when active
+static func make_underline_tab(text: String, active := false, font_size := 16) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.focus_mode = Control.FOCUS_ALL
-	b.custom_minimum_size = min_size
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	b.add_theme_font_override("font", zh_bold())
-	b.add_theme_font_size_override("font_size", 18)
-	b.add_theme_color_override("font_color", BRASS_HOT)
-	b.add_theme_color_override("font_hover_color", Color(1.0, 0.96, 0.82))
-	b.add_theme_color_override("font_focus_color", Color(1.0, 0.96, 0.82))
-	b.add_theme_color_override("font_pressed_color", PARCHMENT)
-	b.add_theme_color_override("font_disabled_color", Color(ASH_MUTED.r, ASH_MUTED.g, ASH_MUTED.b, 0.52))
-	b.add_theme_color_override("font_shadow_color", Color(INK_DEEP.r, INK_DEEP.g, INK_DEEP.b, 0.92))
-	b.add_theme_constant_override("shadow_offset_x", 1)
-	b.add_theme_constant_override("shadow_offset_y", 2)
-	b.add_theme_stylebox_override("normal", make_brass_button_style("normal", BRASS_GOLD, 28.0, 9.0))
-	b.add_theme_stylebox_override("hover", make_brass_button_style("hover", BRASS_HOT, 28.0, 9.0))
-	b.add_theme_stylebox_override("focus", make_brass_button_style("focus", BRASS_HOT, 28.0, 9.0))
-	b.add_theme_stylebox_override("pressed", make_brass_button_style("pressed", BRASS_GOLD, 28.0, 9.0))
-	b.add_theme_stylebox_override("disabled", make_brass_button_style("disabled", BRASS_DIM, 28.0, 9.0))
+	b.add_theme_font_size_override("font_size", font_size)
+	b.add_theme_color_override("font_disabled_color", Color(ASH_MUTED.r, ASH_MUTED.g, ASH_MUTED.b, 0.42))
+	set_underline_tab_active(b, active)
 	return b
 
-## Clean 9-Slice Victorian brass-and-wood ledger frame using panel-ledger.png
-static func make_ledger_panel_style(pad_x := 22.0, pad_y := 18.0) -> StyleBoxTexture:
-	var sb := StyleBoxTexture.new()
-	var tex := load_tex(TEX_PANEL_LEDGER)
-	if tex != null:
-		sb.texture = tex
-	sb.texture_margin_left = 56.0
-	sb.texture_margin_right = 56.0
-	sb.texture_margin_top = 50.0
-	sb.texture_margin_bottom = 50.0
-	sb.axis_stretch_horizontal = StyleBoxTexture.AXIS_STRETCH_MODE_STRETCH
-	sb.axis_stretch_vertical = StyleBoxTexture.AXIS_STRETCH_MODE_STRETCH
-	sb.content_margin_left = maxf(pad_x + 12.0, 32.0)
-	sb.content_margin_right = maxf(pad_x + 12.0, 32.0)
-	sb.content_margin_top = maxf(pad_y + 8.0, 24.0)
-	sb.content_margin_bottom = maxf(pad_y + 8.0, 24.0)
-	return sb
+static func set_underline_tab_active(btn: Button, active: bool) -> void:
+	if btn == null:
+		return
+	btn.set_meta("_underline_active", active)
+	btn.add_theme_font_override("font", zh_bold() if active else zh_regular())
+	btn.add_theme_color_override("font_color", BRASS_HOT if active else ASH_MUTED)
+	btn.add_theme_color_override("font_hover_color", BRASS_HOT if active else PARCHMENT)
+	btn.add_theme_color_override("font_focus_color", BRASS_HOT if active else PARCHMENT)
+	btn.add_theme_color_override("font_pressed_color", BRASS_HOT)
+	btn.add_theme_stylebox_override("normal", _make_underline_tab_style(active, false))
+	btn.add_theme_stylebox_override("hover", _make_underline_tab_style(active, true))
+	btn.add_theme_stylebox_override("focus", _make_underline_tab_style(active, true))
+	btn.add_theme_stylebox_override("pressed", _make_underline_tab_style(true, true))
+	btn.add_theme_stylebox_override("disabled", _make_underline_tab_style(active, false))
+
+## Pure high-craft typographic title block (replaces cartoon hanging chain-sign)
+static func make_editorial_title(title_zh := "奸商酒馆", subtitle_en := "CROOK'S BAR", compact := false) -> VBoxContainer:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 3 if compact else 5)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	var zh := Label.new()
+	zh.text = title_zh
+	zh.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	zh.add_theme_font_override("font", zh_bold())
+	zh.add_theme_font_size_override("font_size", 32 if compact else 38)
+	zh.add_theme_color_override("font_color", Color(0.96, 0.92, 0.84))
+	zh.add_theme_color_override("font_shadow_color", Color(INK_DEEP.r, INK_DEEP.g, INK_DEEP.b, 0.82))
+	zh.add_theme_constant_override("shadow_offset_x", 1)
+	zh.add_theme_constant_override("shadow_offset_y", 2)
+	zh.add_theme_constant_override("outline_size", 0)
+	v.add_child(zh)
+
+	var en := Label.new()
+	en.text = subtitle_en
+	en.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	en.add_theme_font_override("font", _display_tracked_font())
+	en.add_theme_font_size_override("font_size", 12 if compact else 13)
+	en.add_theme_color_override("font_color", BRASS_GOLD)
+	en.add_theme_color_override("font_shadow_color", Color(INK_DEEP.r, INK_DEEP.g, INK_DEEP.b, 0.78))
+	en.add_theme_constant_override("shadow_offset_x", 1)
+	en.add_theme_constant_override("shadow_offset_y", 1)
+	en.add_theme_constant_override("outline_size", 0)
+	v.add_child(en)
+
+	var bar_wrap := MarginContainer.new()
+	bar_wrap.add_theme_constant_override("margin_top", 5 if compact else 7)
+	bar_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var bar := ColorRect.new()
+	bar.custom_minimum_size = Vector2(48.0, 2.0)
+	bar.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	bar.color = BRASS_GOLD
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar_wrap.add_child(bar)
+	v.add_child(bar_wrap)
+	return v
 
 ## Framed character portrait card mounting res://assets/characters/<char_id>.jpg
 static func make_portrait_frame(char_id: String, size := Vector2(64, 68), selected := false) -> Control:
@@ -1013,18 +1103,18 @@ static func format_room_code(code: String) -> String:
 		return cleaned.substr(0, 3) + "-" + cleaned.substr(3, 3)
 	return cleaned
 
-## Tactile obsidian-and-brass input field style for Login / LobbyHub / LAN dialog
+## Sleek recessed dark-obsidian input field style for Login / LobbyHub / LAN dialog
 static func make_input_style(focused := false) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(INK_DEEP.r * 1.10, INK_DEEP.g * 1.08, INK_DEEP.b * 1.05, 0.90)
-	sb.border_color = BRASS_HOT if focused else Color(BRASS_DIM.r, BRASS_DIM.g, BRASS_DIM.b, 0.68)
+	sb.bg_color = Color(0.038, 0.025, 0.018, 0.82)
+	sb.border_color = BRASS_GOLD if focused else Color(0.878, 0.706, 0.353, 0.20)
 	sb.set_border_width_all(1)
 	sb.border_width_bottom = 2 if focused else 1
-	sb.set_corner_radius_all(4)
-	sb.content_margin_left = 11.0
-	sb.content_margin_right = 11.0
-	sb.content_margin_top = 6.0
-	sb.content_margin_bottom = 6.0
+	sb.set_corner_radius_all(5)
+	sb.content_margin_left = 13.0
+	sb.content_margin_right = 13.0
+	sb.content_margin_top = 7.0
+	sb.content_margin_bottom = 7.0
 	return sb
 
 static func make_input_field(placeholder: String, min_size := Vector2(200, 36), use_num_font := false, secret := false) -> LineEdit:
@@ -1036,9 +1126,9 @@ static func make_input_field(placeholder: String, min_size := Vector2(200, 36), 
 	le.add_theme_font_override("font", display_num() if use_num_font else zh_regular())
 	le.add_theme_font_size_override("font_size", 15 if use_num_font else 14)
 	le.add_theme_color_override("font_color", PARCHMENT)
-	le.add_theme_color_override("font_placeholder_color", Color(ASH_MUTED.r, ASH_MUTED.g, ASH_MUTED.b, 0.56))
+	le.add_theme_color_override("font_placeholder_color", Color(ASH_MUTED.r, ASH_MUTED.g, ASH_MUTED.b, 0.50))
 	le.add_theme_color_override("caret_color", BRASS_HOT)
-	le.add_theme_color_override("selection_color", Color(BRASS_GOLD.r, BRASS_GOLD.g, BRASS_GOLD.b, 0.35))
+	le.add_theme_color_override("selection_color", Color(BRASS_GOLD.r, BRASS_GOLD.g, BRASS_GOLD.b, 0.32))
 	le.add_theme_stylebox_override("normal", make_input_style(false))
 	le.add_theme_stylebox_override("focus", make_input_style(true))
 	le.add_theme_stylebox_override("read_only", make_input_style(false))

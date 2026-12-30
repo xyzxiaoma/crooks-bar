@@ -2,6 +2,7 @@ class_name LanFallbackDialog
 extends Control
 
 ## Layer-40 modal dialog for developer / offline LAN direct ENet host & join.
+## Styled with the unified obsidian glass card, stacked-label inputs, and antique-gold CTA.
 ## Keeps raw IP addresses and port numbers completely isolated from normal player UI.
 
 signal host_lan_requested(player_name: String, port: int, char_id: String)
@@ -39,7 +40,7 @@ func _ready() -> void:
 func _build_ui() -> void:
 	var scrim := ColorRect.new()
 	scrim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	scrim.color = Color(CrooksTheme.INK_DEEP.r, CrooksTheme.INK_DEEP.g, CrooksTheme.INK_DEEP.b, 0.78)
+	scrim.color = Color(CrooksTheme.INK_DEEP.r, CrooksTheme.INK_DEEP.g, CrooksTheme.INK_DEEP.b, 0.76)
 	scrim.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(scrim)
 
@@ -49,118 +50,147 @@ func _build_ui() -> void:
 	add_child(center)
 
 	_sheet = PanelContainer.new()
-	_sheet.custom_minimum_size = Vector2(492, 0)
-	_sheet.add_theme_stylebox_override("panel", CrooksTheme.make_noir_panel_style(26.0, 22.0, CrooksTheme.BRASS_GOLD, 0.94))
+	_sheet.custom_minimum_size = Vector2(468, 0)
+	_sheet.add_theme_stylebox_override("panel", CrooksTheme.make_glass_card_style(26.0, 22.0, true, 0.94))
 	center.add_child(_sheet)
 
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 10)
+	v.add_theme_constant_override("separation", 12)
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_sheet.add_child(v)
 
+	# Editorial Modal Header
 	var head := VBoxContainer.new()
 	head.add_theme_constant_override("separation", 2)
 	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	head.add_child(CrooksTheme.make_label("局域网 / IP 直连", 22, CrooksTheme.BRASS_HOT, false, true))
-	head.add_child(CrooksTheme.make_label("OFFLINE LAN  ·  DIRECT ENET FALLBACK", 11, CrooksTheme.BRASS_GOLD, true, true))
+	head.add_child(CrooksTheme.make_label("局域网 / IP 直连", 22, Color(0.96, 0.92, 0.84), false, true))
+	head.add_child(CrooksTheme.make_label("OFFLINE LAN  ·  DIRECT ENET", 11, CrooksTheme.BRASS_GOLD, true, true))
 	v.add_child(head)
 
 	var note := CrooksTheme.make_label("供离线局域网或开发调试使用；公网好友开黑请返回大厅使用 6 位房间码。", 12, CrooksTheme.ASH_MUTED, false, false)
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(note)
 
-	var div := CrooksTheme.ArtDecoDivider.new(380.0, CrooksTheme.BRASS_DIM, false, false)
-	div.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	v.add_child(div)
+	var top_rule := ColorRect.new()
+	top_rule.custom_minimum_size = Vector2(0, 1)
+	top_rule.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_rule.color = Color(0.878, 0.706, 0.353, 0.16)
+	top_rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(top_rule)
 
-	# Local IP Display Row
+	# Local Address Recessed Strip
+	var local_strip := PanelContainer.new()
+	var lsb := StyleBoxFlat.new()
+	lsb.bg_color = Color(0.038, 0.025, 0.018, 0.65)
+	lsb.border_color = Color(0.878, 0.706, 0.353, 0.16)
+	lsb.set_border_width_all(1)
+	lsb.set_corner_radius_all(5)
+	lsb.content_margin_left = 12.0
+	lsb.content_margin_right = 10.0
+	lsb.content_margin_top = 8.0
+	lsb.content_margin_bottom = 8.0
+	local_strip.add_theme_stylebox_override("panel", lsb)
+	v.add_child(local_strip)
+
 	var local_row := HBoxContainer.new()
 	local_row.add_theme_constant_override("separation", 10)
 	local_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var local_cap := CrooksTheme.make_label("本机地址", 13, CrooksTheme.ASH_MUTED, false, true)
-	local_cap.custom_minimum_size = Vector2(72, 0)
-	local_cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	local_cap.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	local_row.add_child(local_cap)
+	local_strip.add_child(local_row)
 
-	_local_ip_lbl = CrooksTheme.make_label("127.0.0.1:24567", 14, CrooksTheme.PARCHMENT, true, true)
-	_local_ip_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_local_ip_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	local_row.add_child(_local_ip_lbl)
+	var local_info := VBoxContainer.new()
+	local_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	local_info.add_theme_constant_override("separation", 1)
+	local_info.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	local_row.add_child(local_info)
 
-	_copy_ip_btn = CrooksTheme.make_noir_button("复制地址", 12, Vector2(80, 28), CrooksTheme.BRASS_GOLD)
-	_copy_ip_btn.add_theme_stylebox_override("normal", CrooksTheme.make_noir_button_style("normal", CrooksTheme.BRASS_GOLD, 8.0, 3.0))
-	_copy_ip_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	local_info.add_child(CrooksTheme.make_label("本机地址", 11, CrooksTheme.ASH_MUTED, false, false))
+	_local_ip_lbl = CrooksTheme.make_label("127.0.0.1:24567", 14, CrooksTheme.BRASS_HOT, true, true)
+	local_info.add_child(_local_ip_lbl)
+
+	_copy_ip_btn = CrooksTheme.make_ghost_button("复制地址", 12, Vector2(76, 28), CrooksTheme.BRASS_GOLD)
+	_copy_ip_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_copy_ip_btn.pressed.connect(_on_copy_local_ip)
 	local_row.add_child(_copy_ip_btn)
-	v.add_child(local_row)
 
-	# Form Rows
-	_nick_edit = CrooksTheme.make_input_field("输入局域网昵称", Vector2(280, 34), false, false)
+	# Stacked-Label Form Fields
+	_nick_edit = CrooksTheme.make_input_field("输入局域网昵称", Vector2(360, 36), false, false)
 	_nick_edit.max_length = 16
-	v.add_child(_make_row("昵称", _nick_edit))
+	v.add_child(_make_stacked_field("昵称", _nick_edit))
 
-	_ip_edit = CrooksTheme.make_input_field("例如 192.168.1.10", Vector2(280, 34), true, false)
+	var net_row := HBoxContainer.new()
+	net_row.add_theme_constant_override("separation", 12)
+	net_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(net_row)
+
+	_ip_edit = CrooksTheme.make_input_field("例如 192.168.1.10", Vector2(220, 36), true, false)
 	_ip_edit.text = "127.0.0.1"
-	v.add_child(_make_row("房主 IP", _ip_edit))
+	var ip_box := _make_stacked_field("房主 IP", _ip_edit)
+	ip_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ip_box.size_flags_stretch_ratio = 2.2
+	net_row.add_child(ip_box)
 
-	_port_edit = CrooksTheme.make_input_field(str(DEFAULT_PORT), Vector2(280, 34), true, false)
+	_port_edit = CrooksTheme.make_input_field(str(DEFAULT_PORT), Vector2(100, 36), true, false)
 	_port_edit.text = str(DEFAULT_PORT)
 	_port_edit.text_changed.connect(func(_t: String) -> void: _refresh_local_addr_label())
-	v.add_child(_make_row("端口", _port_edit))
+	var port_box := _make_stacked_field("端口", _port_edit)
+	port_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	port_box.size_flags_stretch_ratio = 1.0
+	net_row.add_child(port_box)
 
 	_status_lbl = CrooksTheme.make_label("", 12, CrooksTheme.BRASS_GOLD, false, false)
-	_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_status_lbl.visible = false
 	v.add_child(_status_lbl)
 
-	var bot_rule := CrooksTheme.make_fading_rule(CrooksTheme.BRASS_DIM, 380.0, 1.0, true, true, 0.45)
+	var bot_rule := ColorRect.new()
+	bot_rule.custom_minimum_size = Vector2(0, 1)
 	bot_rule.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bot_rule.color = Color(0.878, 0.706, 0.353, 0.16)
+	bot_rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(bot_rule)
 
 	var btn_row := HBoxContainer.new()
-	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	btn_row.alignment = BoxContainer.ALIGNMENT_END
 	btn_row.add_theme_constant_override("separation", 10)
 	btn_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(btn_row)
 
-	_host_btn = CrooksTheme.make_noir_button("局域网建房", 14, Vector2(120, 38), CrooksTheme.FELT_SAFE)
-	_host_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	_host_btn.pressed.connect(_on_host_pressed)
-	btn_row.add_child(_host_btn)
-
-	_join_btn = CrooksTheme.make_noir_button("局域网加入", 14, Vector2(120, 38), CrooksTheme.BRASS_GOLD)
-	_join_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	_join_btn.pressed.connect(_on_join_pressed)
-	btn_row.add_child(_join_btn)
-
-	_cancel_btn = CrooksTheme.make_noir_button("取消连接", 14, Vector2(120, 38), CrooksTheme.BLOOD_DANGER)
-	_cancel_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	_cancel_btn.visible = false
-	_cancel_btn.pressed.connect(_on_cancel_connect)
-	btn_row.add_child(_cancel_btn)
-
-	_close_btn = CrooksTheme.make_noir_button("关闭", 14, Vector2(86, 38), CrooksTheme.BRASS_DIM)
-	_close_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_close_btn = CrooksTheme.make_ghost_button("关闭", 14, Vector2(78, 40), CrooksTheme.ASH_MUTED)
 	_close_btn.pressed.connect(func() -> void:
 		ui_sfx.emit("click")
 		close_dialog(true)
 	)
 	btn_row.add_child(_close_btn)
 
-func _make_row(cap: String, field: LineEdit) -> HBoxContainer:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var lbl := CrooksTheme.make_label(cap, 13, CrooksTheme.ASH_MUTED, false, true)
-	lbl.custom_minimum_size = Vector2(72, 0)
-	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	row.add_child(lbl)
+	var btn_spacer := Control.new()
+	btn_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	btn_row.add_child(btn_spacer)
+
+	_join_btn = CrooksTheme.make_ghost_button("局域网加入", 14, Vector2(118, 40), CrooksTheme.BRASS_GOLD)
+	_join_btn.pressed.connect(_on_join_pressed)
+	btn_row.add_child(_join_btn)
+
+	_host_btn = CrooksTheme.make_primary_brass_cta("局域网建房", Vector2(132, 40))
+	_host_btn.pressed.connect(_on_host_pressed)
+	btn_row.add_child(_host_btn)
+
+	_cancel_btn = CrooksTheme.make_ghost_button("取消连接", 14, Vector2(118, 40), CrooksTheme.BLOOD_DANGER)
+	_cancel_btn.visible = false
+	_cancel_btn.pressed.connect(_on_cancel_connect)
+	btn_row.add_child(_cancel_btn)
+
+func _make_stacked_field(cap: String, field: LineEdit) -> VBoxContainer:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 3)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var lbl := CrooksTheme.make_label(cap, 12, CrooksTheme.ASH_MUTED, false, false)
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	box.add_child(lbl)
 	field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(field)
-	return row
+	box.add_child(field)
+	return box
 
 func _parse_port() -> int:
 	var p := int(_port_edit.text.strip_edges())
