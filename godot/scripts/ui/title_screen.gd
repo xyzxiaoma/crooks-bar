@@ -12,6 +12,7 @@ extends Control
 signal play_requested
 signal multiplayer_requested
 signal guide_requested
+signal settings_requested
 signal quit_requested
 signal character_selected(index: int)
 signal ui_sfx(key: String)
@@ -169,7 +170,7 @@ func _build_ui() -> void:
 	top_rule.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	header.add_child(top_rule)
 
-	var sub_lbl := CrooksTheme.make_label("挑一名酒馆老千 · 点击角色或按 A / D 切换", 13, CrooksTheme.ASH_MUTED, false, false)
+	var sub_lbl := CrooksTheme.make_label("挑一名酒馆老千 · 点击角色或按 Q / E · A / D 切换", 13, CrooksTheme.ASH_MUTED, false, false)
 	sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	header.add_child(sub_lbl)
 
@@ -255,39 +256,46 @@ func _build_ui() -> void:
 	# Clean Action Button Bar
 	var btn_row := HBoxContainer.new()
 	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	btn_row.add_theme_constant_override("separation", 14)
+	btn_row.add_theme_constant_override("separation", 12)
 	btn_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	dock.add_child(btn_row)
 
-	var play_btn := CrooksTheme.make_noir_button("开始单人局", 18, Vector2(188, 44), CrooksTheme.BRASS_GOLD, "SPACE")
+	var play_btn := CrooksTheme.make_noir_button("开始单人局", 17, Vector2(182, 44), CrooksTheme.BRASS_GOLD, "SPACE")
 	play_btn.pressed.connect(func() -> void:
 		ui_sfx.emit("click")
 		play_requested.emit()
 	)
 	btn_row.add_child(play_btn)
 
-	var mp_btn := CrooksTheme.make_noir_button("联机开黑", 16, Vector2(138, 44), CrooksTheme.BRASS_DIM)
+	var mp_btn := CrooksTheme.make_noir_button("联机开黑", 16, Vector2(128, 44), CrooksTheme.BRASS_DIM)
 	mp_btn.pressed.connect(func() -> void:
 		ui_sfx.emit("click")
 		multiplayer_requested.emit()
 	)
 	btn_row.add_child(mp_btn)
 
-	var rules_btn := CrooksTheme.make_noir_button("规则", 16, Vector2(116, 44), CrooksTheme.BRASS_DIM, "F1")
+	var rules_btn := CrooksTheme.make_noir_button("规则", 16, Vector2(110, 44), CrooksTheme.BRASS_DIM, "F1")
 	rules_btn.pressed.connect(func() -> void:
 		ui_sfx.emit("click")
 		guide_requested.emit()
 	)
 	btn_row.add_child(rules_btn)
 
-	var quit_btn := CrooksTheme.make_noir_button("退出", 15, Vector2(92, 44), Color(CrooksTheme.ASH_MUTED.r, CrooksTheme.ASH_MUTED.g, CrooksTheme.ASH_MUTED.b, 0.72))
+	var settings_btn := CrooksTheme.make_noir_button("设置", 16, Vector2(98, 44), CrooksTheme.BRASS_DIM)
+	settings_btn.pressed.connect(func() -> void:
+		ui_sfx.emit("click")
+		settings_requested.emit()
+	)
+	btn_row.add_child(settings_btn)
+
+	var quit_btn := CrooksTheme.make_noir_button("退出", 15, Vector2(86, 44), Color(CrooksTheme.ASH_MUTED.r, CrooksTheme.ASH_MUTED.g, CrooksTheme.ASH_MUTED.b, 0.72))
 	quit_btn.pressed.connect(func() -> void:
 		ui_sfx.emit("click")
 		quit_requested.emit()
 	)
 	btn_row.add_child(quit_btn)
 
-	_action_btns = [play_btn, mp_btn, rules_btn, quit_btn]
+	_action_btns = [play_btn, mp_btn, rules_btn, settings_btn, quit_btn]
 	for b in _action_btns:
 		b.focus_entered.connect(func() -> void: ui_sfx.emit("click"))
 		b.mouse_entered.connect(func() -> void: b.grab_focus())
@@ -298,26 +306,30 @@ func _build_ui() -> void:
 	keys_box.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	keys_box.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	keys_box.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	keys_box.offset_left = -210
+	keys_box.offset_left = -218
 	keys_box.offset_right = -20
-	keys_box.offset_top = -98
+	keys_box.offset_top = -126
 	keys_box.offset_bottom = -16
 	keys_box.alignment = BoxContainer.ALIGNMENT_END
-	keys_box.add_theme_constant_override("separation", 6)
+	keys_box.add_theme_constant_override("separation", 5)
 	keys_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(keys_box)
 
-	var kc_char := CrooksTheme.make_keycap_row("A / D", "切换老千", CrooksTheme.BRASS_GOLD, false, true)
+	var kc_char := CrooksTheme.make_keycap_row("Q / E", "切换老千", CrooksTheme.BRASS_GOLD, false, true)
+	var kc_nav := CrooksTheme.make_keycap_row("TAB", "导航按钮", CrooksTheme.BRASS_DIM, false, true)
 	var kc_guide := CrooksTheme.make_keycap_row("F1", "酒馆法则", CrooksTheme.BRASS_GOLD, false, true)
 	var kc_start := CrooksTheme.make_keycap_row("SPACE", "入座开局", CrooksTheme.BRASS_HOT, true, true)
 	kc_char["cap"].set_meta("_cap_highlight", false)
+	kc_nav["cap"].set_meta("_cap_highlight", false)
 	kc_guide["cap"].set_meta("_cap_highlight", false)
 	kc_start["cap"].set_meta("_cap_highlight", true)
 	keys_box.add_child(kc_char["row"])
+	keys_box.add_child(kc_nav["row"])
 	keys_box.add_child(kc_guide["row"])
 	keys_box.add_child(kc_start["row"])
 	_keycaps = {
 		"CHAR": kc_char,
+		"NAV": kc_nav,
 		"GUIDE": kc_guide,
 		"START": kc_start,
 	}
@@ -542,5 +554,17 @@ func hide_screen(animate := true) -> void:
 		visible = false
 
 func focus_default() -> void:
-	if not _action_btns.is_empty():
-		_action_btns[0].grab_focus()
+	focus_action_bar(0)
+
+func is_action_bar_focused() -> bool:
+	var vp := get_viewport()
+	if vp == null:
+		return false
+	var owner := vp.gui_get_focus_owner()
+	return owner != null and _action_btns.has(owner)
+
+func focus_action_bar(index: int = 0) -> void:
+	if _action_btns.is_empty():
+		return
+	var clamped := clampi(index, 0, _action_btns.size() - 1)
+	_action_btns[clamped].grab_focus()
