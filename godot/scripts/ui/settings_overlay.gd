@@ -1,12 +1,12 @@
 class_name SettingsOverlay
 extends Control
 
-## Minimalist 1920s Noir PC Settings Overlay (`设置`) for Crook's Bar.
-## Centered ~720px brass-hairline panel usable from both TitleScreen and PauseOverlay.
+## AAA Noir Editorial PC Settings Overlay (`设置`) for Crook's Bar.
+## Centered ~720px obsidian glass card (`make_glass_card_style`) usable from both TitleScreen and PauseOverlay.
 ## Decoupled from settings persistence layer: exchanges plain Dictionaries strictly
-## matching the agreed settings contract keys.
+## matching the agreed 11-key settings contract.
 ##
-## Tabs:
+## Tabs (keys preserved: "audio" | "display" | "controls"):
 ##   1. 音频与语音 (Master / SFX / Voice sliders, SFX toggle, Mic device, Voice mode, VAD slider + 18-seg live RMS meter)
 ##   2. 显示与画面 (Window mode segmented, V-Sync toggle)
 ##   3. 操作与社交 (Mouse look sensitivity 0.3x-2.5x, Streamer mode toggle)
@@ -77,8 +77,7 @@ class _SettingsMicMeter extends Control:
 					col = CrooksTheme.BRASS_HOT
 				draw_rect(rect, col, true)
 			else:
-				draw_rect(rect, Color(CrooksTheme.BRASS_DIM.r, CrooksTheme.BRASS_DIM.g, CrooksTheme.BRASS_DIM.b, 0.20), true)
-				draw_rect(rect, Color(CrooksTheme.BRASS_DIM.r, CrooksTheme.BRASS_DIM.g, CrooksTheme.BRASS_DIM.b, 0.34), false, 1.0)
+				draw_rect(rect, Color(1.0, 0.941, 0.831, 0.09), true)
 
 		if show_threshold and not muted:
 			var thr_norm := clampf(sqrt(threshold * 3.8), 0.04, 0.96)
@@ -177,8 +176,8 @@ func _make_slider(min_v: float, max_v: float, step_v: float) -> HSlider:
 	s.focus_mode = Control.FOCUS_ALL
 
 	var track := StyleBoxFlat.new()
-	track.bg_color = Color(CrooksTheme.WOOD_DARK.r, CrooksTheme.WOOD_DARK.g, CrooksTheme.WOOD_DARK.b, 0.92)
-	track.border_color = Color(CrooksTheme.BRASS_DIM.r, CrooksTheme.BRASS_DIM.g, CrooksTheme.BRASS_DIM.b, 0.56)
+	track.bg_color = Color(1.0, 0.941, 0.831, 0.08)
+	track.border_color = Color(CrooksTheme.BRASS_GOLD.r, CrooksTheme.BRASS_GOLD.g, CrooksTheme.BRASS_GOLD.b, 0.20)
 	track.set_border_width_all(1)
 	track.set_corner_radius_all(3)
 	track.content_margin_top = 4.0
@@ -215,21 +214,20 @@ func _make_option_button() -> OptionButton:
 	opt.add_theme_color_override("font_color", CrooksTheme.PARCHMENT)
 	opt.add_theme_color_override("font_hover_color", CrooksTheme.BRASS_HOT)
 	opt.add_theme_color_override("font_focus_color", CrooksTheme.BRASS_HOT)
-	opt.add_theme_stylebox_override("normal", CrooksTheme.make_noir_button_style("normal", CrooksTheme.BRASS_DIM, 12.0, 6.0))
-	opt.add_theme_stylebox_override("hover", CrooksTheme.make_noir_button_style("hover", CrooksTheme.BRASS_GOLD, 12.0, 6.0))
-	opt.add_theme_stylebox_override("focus", CrooksTheme.make_noir_button_style("focus", CrooksTheme.BRASS_GOLD, 12.0, 6.0))
-	opt.add_theme_stylebox_override("pressed", CrooksTheme.make_noir_button_style("pressed", CrooksTheme.BRASS_GOLD, 12.0, 6.0))
+	opt.add_theme_stylebox_override("normal", _make_pill_box(false, false, CrooksTheme.BRASS_GOLD, 12.0, 5.0))
+	opt.add_theme_stylebox_override("hover", _make_pill_box(false, true, CrooksTheme.BRASS_GOLD, 12.0, 5.0))
+	opt.add_theme_stylebox_override("focus", _make_pill_box(true, false, CrooksTheme.BRASS_GOLD, 12.0, 5.0))
+	opt.add_theme_stylebox_override("pressed", _make_pill_box(true, true, CrooksTheme.BRASS_GOLD, 12.0, 5.0))
 	var pop := opt.get_popup()
 	if pop != null:
 		pop.add_theme_font_override("font", CrooksTheme.zh_regular())
 		pop.add_theme_font_size_override("font_size", 14)
 		pop.add_theme_color_override("font_color", CrooksTheme.PARCHMENT)
 		pop.add_theme_color_override("font_hover_color", CrooksTheme.BRASS_HOT)
-		var psb := CrooksTheme.make_noir_panel_style(6.0, 6.0, CrooksTheme.BRASS_GOLD, 0.96)
-		pop.add_theme_stylebox_override("panel", psb)
+		pop.add_theme_stylebox_override("panel", CrooksTheme.make_glass_card_style(8.0, 8.0, false, 0.96))
 		var hsb := StyleBoxFlat.new()
 		hsb.bg_color = Color(CrooksTheme.BRASS_GOLD.r, CrooksTheme.BRASS_GOLD.g, CrooksTheme.BRASS_GOLD.b, 0.22)
-		hsb.set_corner_radius_all(2)
+		hsb.set_corner_radius_all(4)
 		pop.add_theme_stylebox_override("hover", hsb)
 	return opt
 
@@ -246,20 +244,64 @@ func _make_row_label(title: String, subtitle := "") -> VBoxContainer:
 		box.add_child(sub)
 	return box
 
+func _make_pill_box(selected: bool, hover: bool, accent: Color, pad_h := 12.0, pad_v := 5.0) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.set_corner_radius_all(6)
+	sb.set_border_width_all(1)
+	sb.content_margin_left = pad_h
+	sb.content_margin_right = pad_h
+	sb.content_margin_top = pad_v
+	sb.content_margin_bottom = pad_v
+	if selected:
+		sb.bg_color = Color(accent.r, accent.g, accent.b, 0.20 if not hover else 0.26)
+		sb.border_color = Color(accent.r, accent.g, accent.b, 0.80)
+	elif hover:
+		sb.bg_color = Color(1.0, 0.941, 0.831, 0.08)
+		sb.border_color = Color(accent.r, accent.g, accent.b, 0.42)
+	else:
+		sb.bg_color = Color(1.0, 0.941, 0.831, 0.03)
+		sb.border_color = Color(CrooksTheme.BRASS_GOLD.r, CrooksTheme.BRASS_GOLD.g, CrooksTheme.BRASS_GOLD.b, 0.16)
+	return sb
+
+func _make_subtle_strip_style(pad_h := 14.0, pad_v := 9.0) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(1.0, 0.941, 0.831, 0.035)
+	sb.border_color = Color(CrooksTheme.BRASS_GOLD.r, CrooksTheme.BRASS_GOLD.g, CrooksTheme.BRASS_GOLD.b, 0.16)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(6)
+	sb.content_margin_left = pad_h
+	sb.content_margin_right = pad_h
+	sb.content_margin_top = pad_v
+	sb.content_margin_bottom = pad_v
+	return sb
+
+func _make_seg_button(label_txt: String, font_size: int, min_size: Vector2) -> Button:
+	var b := Button.new()
+	b.text = label_txt
+	b.focus_mode = Control.FOCUS_ALL
+	b.custom_minimum_size = min_size
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	b.add_theme_font_override("font", CrooksTheme.zh_bold())
+	b.add_theme_font_size_override("font_size", font_size)
+	_style_seg_button(b, false)
+	return b
+
 func _style_seg_button(btn: Button, selected: bool, accent: Color = CrooksTheme.BRASS_GOLD) -> void:
 	if btn == null:
 		return
-	var col := accent if selected else CrooksTheme.BRASS_DIM
-	btn.add_theme_stylebox_override("normal", CrooksTheme.make_noir_button_style("focus" if selected else "normal", col, 14.0, 6.0))
-	btn.add_theme_stylebox_override("hover", CrooksTheme.make_noir_button_style("hover", accent, 14.0, 6.0))
-	btn.add_theme_stylebox_override("focus", CrooksTheme.make_noir_button_style("focus", accent, 14.0, 6.0))
-	btn.add_theme_stylebox_override("pressed", CrooksTheme.make_noir_button_style("pressed", accent, 14.0, 6.0))
-	btn.add_theme_color_override("font_color", CrooksTheme.BRASS_HOT if selected else CrooksTheme.ASH_MUTED)
+	btn.add_theme_stylebox_override("normal", _make_pill_box(selected, false, accent))
+	btn.add_theme_stylebox_override("hover", _make_pill_box(selected, true, accent))
+	btn.add_theme_stylebox_override("focus", _make_pill_box(selected, true, accent))
+	btn.add_theme_stylebox_override("pressed", _make_pill_box(true, true, accent))
+	var sel_col := CrooksTheme.BRASS_HOT if accent == CrooksTheme.BRASS_GOLD else accent
+	btn.add_theme_color_override("font_color", sel_col if selected else CrooksTheme.ASH_MUTED)
+	btn.add_theme_color_override("font_hover_color", sel_col if selected else CrooksTheme.PARCHMENT)
+	btn.add_theme_color_override("font_focus_color", sel_col if selected else CrooksTheme.PARCHMENT)
 
 func _build_ui() -> void:
 	var scrim := ColorRect.new()
 	scrim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	scrim.color = Color(CrooksTheme.INK_DEEP.r, CrooksTheme.INK_DEEP.g, CrooksTheme.INK_DEEP.b, 0.86)
+	scrim.color = Color(CrooksTheme.INK_DEEP.r, CrooksTheme.INK_DEEP.g, CrooksTheme.INK_DEEP.b, 0.80)
 	scrim.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(scrim)
 
@@ -270,7 +312,7 @@ func _build_ui() -> void:
 
 	_panel = PanelContainer.new()
 	_panel.custom_minimum_size = Vector2(720, 520)
-	_panel.add_theme_stylebox_override("panel", CrooksTheme.make_noir_panel_style(30.0, 22.0, CrooksTheme.BRASS_GOLD, 0.94))
+	_panel.add_theme_stylebox_override("panel", CrooksTheme.make_glass_card_style(26.0, 22.0, true, 0.92))
 	center.add_child(_panel)
 
 	var root_v := VBoxContainer.new()
@@ -290,7 +332,7 @@ func _build_ui() -> void:
 		seal.texture = crest_tex
 		seal.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		seal.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		seal.custom_minimum_size = Vector2(40, 40)
+		seal.custom_minimum_size = Vector2(38, 38)
 		seal.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		seal.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		head.add_child(seal)
@@ -299,15 +341,20 @@ func _build_ui() -> void:
 	title_stack.add_theme_constant_override("separation", 1)
 	title_stack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title_stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	title_stack.add_child(CrooksTheme.make_label("酒馆设置", 24, CrooksTheme.BRASS_HOT, false, true))
-	title_stack.add_child(CrooksTheme.make_label("TAVERN PREFERENCES  ·  AUDIO · DISPLAY · CONTROLS", 10, CrooksTheme.BRASS_GOLD, true, true))
+	title_stack.add_child(CrooksTheme.make_label("酒馆设置", 22, CrooksTheme.PARCHMENT, false, true))
+	title_stack.add_child(CrooksTheme.make_label("TAVERN PREFERENCES  ·  AUDIO · DISPLAY · CONTROLS", 10, Color(CrooksTheme.ASH_MUTED.r, CrooksTheme.ASH_MUTED.g, CrooksTheme.ASH_MUTED.b, 0.78), true, true))
 	head.add_child(title_stack)
 
-	# 2. Tab Strip (3 clean tabs)
+	# 2. Editorial Underline Tab Strip (3 category tabs)
+	var tab_wrap := VBoxContainer.new()
+	tab_wrap.add_theme_constant_override("separation", 0)
+	tab_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root_v.add_child(tab_wrap)
+
 	var tab_row := HBoxContainer.new()
-	tab_row.add_theme_constant_override("separation", 8)
+	tab_row.add_theme_constant_override("separation", 24)
 	tab_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root_v.add_child(tab_row)
+	tab_wrap.add_child(tab_row)
 
 	var tab_defs := [
 		["audio", "音频与语音"],
@@ -317,20 +364,22 @@ func _build_ui() -> void:
 	for td in tab_defs:
 		var key: String = td[0]
 		var label_txt: String = td[1]
-		var tb := CrooksTheme.make_noir_button(label_txt, 14, Vector2(152, 34), CrooksTheme.BRASS_DIM)
-		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var tb := CrooksTheme.make_underline_tab(label_txt, key == "audio", 15)
+		tb.focus_mode = Control.FOCUS_ALL
 		var this_key: String = key
 		tb.pressed.connect(func() -> void: _switch_tab(this_key, true))
 		tab_row.add_child(tb)
 		_tab_btns[key] = tb
 
-	var top_rule := CrooksTheme.make_fading_rule(CrooksTheme.BRASS_GOLD, 640.0, 1.0, true, true, 0.56)
-	top_rule.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	root_v.add_child(top_rule)
+	var top_rule := ColorRect.new()
+	top_rule.color = Color(CrooksTheme.BRASS_GOLD.r, CrooksTheme.BRASS_GOLD.g, CrooksTheme.BRASS_GOLD.b, 0.16)
+	top_rule.custom_minimum_size = Vector2(0, 1)
+	top_rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tab_wrap.add_child(top_rule)
 
 	# 3. Tab Page Container (fixed comfortable height so panel never jumps when switching tabs)
 	var stage := Control.new()
-	stage.custom_minimum_size = Vector2(656, 316)
+	stage.custom_minimum_size = Vector2(656, 314)
 	stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root_v.add_child(stage)
@@ -343,17 +392,19 @@ func _build_ui() -> void:
 		page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		stage.add_child(page)
 
-	var bot_rule := CrooksTheme.make_fading_rule(CrooksTheme.BRASS_DIM, 640.0, 1.0, true, true, 0.44)
-	bot_rule.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var bot_rule := ColorRect.new()
+	bot_rule.color = Color(CrooksTheme.BRASS_GOLD.r, CrooksTheme.BRASS_GOLD.g, CrooksTheme.BRASS_GOLD.b, 0.14)
+	bot_rule.custom_minimum_size = Vector2(0, 1)
+	bot_rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root_v.add_child(bot_rule)
 
-	# 4. Footer Actions
+	# 4. Footer Actions (Ghost Reset + Antique-Gold Primary Save/Close CTA)
 	var foot := HBoxContainer.new()
 	foot.add_theme_constant_override("separation", 12)
 	foot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root_v.add_child(foot)
 
-	_reset_btn = CrooksTheme.make_noir_button("恢复默认", 14, Vector2(138, 38), CrooksTheme.BRASS_DIM)
+	_reset_btn = CrooksTheme.make_ghost_button("恢复默认", 14, Vector2(118, 40), CrooksTheme.ASH_MUTED)
 	_reset_btn.pressed.connect(_on_reset_defaults)
 	foot.add_child(_reset_btn)
 
@@ -362,7 +413,7 @@ func _build_ui() -> void:
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	foot.add_child(spacer)
 
-	_close_btn = CrooksTheme.make_noir_button("关闭", 15, Vector2(154, 38), CrooksTheme.BRASS_GOLD, "ESC")
+	_close_btn = CrooksTheme.make_primary_brass_cta("保存并关闭", Vector2(168, 42))
 	_close_btn.pressed.connect(func() -> void:
 		ui_sfx.emit("click")
 		close_settings()
@@ -408,7 +459,7 @@ func _build_audio_page() -> VBoxContainer:
 	_sfx_val_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_sfx_val_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	r_sfx.add_child(_sfx_val_lbl)
-	_sfx_toggle_btn = CrooksTheme.make_noir_button("开启", 12, Vector2(68, 28), CrooksTheme.FELT_SAFE)
+	_sfx_toggle_btn = _make_seg_button("开启", 12, Vector2(68, 28))
 	_sfx_toggle_btn.pressed.connect(func() -> void:
 		ui_sfx.emit("click")
 		var next_en := not bool(_cfg.get("sfx_enabled", true))
@@ -436,8 +487,10 @@ func _build_audio_page() -> VBoxContainer:
 	r_voice.add_child(_voice_val_lbl)
 	v.add_child(r_voice)
 
-	var mid_rule := CrooksTheme.make_fading_rule(CrooksTheme.BRASS_DIM, 600.0, 1.0, true, true, 0.40)
-	mid_rule.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var mid_rule := ColorRect.new()
+	mid_rule.color = Color(CrooksTheme.BRASS_GOLD.r, CrooksTheme.BRASS_GOLD.g, CrooksTheme.BRASS_GOLD.b, 0.14)
+	mid_rule.custom_minimum_size = Vector2(0, 1)
+	mid_rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(mid_rule)
 
 	# Mic Input Device
@@ -470,7 +523,7 @@ func _build_audio_page() -> VBoxContainer:
 	for d in vm_defs:
 		var m_key: String = d[0]
 		var m_lbl: String = d[1]
-		var b := CrooksTheme.make_noir_button(m_lbl, 13, Vector2(106, 32), CrooksTheme.BRASS_DIM)
+		var b := _make_seg_button(m_lbl, 13, Vector2(106, 32))
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var this_mode: String = m_key
 		b.pressed.connect(func() -> void:
@@ -504,7 +557,7 @@ func _build_audio_page() -> VBoxContainer:
 
 	# Live 18-Segment Mic Level Bar
 	var meter_panel := PanelContainer.new()
-	meter_panel.add_theme_stylebox_override("panel", CrooksTheme.make_noir_panel_style(14.0, 8.0, CrooksTheme.BRASS_DIM, 0.68))
+	meter_panel.add_theme_stylebox_override("panel", _make_subtle_strip_style(14.0, 8.0))
 	var meter_row := HBoxContainer.new()
 	meter_row.add_theme_constant_override("separation", 12)
 	meter_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -553,7 +606,7 @@ func _build_display_page() -> VBoxContainer:
 	for d in win_defs:
 		var w_key: String = d[0]
 		var w_lbl: String = d[1]
-		var b := CrooksTheme.make_noir_button(w_lbl, 14, Vector2(118, 36), CrooksTheme.BRASS_DIM)
+		var b := _make_seg_button(w_lbl, 14, Vector2(118, 36))
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var this_w: String = w_key
 		b.pressed.connect(func() -> void:
@@ -566,8 +619,10 @@ func _build_display_page() -> VBoxContainer:
 		_window_mode_btns[w_key] = b
 	v.add_child(r_win)
 
-	var mid_rule := CrooksTheme.make_fading_rule(CrooksTheme.BRASS_DIM, 600.0, 1.0, true, true, 0.36)
-	mid_rule.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var mid_rule := ColorRect.new()
+	mid_rule.color = Color(CrooksTheme.BRASS_GOLD.r, CrooksTheme.BRASS_GOLD.g, CrooksTheme.BRASS_GOLD.b, 0.14)
+	mid_rule.custom_minimum_size = Vector2(0, 1)
+	mid_rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(mid_rule)
 
 	# V-Sync
@@ -579,7 +634,7 @@ func _build_display_page() -> VBoxContainer:
 	vs_seg.add_theme_constant_override("separation", 10)
 	r_vsync.add_child(vs_seg)
 
-	_vsync_on_btn = CrooksTheme.make_noir_button("开启", 14, Vector2(140, 36), CrooksTheme.FELT_SAFE)
+	_vsync_on_btn = _make_seg_button("开启", 14, Vector2(140, 36))
 	_vsync_on_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_vsync_on_btn.pressed.connect(func() -> void:
 		ui_sfx.emit("click")
@@ -589,7 +644,7 @@ func _build_display_page() -> VBoxContainer:
 	)
 	vs_seg.add_child(_vsync_on_btn)
 
-	_vsync_off_btn = CrooksTheme.make_noir_button("关闭", 14, Vector2(140, 36), CrooksTheme.BRASS_DIM)
+	_vsync_off_btn = _make_seg_button("关闭", 14, Vector2(140, 36))
 	_vsync_off_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_vsync_off_btn.pressed.connect(func() -> void:
 		ui_sfx.emit("click")
@@ -601,7 +656,7 @@ func _build_display_page() -> VBoxContainer:
 	v.add_child(r_vsync)
 
 	var note_panel := PanelContainer.new()
-	note_panel.add_theme_stylebox_override("panel", CrooksTheme.make_noir_panel_style(16.0, 12.0, CrooksTheme.BRASS_DIM, 0.56))
+	note_panel.add_theme_stylebox_override("panel", _make_subtle_strip_style(14.0, 10.0))
 	var note_lbl := CrooksTheme.make_label("酒馆画面自动适配 16:9 与宽屏视野，无边框模式支持多屏快速切出。", 13, CrooksTheme.ASH_MUTED, false, false)
 	note_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note_panel.add_child(note_lbl)
@@ -635,20 +690,22 @@ func _build_controls_page() -> VBoxContainer:
 	r_sens.add_child(_sens_val_lbl)
 	v.add_child(r_sens)
 
-	var mid_rule := CrooksTheme.make_fading_rule(CrooksTheme.BRASS_DIM, 600.0, 1.0, true, true, 0.36)
-	mid_rule.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var mid_rule := ColorRect.new()
+	mid_rule.color = Color(CrooksTheme.BRASS_GOLD.r, CrooksTheme.BRASS_GOLD.g, CrooksTheme.BRASS_GOLD.b, 0.14)
+	mid_rule.custom_minimum_size = Vector2(0, 1)
+	mid_rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(mid_rule)
 
 	# Streamer Mode
 	var r_stream := HBoxContainer.new()
 	r_stream.add_theme_constant_override("separation", 14)
-	r_stream.add_child(_make_row_label("主播模式", "默认隐藏房间地址与本机 IP"))
+	r_stream.add_child(_make_row_label("主播模式", "默认隐藏房间码与本机 IP"))
 	var st_seg := HBoxContainer.new()
 	st_seg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	st_seg.add_theme_constant_override("separation", 10)
 	r_stream.add_child(st_seg)
 
-	_streamer_on_btn = CrooksTheme.make_noir_button("开启遮罩", 14, Vector2(140, 36), CrooksTheme.BRASS_GOLD)
+	_streamer_on_btn = _make_seg_button("开启遮罩", 14, Vector2(140, 36))
 	_streamer_on_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_streamer_on_btn.pressed.connect(func() -> void:
 		ui_sfx.emit("click")
@@ -658,7 +715,7 @@ func _build_controls_page() -> VBoxContainer:
 	)
 	st_seg.add_child(_streamer_on_btn)
 
-	_streamer_off_btn = CrooksTheme.make_noir_button("关闭", 14, Vector2(140, 36), CrooksTheme.BRASS_DIM)
+	_streamer_off_btn = _make_seg_button("关闭", 14, Vector2(140, 36))
 	_streamer_off_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_streamer_off_btn.pressed.connect(func() -> void:
 		ui_sfx.emit("click")
@@ -670,8 +727,8 @@ func _build_controls_page() -> VBoxContainer:
 	v.add_child(r_stream)
 
 	var hint_panel := PanelContainer.new()
-	hint_panel.add_theme_stylebox_override("panel", CrooksTheme.make_noir_panel_style(16.0, 12.0, CrooksTheme.BRASS_DIM, 0.56))
-	var hint_lbl := CrooksTheme.make_label("开启主播模式后，联机大厅与局内菜单中的房间 IP 将自动隐藏为遮罩，仍可一键复制给好友。", 13, CrooksTheme.ASH_MUTED, false, false)
+	hint_panel.add_theme_stylebox_override("panel", _make_subtle_strip_style(14.0, 10.0))
+	var hint_lbl := CrooksTheme.make_label("开启主播模式后，联机大厅与局内菜单中的房间码及 IP 将自动隐藏为遮罩，仍可一键复制给好友。", 13, CrooksTheme.ASH_MUTED, false, false)
 	hint_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint_panel.add_child(hint_lbl)
 	v.add_child(hint_panel)
@@ -687,7 +744,7 @@ func _switch_tab(tab_key: String, animate: bool) -> void:
 		ui_sfx.emit("click")
 	for k in _tab_btns.keys():
 		var is_sel: bool = str(k) == tab_key
-		_style_seg_button(_tab_btns[k], is_sel, CrooksTheme.BRASS_HOT if is_sel else CrooksTheme.BRASS_DIM)
+		CrooksTheme.set_underline_tab_active(_tab_btns[k], is_sel)
 	for k in _tab_pages.keys():
 		var page: Control = _tab_pages[k]
 		page.visible = str(k) == tab_key
@@ -765,7 +822,7 @@ func _refresh_vsync_visuals() -> void:
 func _refresh_streamer_visuals() -> void:
 	var on := bool(_cfg.get("streamer_mode", false))
 	_style_seg_button(_streamer_on_btn, on, CrooksTheme.BRASS_GOLD)
-	_style_seg_button(_streamer_off_btn, not on, CrooksTheme.BRASS_DIM)
+	_style_seg_button(_streamer_off_btn, not on, CrooksTheme.ASH_MUTED)
 
 func _populate_input_devices(input_devices: PackedStringArray, selected_dev: String) -> void:
 	_mic_device_opt.clear()
