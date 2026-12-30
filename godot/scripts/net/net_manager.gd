@@ -97,10 +97,24 @@ var _remote_can_start: Dictionary = {"ok": false, "reason": ""}
 var _pending_disconnects: Dictionary = {}  # int peer_id -> float delay_sec
 var _protocol_version_override: String = ""
 
+# Relay transport & online room metadata (ENet remains default when _transport_mode == "enet")
+var _transport_mode: String = "enet"  # "enet" | "relay"
+var _relay: RelayTransport = null
+var _room_code: String = ""
+var _room_name: String = ""
+var _room_is_public: bool = false
+var _local_user_id: String = ""
+var _uid_to_peer_id: Dictionary = {}  # String user_id -> int synthetic peer_id (host=1, clients=2..N)
+var _peer_id_to_uid: Dictionary = {}  # int synthetic peer_id -> String user_id
+var _next_relay_peer_id: int = 2
+var _relay_registered: bool = false
+var _last_relay_alive_mask: int = -1
+
 
 func _ready() -> void:
 	_reset_default_rules()
 	_reset_default_seats()
+	_ensure_relay()
 
 
 func _process(delta: float) -> void:
@@ -123,8 +137,13 @@ func _process(delta: float) -> void:
 		if _is_online and not _is_host and (connection_state == "connecting" or (connection_state == "connected" and _local_seat < 0)):
 			_connect_timeout_remaining = maxf(0.0, _connect_timeout_remaining - delta)
 			if _connect_timeout_remaining <= 0.0:
-				var target: String = "%s:%d" % [room_host_ip, room_port]
-				var msg: String = "连接超时 (%s)，请检查地址、端口或防火墙" % target
+				var msg: String = ""
+				if _transport_mode == "relay":
+					var disp_code: String = get_room_display_code()
+					msg = "加入房间超时 (%s)，房主可能已离开或网络不稳定" % disp_code
+				else:
+					var target: String = "%s:%d" % [room_host_ip, room_port]
+					msg = "连接超时 (%s)，请检查地址、端口或防火墙" % target
 				_cleanup_peer_only()
 				_set_connection_state("error", msg)
 				room_notice.emit("danger", msg)
@@ -275,6 +294,140 @@ func join_room(host_ip: String, port: int, player_name: String, char_id: String)
 	return OK
 
 
+func host_online_room(
+	room_info: Dictionary,
+	ws_full_url: String,
+	local_user: Dictionary,
+	char_id: String = "deadpan-shiba"
+) -> Error:
+	if not is_inside_tree():
+		push_error("NetManager.host_online_room called before entering SceneTree")
+		return ERR_UNCONFIGURED
+
+	var clean_ws_url: String = ws_full_url.strip_edges()
+	if clean_ws_url.is_empty():
+		return ERR_INVALID_PARAMETER
+
+	leave_room()
+	_ensure_relay()
+
+	var clean_char: String = _sanitize_char_id(char_id)
+	var raw_name: String = str(local_user.get("nickname", local_user.get("username", "")))
+	var clean_name: String = _sanitize_player_name(raw_name, clean_char)
+
+	var err: Error = _relay.connect_to_room(clean_ws_url)
+	if err != OK:
+		_set_connection_state("error", "无法连接房间服务器 (错误 %d)" % err)
+		return err
+
+	_transport_mode = "relay"
+	_room_code = _normalize_room_code(str(room_info.get("code", "")))
+	_room_name = str(room_info.get("name", "")).strip_edges()
+	_room_is_public = bool(room_info.get("is_public", true))
+	_local_user_id = str(local_user.get("id", local_user.get("user_id", ""))).strip_edges()
+
+	_is_host = true
+	_is_online = true
+	_match_active = false
+	_local_seat = 0
+	_local_pid = "p0"
+	room_host_ip = ""
+	_last_broadcast_event_id = 0
+	_countdown_seconds = 0
+	_countdown_accum = 0.0
+	_connect_timeout_remaining = 0.0
+	_next_relay_peer_id = 2
+	_relay_registered = true
+	_last_relay_alive_mask = -1
+	_uid_to_peer_id.clear()
+	_peer_id_to_uid.clear()
+	if not _local_user_id.is_empty():
+		_uid_to_peer_id[_local_user_id] = 1
+		_peer_id_to_uid[1] = _local_user_id
+
+	if _room_rules.is_empty():
+		_reset_default_rules()
+	var preset_in: String = str(room_info.get("preset", "")).strip_edges().to_lower()
+	if RULE_PRESETS.has(preset_in):
+		_room_rules = (RULE_PRESETS[preset_in] as Dictionary).duplicate(true)
+		_rule_preset = preset_in
+	if room_info.has("rules") and room_info["rules"] is Dictionary:
+		var sanitized_in: Dictionary = GameCore.sanitize_rules(room_info["rules"] as Dictionary, _room_rules)
+		for k in CORE_RULE_KEYS:
+			_room_rules[k] = sanitized_in[k]
+		if (room_info["rules"] as Dictionary).has("spectator_voice_isolation"):
+			spectator_voice_isolation = bool((room_info["rules"] as Dictionary)["spectator_voice_isolation"])
+		_rule_preset = _detect_rule_preset(_room_rules)
+	_room_rules["spectator_voice_isolation"] = spectator_voice_isolation
+
+	_init_host_seats(clean_name, clean_char)
+	if not _seats.is_empty():
+		_seats[0]["user_id"] = _local_user_id
+
+	_set_connection_state("hosting", get_room_display_code())
+	lobby_updated.emit(get_lobby_seats())
+	_emit_room_state_changed()
+	return OK
+
+
+func join_online_room(
+	room_info: Dictionary,
+	ws_full_url: String,
+	local_user: Dictionary,
+	char_id: String = "deadpan-shiba"
+) -> Error:
+	if not is_inside_tree():
+		push_error("NetManager.join_online_room called before entering SceneTree")
+		return ERR_UNCONFIGURED
+
+	var clean_ws_url: String = ws_full_url.strip_edges()
+	if clean_ws_url.is_empty():
+		return ERR_INVALID_PARAMETER
+
+	leave_room()
+	_ensure_relay()
+
+	var clean_char: String = _sanitize_char_id(char_id)
+	var raw_name: String = str(local_user.get("nickname", local_user.get("username", "")))
+	var clean_name: String = _sanitize_player_name(raw_name, clean_char)
+
+	var err: Error = _relay.connect_to_room(clean_ws_url)
+	if err != OK:
+		_set_connection_state("error", "无法连接房间服务器 (错误 %d)" % err)
+		return err
+
+	_transport_mode = "relay"
+	_room_code = _normalize_room_code(str(room_info.get("code", "")))
+	_room_name = str(room_info.get("name", "")).strip_edges()
+	_room_is_public = bool(room_info.get("is_public", true))
+	_local_user_id = str(local_user.get("id", local_user.get("user_id", ""))).strip_edges()
+
+	var preset_in: String = str(room_info.get("preset", "")).strip_edges().to_lower()
+	if RULE_PRESETS.has(preset_in):
+		_rule_preset = preset_in
+
+	_is_host = false
+	_is_online = true
+	_match_active = false
+	_local_seat = -1
+	_local_pid = ""
+	room_host_ip = ""
+	_pending_name = clean_name
+	_pending_char_id = clean_char
+	_countdown_seconds = 0
+	_countdown_accum = 0.0
+	_connect_timeout_remaining = CONNECT_TIMEOUT_SEC
+	_relay_registered = false
+	_last_relay_alive_mask = -1
+	_uid_to_peer_id.clear()
+	_peer_id_to_uid.clear()
+	_reset_default_seats()
+
+	_set_connection_state("connecting", get_room_display_code())
+	_emit_room_state_changed()
+	return OK
+
+
 func cancel_connect() -> void:
 	if _is_host:
 		return
@@ -299,15 +452,29 @@ func leave_room() -> void:
 
 
 func _cleanup_room(emit_signals: bool) -> void:
-	var was_online: bool = _is_online or _peer != null or connection_state != "offline"
+	var relay_active: bool = _relay != null and _relay.get_ready_state() != WebSocketPeer.STATE_CLOSED
+	var was_online: bool = _is_online or _peer != null or relay_active or connection_state != "offline"
 	var had_countdown: bool = _countdown_seconds > 0
 	_unbind_mp_signals()
 
+	if _relay != null:
+		_relay.disconnect_from_room(1000, "leave_room")
 	if _peer != null:
 		_peer.close()
 		_peer = null
 	if is_inside_tree() and multiplayer != null and multiplayer.multiplayer_peer != null:
 		multiplayer.multiplayer_peer = null
+
+	_transport_mode = "enet"
+	_room_code = ""
+	_room_name = ""
+	_room_is_public = false
+	_local_user_id = ""
+	_uid_to_peer_id.clear()
+	_peer_id_to_uid.clear()
+	_next_relay_peer_id = 2
+	_relay_registered = false
+	_last_relay_alive_mask = -1
 
 	_is_host = false
 	_is_online = false
@@ -386,13 +553,47 @@ func get_protocol_version() -> String:
 	return PROTOCOL_VERSION
 
 
+func get_room_code() -> String:
+	return _room_code
+
+
+func get_room_name() -> String:
+	return _room_name
+
+
+func is_room_public() -> bool:
+	return _room_is_public
+
+
+func is_relay_mode() -> bool:
+	return _transport_mode == "relay"
+
+
+func get_room_display_code() -> String:
+	return format_room_code(_room_code)
+
+
+static func format_room_code(code: String) -> String:
+	var clean: String = _normalize_room_code(code)
+	if clean.length() == 6:
+		return "%s-%s" % [clean.substr(0, 3), clean.substr(3, 3)]
+	return clean
+
+
+static func _normalize_room_code(code: String) -> String:
+	return code.strip_edges().replace("-", "").replace(" ", "").to_upper()
+
+
 func set_spectator_voice_isolation(enabled: bool) -> void:
 	spectator_voice_isolation = enabled
 	if _room_rules.is_empty():
 		_reset_default_rules()
 	_room_rules["spectator_voice_isolation"] = enabled
-	if is_room_host() and not _match_active:
-		_broadcast_lobby()
+	if is_room_host():
+		if not _match_active:
+			_broadcast_lobby()
+		elif _transport_mode == "relay":
+			_push_relay_room_meta()
 
 
 # --- Room Rules, Presets, Countdown & Lobby Snapshot API ---
@@ -536,6 +737,8 @@ func mark_match_ended() -> void:
 	if _is_online:
 		if _is_host:
 			connection_state = "hosting"
+			if _transport_mode == "relay":
+				_push_relay_room_meta()
 		elif _local_seat >= 0:
 			connection_state = "connected"
 	_emit_room_state_changed()
@@ -552,15 +755,20 @@ func return_to_lobby() -> void:
 	if had_countdown:
 		_broadcast_countdown(0)
 
-	_set_connection_state("hosting", "%s:%d" % [room_host_ip, room_port])
+	var detail_str: String = get_room_display_code() if _transport_mode == "relay" else ("%s:%d" % [room_host_ip, room_port])
+	_set_connection_state("hosting", detail_str)
 	var snap: Dictionary = get_room_snapshot()
 	var wire_seats: Array = _to_wire_seats(get_lobby_seats())
 	var meta: Dictionary = _build_room_meta()
 
-	for peer_id_var in _peer_to_seat.keys():
-		var peer_id: int = int(peer_id_var)
-		if peer_id > 1:
-			_rpc_return_to_lobby.rpc_id(peer_id, wire_seats, meta)
+	if _transport_mode == "relay":
+		_send_relay_all("lobby.return", {"seats": wire_seats, "meta": meta})
+		_push_relay_room_meta()
+	else:
+		for peer_id_var in _peer_to_seat.keys():
+			var peer_id: int = int(peer_id_var)
+			if peer_id > 1:
+				_rpc_return_to_lobby.rpc_id(peer_id, wire_seats, meta)
 
 	returned_to_lobby.emit()
 	lobby_updated.emit(get_lobby_seats())
@@ -585,9 +793,14 @@ func kick_peer(peer_id: int, reason: String = "你已被房主移出房间") -> 
 	if _countdown_seconds > 0:
 		cancel_start_countdown("%s 已被移出房间，倒计时已中止" % kicked_name)
 
-	_rpc_kicked.rpc_id(peer_id, clean_reason)
-	_remove_peer_from_seat(peer_id, true, kicked_name)
-	_schedule_peer_disconnect(peer_id, 0.25)
+	if _transport_mode == "relay":
+		_send_relay_to_peer(peer_id, "lobby.kicked", {"reason": clean_reason})
+		_remove_peer_from_seat(peer_id, true, kicked_name)
+		_drop_relay_peer_mapping(peer_id)
+	else:
+		_rpc_kicked.rpc_id(peer_id, clean_reason)
+		_remove_peer_from_seat(peer_id, true, kicked_name)
+		_schedule_peer_disconnect(peer_id, 0.25)
 
 
 func _schedule_peer_disconnect(peer_id: int, delay_sec: float = 0.25) -> void:
@@ -609,6 +822,11 @@ func get_room_snapshot() -> Dictionary:
 		"host_ip": room_host_ip,
 		"port": room_port,
 		"address": ("%s:%d" % [room_host_ip, room_port]) if not room_host_ip.is_empty() else "",
+		"room_code": _room_code,
+		"room_display_code": get_room_display_code(),
+		"room_name": _room_name,
+		"is_public": _room_is_public,
+		"is_relay": is_relay_mode(),
 		"local_pid": _local_pid,
 		"local_seat": _local_seat,
 		"protocol_version": PROTOCOL_VERSION,
@@ -621,6 +839,10 @@ func get_room_snapshot() -> Dictionary:
 	}
 
 
+func get_lobby_snapshot() -> Dictionary:
+	return get_room_snapshot()
+
+
 # --- Lobby Seat Actions ---
 
 func request_change_character(char_id: String) -> void:
@@ -629,6 +851,8 @@ func request_change_character(char_id: String) -> void:
 	var clean_char: String = _sanitize_char_id(char_id)
 	if _is_host:
 		_host_change_character(1, clean_char)
+	elif _transport_mode == "relay":
+		_send_relay_to_host("lobby.change_char", {"char_id": clean_char})
 	else:
 		_rpc_request_change_character.rpc_id(1, clean_char)
 
@@ -638,6 +862,8 @@ func request_toggle_ready() -> void:
 		return
 	if _is_host:
 		_host_toggle_ready(1)
+	elif _transport_mode == "relay":
+		_send_relay_to_host("lobby.toggle_ready", {})
 	else:
 		_rpc_request_toggle_ready.rpc_id(1)
 
@@ -695,9 +921,18 @@ func start_network_match(seed_val: int = -1) -> bool:
 			match_started.emit(payload)
 			state_snapshot_received.emit(masked_state, masked_events)
 		elif peer_id > 1:
-			_rpc_match_started.rpc_id(peer_id, payload)
-			_rpc_state_snapshot.rpc_id(peer_id, masked_state, masked_events)
+			if _transport_mode == "relay":
+				_send_relay_to_peer(peer_id, "match.started", payload)
+				_send_relay_to_peer(peer_id, "match.snapshot", {
+					"masked_state": masked_state,
+					"events": masked_events,
+				})
+			else:
+				_rpc_match_started.rpc_id(peer_id, payload)
+				_rpc_state_snapshot.rpc_id(peer_id, masked_state, masked_events)
 
+	if _transport_mode == "relay":
+		_push_relay_room_meta()
 	_emit_room_state_changed()
 	return true
 
@@ -706,6 +941,9 @@ func broadcast_turn_timer(remaining_sec: float, phase: int) -> void:
 	if not is_room_host() or not _match_active:
 		return
 	var rem: float = maxf(0.0, remaining_sec if is_finite(remaining_sec) else 0.0)
+	if _transport_mode == "relay":
+		_send_relay_all("match.turn_timer", {"remaining_sec": rem, "phase": phase})
+		return
 	for peer_id_var in _peer_to_seat.keys():
 		var peer_id: int = int(peer_id_var)
 		if peer_id > 1:
@@ -717,6 +955,9 @@ func broadcast_ai_cue(kind: String, pid: int, payload: String) -> void:
 		return
 	var clean_kind: String = kind.strip_edges()
 	if clean_kind.is_empty():
+		return
+	if _transport_mode == "relay":
+		_send_relay_all("match.ai_cue", {"kind": clean_kind, "pid": pid, "payload": payload})
 		return
 	for peer_id_var in _peer_to_seat.keys():
 		var peer_id: int = int(peer_id_var)
@@ -739,7 +980,16 @@ func broadcast_state_snapshot(extra_turn_timer: Dictionary = {}) -> void:
 		if peer_id == 1:
 			state_snapshot_received.emit(masked_state, masked_events)
 		elif peer_id > 1:
-			_rpc_state_snapshot.rpc_id(peer_id, masked_state, masked_events)
+			if _transport_mode == "relay":
+				_send_relay_to_peer(peer_id, "match.snapshot", {
+					"masked_state": masked_state,
+					"events": masked_events,
+				})
+			else:
+				_rpc_state_snapshot.rpc_id(peer_id, masked_state, masked_events)
+
+	if _transport_mode == "relay":
+		_sync_relay_alive_mask_if_changed()
 
 
 # --- Gameplay Action Submission (Host-Authoritative) ---
@@ -750,6 +1000,8 @@ func submit_player_action(action_type: String, payload: Dictionary = {}) -> void
 	var act: String = action_type.strip_edges().to_lower()
 	if _is_host:
 		_host_process_action(1, act, payload)
+	elif _transport_mode == "relay":
+		_send_relay_to_host("match.action", {"action_type": act, "payload": payload})
 	else:
 		_rpc_submit_player_action.rpc_id(1, act, payload)
 
@@ -767,6 +1019,11 @@ func send_look(yaw: float, pitch: float) -> void:
 	var syaw: float = clampf(yaw if is_finite(yaw) else 0.0, -PI, PI)
 	var spitch: float = clampf(pitch if is_finite(pitch) else 0.0, -1.4, 1.4)
 
+	if _transport_mode == "relay":
+		if _local_seat >= 0 and _relay != null and _relay.is_ws_open():
+			_relay.send_look_binary(_local_seat, syaw, spitch)
+		return
+
 	if _is_host:
 		_host_relay_look(1, syaw, spitch)
 	else:
@@ -783,6 +1040,8 @@ func send_emote(emote_id: String, target_yaw: float = 0.0) -> void:
 
 	if _is_host:
 		_host_relay_emote(1, eid, syaw)
+	elif _transport_mode == "relay":
+		_send_relay_to_host("social.emote", {"emote_id": eid, "target_yaw": syaw})
 	else:
 		_rpc_client_emote.rpc_id(1, eid, syaw)
 
@@ -794,10 +1053,19 @@ func send_voice_packet(encoded_pcm: PackedByteArray, rms: float) -> void:
 		return
 	var srms: float = clampf(rms if is_finite(rms) else 0.0, 0.0, 1.0)
 
+	if _transport_mode == "relay":
+		if _local_seat >= 0 and _relay != null and _relay.is_ws_open():
+			_relay.send_voice_binary(_local_seat, srms, encoded_pcm)
+		return
+
 	if _is_host:
 		_host_relay_voice(1, encoded_pcm, srms)
 	else:
 		_rpc_client_voice.rpc_id(1, encoded_pcm, srms)
+
+
+func send_voice_frame(encoded_pcm: PackedByteArray, rms: float) -> void:
+	send_voice_packet(encoded_pcm, rms)
 
 
 # --- Multiplayer Signal Handlers ---
@@ -880,6 +1148,8 @@ func _remove_peer_from_seat(peer_id: int, was_kicked: bool, display_name: String
 	seat["ready"] = false
 	seat["is_host"] = false
 	seat["name"] = ai_name
+	if seat.has("user_id"):
+		seat["user_id"] = ""
 
 	if _match_active and host_core != null:
 		if host_core.has_method("set_player_human"):
@@ -892,6 +1162,8 @@ func _remove_peer_from_seat(peer_id: int, was_kicked: bool, display_name: String
 		_set_connection_state("peer_left", detail_msg)
 		_broadcast_room_notice("warn", detail_msg)
 		broadcast_state_snapshot()
+		if _transport_mode == "relay":
+			_push_relay_room_meta()
 		_emit_room_state_changed()
 	else:
 		if was_kicked:
@@ -927,11 +1199,23 @@ func _on_server_disconnected() -> void:
 func _cleanup_peer_only() -> void:
 	var had_countdown: bool = _countdown_seconds > 0
 	_unbind_mp_signals()
+	if _relay != null:
+		_relay.disconnect_from_room(1000, "cleanup")
 	if _peer != null:
 		_peer.close()
 		_peer = null
 	if is_inside_tree() and multiplayer != null and multiplayer.multiplayer_peer != null:
 		multiplayer.multiplayer_peer = null
+	_transport_mode = "enet"
+	_room_code = ""
+	_room_name = ""
+	_room_is_public = false
+	_local_user_id = ""
+	_uid_to_peer_id.clear()
+	_peer_id_to_uid.clear()
+	_next_relay_peer_id = 2
+	_relay_registered = false
+	_last_relay_alive_mask = -1
 	_is_host = false
 	_is_online = false
 	_match_active = false
@@ -994,8 +1278,12 @@ func _init_host_seats(host_name: String, host_char_id: String) -> void:
 
 func _host_assign_client_seat(peer_id: int, player_name: String, requested_char: String) -> void:
 	if _match_active:
-		_rpc_join_rejected.rpc_id(peer_id, "牌局已开始")
-		_schedule_peer_disconnect(peer_id, 0.25)
+		if _transport_mode == "relay":
+			_send_relay_to_peer(peer_id, "lobby.join_rejected", {"reason": "牌局已开始"})
+			_drop_relay_peer_mapping(peer_id)
+		else:
+			_rpc_join_rejected.rpc_id(peer_id, "牌局已开始")
+			_schedule_peer_disconnect(peer_id, 0.25)
 		return
 
 	# Check if already registered
@@ -1010,8 +1298,12 @@ func _host_assign_client_seat(peer_id: int, player_name: String, requested_char:
 			break
 
 	if free_idx == -1:
-		_rpc_join_rejected.rpc_id(peer_id, "房间已满 (4/4)")
-		_schedule_peer_disconnect(peer_id, 0.25)
+		if _transport_mode == "relay":
+			_send_relay_to_peer(peer_id, "lobby.join_rejected", {"reason": "房间已满 (4/4)"})
+			_drop_relay_peer_mapping(peer_id)
+		else:
+			_rpc_join_rejected.rpc_id(peer_id, "房间已满 (4/4)")
+			_schedule_peer_disconnect(peer_id, 0.25)
 		return
 
 	var clean_char: String = _sanitize_char_id(requested_char)
@@ -1033,9 +1325,17 @@ func _host_assign_client_seat(peer_id: int, player_name: String, requested_char:
 	seat["is_human"] = true
 	seat["ready"] = false
 	seat["is_host"] = false
+	if _transport_mode == "relay" and _peer_id_to_uid.has(peer_id):
+		seat["user_id"] = str(_peer_id_to_uid[peer_id])
 	_peer_to_seat[peer_id] = free_idx
 
-	_rpc_seat_assigned.rpc_id(peer_id, free_idx, str(seat["pid"]))
+	if _transport_mode == "relay":
+		_send_relay_to_peer(peer_id, "lobby.seat_assigned", {
+			"seat_idx": free_idx,
+			"pid": str(seat["pid"]),
+		})
+	else:
+		_rpc_seat_assigned.rpc_id(peer_id, free_idx, str(seat["pid"]))
 	if _countdown_seconds > 0:
 		_countdown_seconds = 0
 		_countdown_accum = 0.0
@@ -1089,6 +1389,10 @@ func _broadcast_lobby() -> void:
 	var meta: Dictionary = _build_room_meta()
 	lobby_updated.emit(copy)
 	_emit_room_state_changed()
+	if _transport_mode == "relay":
+		_send_relay_all("lobby.sync", {"seats": wire, "meta": meta})
+		_push_relay_room_meta()
+		return
 	for peer_id in _peer_to_seat.keys():
 		var pid_int: int = int(peer_id)
 		if pid_int > 1:
@@ -1102,6 +1406,9 @@ func _build_room_meta() -> Dictionary:
 		"countdown": _countdown_seconds,
 		"can_start": can_start_match(),
 		"spectator_voice_isolation": spectator_voice_isolation,
+		"room_code": _room_code,
+		"room_name": _room_name,
+		"is_public": _room_is_public,
 	}
 
 
@@ -1111,6 +1418,9 @@ func _emit_room_state_changed() -> void:
 
 func _broadcast_countdown(seconds_left: int) -> void:
 	countdown_changed.emit(seconds_left)
+	if _transport_mode == "relay":
+		_send_relay_all("lobby.countdown", {"seconds_left": seconds_left})
+		return
 	for peer_id_var in _peer_to_seat.keys():
 		var peer_id: int = int(peer_id_var)
 		if peer_id > 1:
@@ -1119,6 +1429,9 @@ func _broadcast_countdown(seconds_left: int) -> void:
 
 func _broadcast_room_notice(level: String, text: String) -> void:
 	room_notice.emit(level, text)
+	if _transport_mode == "relay":
+		_send_relay_all("lobby.notice", {"level": level, "text": text})
+		return
 	for peer_id_var in _peer_to_seat.keys():
 		var peer_id: int = int(peer_id_var)
 		if peer_id > 1:
@@ -1300,7 +1613,10 @@ func _send_action_rejected(peer_id: int, reason: String) -> void:
 	if peer_id == 1:
 		action_rejected.emit(reason)
 	elif peer_id > 1:
-		_rpc_action_rejected.rpc_id(peer_id, reason)
+		if _transport_mode == "relay":
+			_send_relay_to_peer(peer_id, "match.action_rejected", {"reason": reason})
+		else:
+			_rpc_action_rejected.rpc_id(peer_id, reason)
 
 
 # --- Anti-Cheat Masked Snapshot & Event Filtering ---
@@ -1454,6 +1770,13 @@ func _host_relay_emote(sender_peer_id: int, emote_id: String, target_yaw: float)
 		return
 	if sender_peer_id != 1:
 		remote_emote_received.emit(sender_pid, emote_id, target_yaw)
+	if _transport_mode == "relay":
+		_send_relay_all("social.emote", {
+			"pid": sender_pid,
+			"emote_id": emote_id,
+			"target_yaw": target_yaw,
+		})
+		return
 	for peer_id_var in _peer_to_seat.keys():
 		var target_peer: int = int(peer_id_var)
 		if target_peer > 1 and target_peer != sender_peer_id:
@@ -1560,7 +1883,7 @@ func _apply_wire_seats_and_meta(seats: Array, room_meta: Dictionary) -> void:
 	_seats.clear()
 	for s in seats:
 		if s is Dictionary:
-			_seats.append((s as Dictionary).duplicate(true))
+			_seats.append(_normalize_wire_seat(s as Dictionary))
 	if not room_meta.is_empty():
 		if room_meta.has("rules") and room_meta["rules"] is Dictionary:
 			var incoming_rules: Dictionary = (room_meta["rules"] as Dictionary).duplicate(true)
@@ -1579,6 +1902,16 @@ func _apply_wire_seats_and_meta(seats: Array, room_meta: Dictionary) -> void:
 			_countdown_seconds = maxi(0, int(room_meta["countdown"]))
 		if room_meta.has("can_start") and room_meta["can_start"] is Dictionary:
 			_remote_can_start = (room_meta["can_start"] as Dictionary).duplicate(true)
+		if room_meta.has("room_code"):
+			var rc: String = _normalize_room_code(str(room_meta["room_code"]))
+			if not rc.is_empty():
+				_room_code = rc
+		if room_meta.has("room_name"):
+			var rn: String = str(room_meta["room_name"]).strip_edges()
+			if not rn.is_empty():
+				_room_name = rn
+		if room_meta.has("is_public"):
+			_room_is_public = bool(room_meta["is_public"])
 
 
 @rpc("any_peer", "reliable")
@@ -1624,7 +1957,7 @@ func _rpc_match_started(init_payload: Dictionary) -> void:
 		_seats.clear()
 		for s in init_payload["seats"]:
 			if s is Dictionary:
-				_seats.append((s as Dictionary).duplicate(true))
+				_seats.append(_normalize_wire_seat(s as Dictionary))
 	_set_connection_state("in_match", "牌局已开始")
 	match_started.emit(init_payload)
 	_emit_room_state_changed()
@@ -1747,3 +2080,446 @@ func _is_cgnat_100(addr: String) -> bool:
 		return false
 	var oct2: int = int(parts[1])
 	return oct2 >= 64 and oct2 <= 127
+
+
+# --- Relay Transport Bridge & JSON / Binary Handlers ---
+
+func _ensure_relay() -> void:
+	if _relay != null and is_instance_valid(_relay):
+		return
+	_relay = RelayTransport.new()
+	_relay.name = "RelayTransport"
+	add_child(_relay)
+	_relay.connected.connect(_on_relay_connected)
+	_relay.disconnected.connect(_on_relay_disconnected)
+	_relay.json_received.connect(_on_relay_json)
+	_relay.voice_binary_received.connect(_on_relay_voice_binary)
+	_relay.look_binary_received.connect(_on_relay_look_binary)
+
+
+func _send_relay_to_host(msg_type: String, payload: Dictionary = {}) -> void:
+	if _transport_mode != "relay" or _relay == null or not _relay.is_ws_open():
+		return
+	_relay.send_json(msg_type, "host", payload)
+
+
+func _send_relay_all(msg_type: String, payload: Dictionary = {}) -> void:
+	if _transport_mode != "relay" or _relay == null or not _relay.is_ws_open():
+		return
+	_relay.send_json(msg_type, "all", payload)
+
+
+func _send_relay_to_peer(peer_id: int, msg_type: String, payload: Dictionary = {}) -> void:
+	if _transport_mode != "relay" or _relay == null or not _relay.is_ws_open():
+		return
+	if not _peer_id_to_uid.has(peer_id):
+		return
+	var target_uid: String = str(_peer_id_to_uid[peer_id])
+	if target_uid.is_empty():
+		return
+	_relay.send_json(msg_type, target_uid, payload)
+
+
+func _get_or_alloc_relay_peer_id(uid: String) -> int:
+	var clean_uid: String = uid.strip_edges()
+	if clean_uid.is_empty():
+		return 0
+	if _uid_to_peer_id.has(clean_uid):
+		return int(_uid_to_peer_id[clean_uid])
+	var assigned: int = _next_relay_peer_id
+	_next_relay_peer_id += 1
+	_uid_to_peer_id[clean_uid] = assigned
+	_peer_id_to_uid[assigned] = clean_uid
+	return assigned
+
+
+func _drop_relay_peer_mapping(peer_id: int) -> void:
+	if _peer_id_to_uid.has(peer_id):
+		var uid: String = str(_peer_id_to_uid[peer_id])
+		_peer_id_to_uid.erase(peer_id)
+		_uid_to_peer_id.erase(uid)
+
+
+func _compute_alive_mask() -> int:
+	var mask: int = 0
+	for i in range(MAX_SEATS):
+		if _is_pid_alive("p%d" % i):
+			mask |= (1 << i)
+	return mask
+
+
+func _sync_relay_alive_mask_if_changed() -> void:
+	if _transport_mode != "relay" or not is_room_host():
+		return
+	var mask: int = _compute_alive_mask()
+	if mask != _last_relay_alive_mask:
+		_push_relay_room_meta()
+
+
+func _push_relay_room_meta() -> void:
+	if _transport_mode != "relay" or not is_room_host():
+		return
+	if _relay == null or not _relay.is_ws_open():
+		return
+
+	var human_count: int = 0
+	var seat_uids: Array[String] = ["", "", "", ""]
+	for i in range(mini(MAX_SEATS, _seats.size())):
+		var s: Dictionary = _seats[i]
+		if bool(s.get("is_human", false)):
+			human_count += 1
+			var peer_id: int = int(s.get("peer_id", 0))
+			if peer_id == 1:
+				seat_uids[i] = _local_user_id
+			elif _peer_id_to_uid.has(peer_id):
+				seat_uids[i] = str(_peer_id_to_uid[peer_id])
+			elif s.has("user_id"):
+				seat_uids[i] = str(s["user_id"])
+
+	var alive_mask: int = _compute_alive_mask()
+	_last_relay_alive_mask = alive_mask
+
+	_relay.send_json("room.meta_update", "", {
+		"status": "playing" if _match_active else "lobby",
+		"player_count": maxi(1, human_count),
+		"preset": _rule_preset,
+		"alive_mask": alive_mask,
+		"spectator_voice_isolation": spectator_voice_isolation,
+		"seat_user_ids": seat_uids,
+	})
+
+
+func _on_relay_connected() -> void:
+	if _transport_mode != "relay" or not _is_online:
+		return
+	if _is_host:
+		_push_relay_room_meta()
+	else:
+		_set_connection_state("connected", "已连接服务器，正在入座…")
+
+
+func _on_relay_disconnected(reason: String) -> void:
+	if _transport_mode != "relay" or not _is_online:
+		return
+	var was_host: bool = _is_host
+	_cleanup_peer_only()
+	var msg: String = reason.strip_edges()
+	if msg.is_empty():
+		msg = "与房间服务器的连接已断开" if was_host else "房主已关闭房间或连接断开"
+	_set_connection_state("disconnected", msg)
+	room_notice.emit("danger", msg)
+	_emit_room_state_changed()
+
+
+func _on_relay_voice_binary(seat_idx: int, rms: float, mulaw: PackedByteArray) -> void:
+	if _transport_mode != "relay" or not _is_online:
+		return
+	if seat_idx < 0 or seat_idx >= MAX_SEATS or seat_idx == _local_seat:
+		return
+	if mulaw.is_empty() or mulaw.size() > VOICE_MAX_BYTES:
+		return
+	var sender_pid: String = "p%d" % seat_idx
+	voice_packet_received.emit(sender_pid, mulaw, clampf(rms if is_finite(rms) else 0.0, 0.0, 1.0))
+
+
+func _on_relay_look_binary(seat_idx: int, yaw: float, pitch: float) -> void:
+	if _transport_mode != "relay" or not _is_online:
+		return
+	if seat_idx < 0 or seat_idx >= MAX_SEATS or seat_idx == _local_seat:
+		return
+	var sender_pid: String = "p%d" % seat_idx
+	var syaw: float = clampf(yaw if is_finite(yaw) else 0.0, -PI, PI)
+	var spitch: float = clampf(pitch if is_finite(pitch) else 0.0, -1.4, 1.4)
+	remote_look_received.emit(sender_pid, syaw, spitch)
+
+
+func _on_relay_json(msg: Dictionary) -> void:
+	if _transport_mode != "relay" or not _is_online:
+		return
+
+	var msg_type: String = str(msg.get("t", "")).strip_edges()
+	if msg_type.is_empty():
+		return
+	var from_uid: String = str(msg.get("from", "")).strip_edges()
+	var payload_var: Variant = msg.get("p", {})
+	var p: Dictionary = (payload_var as Dictionary) if (payload_var is Dictionary) else {}
+
+	match msg_type:
+		"sys.pong":
+			return
+
+		"sys.welcome":
+			var welcome_uid: String = str(p.get("user_id", "")).strip_edges()
+			if not welcome_uid.is_empty():
+				_local_user_id = welcome_uid
+			if p.has("room") and p["room"] is Dictionary:
+				var rinfo: Dictionary = p["room"] as Dictionary
+				var rc: String = _normalize_room_code(str(rinfo.get("code", "")))
+				if not rc.is_empty():
+					_room_code = rc
+				var rn: String = str(rinfo.get("name", "")).strip_edges()
+				if not rn.is_empty():
+					_room_name = rn
+				if rinfo.has("is_public"):
+					_room_is_public = bool(rinfo["is_public"])
+
+			if _is_host:
+				if not _local_user_id.is_empty():
+					_uid_to_peer_id[_local_user_id] = 1
+					_peer_id_to_uid[1] = _local_user_id
+					if not _seats.is_empty():
+						_seats[0]["user_id"] = _local_user_id
+				_push_relay_room_meta()
+				_emit_room_state_changed()
+			elif not _relay_registered:
+				_relay_registered = true
+				_set_connection_state("connected", "已连接服务器，正在入座…")
+				var ver: String = _protocol_version_override if not _protocol_version_override.is_empty() else PROTOCOL_VERSION
+				_send_relay_to_host("lobby.register", {
+					"name": _pending_name,
+					"char_id": _pending_char_id,
+					"protocol_version": ver,
+					"user_id": _local_user_id,
+				})
+
+		"sys.peer_joined":
+			if not _is_host:
+				return
+			var joined_uid: String = str(p.get("user_id", "")).strip_edges()
+			var joined_role: String = str(p.get("role", "client")).strip_edges()
+			if joined_uid.is_empty() or joined_uid == _local_user_id or joined_role == "host":
+				return
+			var joined_peer_id: int = _get_or_alloc_relay_peer_id(joined_uid)
+			if _match_active:
+				_send_relay_to_peer(joined_peer_id, "lobby.join_rejected", {
+					"reason": "牌局已开始，暂不支持中途加入",
+				})
+				_drop_relay_peer_mapping(joined_peer_id)
+
+		"sys.peer_left":
+			if not _is_host:
+				return
+			var left_uid: String = str(p.get("user_id", "")).strip_edges()
+			if left_uid.is_empty() or not _uid_to_peer_id.has(left_uid):
+				return
+			var left_peer_id: int = int(_uid_to_peer_id[left_uid])
+			_drop_relay_peer_mapping(left_peer_id)
+			if left_peer_id > 1:
+				_on_peer_disconnected(left_peer_id)
+
+		"sys.host_disconnected":
+			if _is_host:
+				return
+			var reason: String = str(p.get("reason", "房主已离开房间")).strip_edges()
+			if reason.is_empty():
+				reason = "房主已离开房间"
+			_cleanup_peer_only()
+			_set_connection_state("disconnected", reason)
+			room_notice.emit("danger", reason)
+			_emit_room_state_changed()
+
+		# --- Client -> Host Lobby & Gameplay ---
+		"lobby.register":
+			if not is_room_host():
+				return
+			if from_uid.is_empty() or from_uid == _local_user_id:
+				return
+			var sender_peer: int = _get_or_alloc_relay_peer_id(from_uid)
+			var protocol_version: String = str(p.get("protocol_version", "")).strip_edges()
+			if protocol_version != PROTOCOL_VERSION:
+				var got_ver: String = protocol_version if not protocol_version.is_empty() else "未知"
+				var err_msg: String = "协议版本不匹配（房间 %s，你的版本 %s），请使用相同版本联机" % [PROTOCOL_VERSION, got_ver]
+				_send_relay_to_peer(sender_peer, "lobby.join_rejected", {"reason": err_msg})
+				_drop_relay_peer_mapping(sender_peer)
+				return
+			_host_assign_client_seat(
+				sender_peer,
+				str(p.get("name", "")),
+				str(p.get("char_id", "deadpan-shiba"))
+			)
+
+		"lobby.change_char":
+			if not is_room_host() or _match_active:
+				return
+			if not _uid_to_peer_id.has(from_uid):
+				return
+			var sender_peer: int = int(_uid_to_peer_id[from_uid])
+			_host_change_character(sender_peer, _sanitize_char_id(str(p.get("char_id", ""))))
+
+		"lobby.toggle_ready":
+			if not is_room_host() or _match_active:
+				return
+			if not _uid_to_peer_id.has(from_uid):
+				return
+			var sender_peer: int = int(_uid_to_peer_id[from_uid])
+			_host_toggle_ready(sender_peer)
+
+		"match.action":
+			if not is_room_host():
+				return
+			if not _uid_to_peer_id.has(from_uid):
+				return
+			var sender_peer: int = int(_uid_to_peer_id[from_uid])
+			var act: String = str(p.get("action_type", "")).strip_edges().to_lower()
+			var act_payload: Dictionary = (p["payload"] as Dictionary) if (p.has("payload") and p["payload"] is Dictionary) else {}
+			_host_process_action(sender_peer, act, act_payload)
+
+		# --- Host -> Client Lobby & Gameplay ---
+		"lobby.seat_assigned":
+			if _is_host:
+				return
+			_rpc_seat_assigned(int(p.get("seat_idx", -1)), str(p.get("pid", "")))
+
+		"lobby.join_rejected":
+			if _is_host:
+				return
+			_rpc_join_rejected(str(p.get("reason", "无法加入房间")))
+
+		"lobby.kicked":
+			if _is_host:
+				return
+			_rpc_kicked(str(p.get("reason", "你已被房主移出房间")))
+
+		"lobby.sync":
+			if _is_host:
+				return
+			var seats_arr: Array = (p["seats"] as Array) if (p.has("seats") and p["seats"] is Array) else []
+			var meta_dict: Dictionary = (p["meta"] as Dictionary) if (p.has("meta") and p["meta"] is Dictionary) else {}
+			_rpc_sync_lobby(seats_arr, meta_dict)
+
+		"lobby.countdown":
+			if _is_host:
+				return
+			_rpc_countdown_changed(int(p.get("seconds_left", 0)))
+
+		"lobby.notice":
+			if _is_host:
+				return
+			_rpc_room_notice(str(p.get("level", "info")), str(p.get("text", "")))
+
+		"lobby.return":
+			if _is_host:
+				return
+			var seats_arr: Array = (p["seats"] as Array) if (p.has("seats") and p["seats"] is Array) else []
+			var meta_dict: Dictionary = (p["meta"] as Dictionary) if (p.has("meta") and p["meta"] is Dictionary) else {}
+			_rpc_return_to_lobby(seats_arr, meta_dict)
+
+		"match.started":
+			if _is_host:
+				return
+			var norm_payload: Dictionary = _normalize_match_started_payload(p)
+			_rpc_match_started(norm_payload)
+
+		"match.snapshot":
+			if _is_host:
+				return
+			var raw_state: Dictionary = (p["masked_state"] as Dictionary) if (p.has("masked_state") and p["masked_state"] is Dictionary) else {}
+			var raw_events: Array = (p["events"] as Array) if (p.has("events") and p["events"] is Array) else []
+			_rpc_state_snapshot(_normalize_json_snapshot(raw_state), _normalize_json_events(raw_events))
+
+		"match.action_rejected":
+			if _is_host:
+				return
+			_rpc_action_rejected(str(p.get("reason", "操作被拒绝")))
+
+		"match.turn_timer":
+			if _is_host:
+				return
+			_rpc_turn_timer(float(p.get("remaining_sec", 0.0)), int(p.get("phase", 0)))
+
+		"match.ai_cue":
+			if _is_host:
+				return
+			_rpc_ai_cue(str(p.get("kind", "")), int(p.get("pid", 0)), str(p.get("payload", "")))
+
+		"social.emote":
+			if _is_host:
+				if not _uid_to_peer_id.has(from_uid):
+					return
+				var sender_peer: int = int(_uid_to_peer_id[from_uid])
+				var eid: String = str(p.get("emote_id", "")).strip_edges().to_lower()
+				if not VALID_EMOTES.has(eid):
+					return
+				var raw_yaw: float = float(p.get("target_yaw", 0.0))
+				var syaw: float = clampf(raw_yaw if is_finite(raw_yaw) else 0.0, -PI, PI)
+				_host_relay_emote(sender_peer, eid, syaw)
+			else:
+				var emote_pid: String = str(p.get("pid", "")).strip_edges()
+				var eid: String = str(p.get("emote_id", "")).strip_edges().to_lower()
+				var raw_yaw: float = float(p.get("target_yaw", 0.0))
+				var syaw: float = clampf(raw_yaw if is_finite(raw_yaw) else 0.0, -PI, PI)
+				if not emote_pid.is_empty() and emote_pid != _local_pid and VALID_EMOTES.has(eid):
+					remote_emote_received.emit(emote_pid, eid, syaw)
+
+
+func _normalize_wire_seat(raw: Dictionary) -> Dictionary:
+	var out: Dictionary = raw.duplicate(true)
+	if out.has("seat"):
+		out["seat"] = int(out["seat"])
+	if out.has("peer_id"):
+		out["peer_id"] = int(out["peer_id"])
+	if out.has("is_human"):
+		out["is_human"] = bool(out["is_human"])
+	if out.has("ready"):
+		out["ready"] = bool(out["ready"])
+	if out.has("is_host"):
+		out["is_host"] = bool(out["is_host"])
+	return out
+
+
+func _normalize_match_started_payload(raw: Dictionary) -> Dictionary:
+	var out: Dictionary = raw.duplicate(true)
+	if out.has("local_seat"):
+		out["local_seat"] = int(out["local_seat"])
+	if out.has("seed"):
+		out["seed"] = int(out["seed"])
+	if out.has("seats") and out["seats"] is Array:
+		var norm_seats: Array = []
+		for s in out["seats"]:
+			if s is Dictionary:
+				norm_seats.append(_normalize_wire_seat(s as Dictionary))
+		out["seats"] = norm_seats
+	if out.has("snapshot") and out["snapshot"] is Dictionary:
+		out["snapshot"] = _normalize_json_snapshot(out["snapshot"] as Dictionary)
+	if out.has("events") and out["events"] is Array:
+		out["events"] = _normalize_json_events(out["events"] as Array)
+	return out
+
+
+func _normalize_json_snapshot(raw: Dictionary) -> Dictionary:
+	var out: Dictionary = raw.duplicate(true)
+	var top_int_keys: Array[String] = [
+		"night", "round_in_night", "rounds_per_night", "total_round",
+		"rent_amount", "asking_price", "next_event_id",
+	]
+	for k in top_int_keys:
+		if out.has(k):
+			out[k] = int(out[k])
+	if out.has("players") and out["players"] is Array:
+		var p_int_keys: Array[String] = [
+			"seat", "chips", "shots_fired", "total_chambers",
+			"cheat_card_count", "boxes_bought", "bombs_survived", "swindles",
+		]
+		var players_arr: Array = out["players"]
+		for i in range(players_arr.size()):
+			if players_arr[i] is Dictionary:
+				var pd: Dictionary = players_arr[i] as Dictionary
+				for pk in p_int_keys:
+					if pd.has(pk):
+						pd[pk] = int(pd[pk])
+	if out.has("box") and out["box"] is Dictionary:
+		var bd: Dictionary = out["box"] as Dictionary
+		if bd.has("gold_value"):
+			bd["gold_value"] = int(bd["gold_value"])
+	return out
+
+
+func _normalize_json_events(raw_events: Array) -> Array:
+	var out: Array = []
+	for ev in raw_events:
+		if ev is Dictionary:
+			var copy: Dictionary = (ev as Dictionary).duplicate(true)
+			if copy.has("id"):
+				copy["id"] = int(copy["id"])
+			out.append(copy)
+	return out
