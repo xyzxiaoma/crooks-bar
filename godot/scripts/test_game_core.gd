@@ -326,10 +326,10 @@ func _test_bankruptcy_recovery() -> void:
 	assert(int(mp1["chips"]) >= GameCore.MIN_ASKING_PRICE, "Mid-night $0 bomb survivor must receive emergency recovery chips")
 
 func _test_turn_timeouts_and_afk_fallback() -> void:
-	assert(GameCore.get_turn_timeout_for_phase("MERCHANT_PEEK_AND_PRICE") == 20.0)
-	assert(GameCore.get_turn_timeout_for_phase("BUYER_DECISION") == 15.0)
-	assert(GameCore.get_turn_timeout_for_phase("SNIPE_TARGET") == 12.0)
-	assert(GameCore.get_turn_timeout_for_phase("ROULETTE") == 10.0)
+	assert(GameCore.get_turn_timeout_for_phase("MERCHANT_PEEK_AND_PRICE") == 60.0)
+	assert(GameCore.get_turn_timeout_for_phase("BUYER_DECISION") == 45.0)
+	assert(GameCore.get_turn_timeout_for_phase("SNIPE_TARGET") == 36.0)
+	assert(GameCore.get_turn_timeout_for_phase("ROULETTE") == 30.0)
 
 	var core := GameCore.new()
 	core.start_game("madame-foxy", 8001)

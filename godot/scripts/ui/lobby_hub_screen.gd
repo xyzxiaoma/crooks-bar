@@ -28,21 +28,21 @@ const PRESET_CONTRACTS := {
 		"chips": "初始 $1,000",
 		"rent": "基准房租 $1,000",
 		"rounds": "3 轮 / 夜",
-		"timeout": "20s 限时",
+		"timeout": "60s 限时",
 	},
 	"blitz": {
 		"tagline": "高压极速收租 · 寸秒必争",
 		"chips": "初始 $800",
 		"rent": "基准房租 $800",
 		"rounds": "2 轮 / 夜",
-		"timeout": "15s 限时",
+		"timeout": "30s 限时",
 	},
 	"chaos": {
 		"tagline": "高额豪赌牌局 · 老千翻盘",
 		"chips": "初始 $1,500",
 		"rent": "基准房租 $1,200",
 		"rounds": "3 轮 / 夜",
-		"timeout": "20s 限时",
+		"timeout": "60s 限时",
 	},
 }
 
@@ -697,7 +697,7 @@ func _build_contract_preview_plaque(parent: Control) -> void:
 		["chips", "初始 $1,000"],
 		["rent", "基准房租 $1,000"],
 		["rounds", "3 轮 / 夜"],
-		["timeout", "20s 限时"],
+		["timeout", "60s 限时"],
 	]:
 		var sk: String = str(key_pair[0])
 		var stxt: String = str(key_pair[1])

@@ -27,7 +27,7 @@ signal mic_mode_changed(mode: String)
 signal mic_mute_toggled(muted: bool)
 signal ui_sfx(key: String)
 
-const TURN_TIMEOUT_CHOICES := [15, 20, 30, 45]
+const TURN_TIMEOUT_CHOICES := [30, 45, 60, 90]
 const INK_OUTLINE := Color(0.055, 0.028, 0.022, 0.98)
 const CRIMSON_BADGE := Color(0.68, 0.14, 0.18, 1.0)
 
@@ -37,7 +37,7 @@ const PRESET_DEFINITIONS := {
 		"starting_chips": 1000,
 		"base_rent": 1000,
 		"rounds_per_night": 3,
-		"turn_timeout_sec": 20,
+		"turn_timeout_sec": 60,
 		"cheat_cards_enabled": true,
 		"spectator_voice_isolation": false,
 	},
@@ -46,7 +46,7 @@ const PRESET_DEFINITIONS := {
 		"starting_chips": 800,
 		"base_rent": 800,
 		"rounds_per_night": 2,
-		"turn_timeout_sec": 15,
+		"turn_timeout_sec": 30,
 		"cheat_cards_enabled": true,
 		"spectator_voice_isolation": false,
 	},
@@ -55,7 +55,7 @@ const PRESET_DEFINITIONS := {
 		"starting_chips": 1500,
 		"base_rent": 1200,
 		"rounds_per_night": 3,
-		"turn_timeout_sec": 20,
+		"turn_timeout_sec": 60,
 		"cheat_cards_enabled": true,
 		"spectator_voice_isolation": false,
 	},
@@ -312,7 +312,7 @@ func _default_rules_copy() -> Dictionary:
 		"starting_chips": 1000,
 		"base_rent": 1000,
 		"rounds_per_night": 3,
-		"turn_timeout_sec": 20,
+		"turn_timeout_sec": 60,
 		"cheat_cards_enabled": true,
 		"spectator_voice_isolation": false,
 	}
@@ -1319,7 +1319,7 @@ func _refresh_rules_ui() -> void:
 	var chips := int(_rules.get("starting_chips", 1000))
 	var rent := int(_rules.get("base_rent", 1000))
 	var rounds := int(_rules.get("rounds_per_night", 3))
-	var timeout_s := int(_rules.get("turn_timeout_sec", 20))
+	var timeout_s := int(_rules.get("turn_timeout_sec", 60))
 
 	_rules_toggle_btn.text = "赌桌规矩" if _is_host else "查看规矩"
 	_rules_readonly_lbl.visible = not _is_host
