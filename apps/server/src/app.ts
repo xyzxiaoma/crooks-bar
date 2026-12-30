@@ -99,12 +99,13 @@ export async function buildApp(
     "application/json",
     { parseAs: "string" },
     (_req, body, done) => {
-      if (body.trim().length === 0) {
+      const raw = typeof body === "string" ? body : body.toString("utf8");
+      if (raw.trim().length === 0) {
         done(null, {});
         return;
       }
       try {
-        done(null, JSON.parse(body));
+        done(null, JSON.parse(raw));
       } catch (err) {
         const parseErr = err instanceof Error ? err : new Error("Invalid JSON");
         (parseErr as Error & { statusCode?: number }).statusCode = 400;

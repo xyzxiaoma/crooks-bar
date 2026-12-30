@@ -85,7 +85,7 @@ func _initialize() -> void:
 
 	if bool(health.get("ok", false)):
 		# 2. Register 2 unique accounts, verify /api/auth/me & bad password 401
-		var rand_suffix: String = "%d_%d" % [Time.get_unix_time_from_system() % 100000, randi() % 90000 + 10000]
+		var rand_suffix: String = "%d_%d" % [int(Time.get_unix_time_from_system()) % 100000, randi() % 90000 + 10000]
 		var host_user: String = "host_%s" % rand_suffix
 		var guest_user: String = "guest_%s" % rand_suffix
 
