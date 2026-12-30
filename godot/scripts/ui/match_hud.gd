@@ -86,6 +86,8 @@ var _phase_pill: PanelContainer
 var _phase_tag_lbl: Label
 var _timer_pill: PanelContainer
 var _timer_lbl: Label
+var _timer_pulse_tw: Tween = null
+var _last_timer_sec := -1
 var _rent_amount_lbl: Label
 var _rent_warn_pill: PanelContainer
 var _rent_warn_lbl: Label
@@ -137,8 +139,11 @@ var _handoff_accent := CrooksTheme.PARCHMENT
 
 # Minimalist Spectator Mode Bottom Bar
 var _is_spectating := false
+var _is_network_match := false
 var _spectator_bar: Control
 var _spectator_view_lbl: Label
+var _spectator_skip_row: Control
+var _spectator_net_lbl: Label
 
 var _cylinder: RevolverCylinderControl
 var _odds_pill: PanelContainer
@@ -784,7 +789,12 @@ func _build_spectator_bar() -> void:
 	row.add_child(sep)
 
 	row.add_child(CrooksTheme.make_keycap_row("A / D", "切换视角", CrooksTheme.BRASS_GOLD, false, true)["row"])
-	row.add_child(CrooksTheme.make_keycap_row("SPACE", "跳过并结算", CrooksTheme.BRASS_HOT, true, true)["row"])
+	_spectator_skip_row = CrooksTheme.make_keycap_row("SPACE", "跳过并结算", CrooksTheme.BRASS_HOT, true, true)["row"]
+	row.add_child(_spectator_skip_row)
+	_spectator_net_lbl = CrooksTheme.make_label("联机观战中 · 自由环视牌桌", 13, CrooksTheme.ASH_MUTED, false, false)
+	_spectator_net_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_spectator_net_lbl.visible = false
+	row.add_child(_spectator_net_lbl)
 
 func _build_deal_fx_layer() -> void:
 	# Dedicated flying tarot card + transient deal callout layer
@@ -837,9 +847,15 @@ func reset_state() -> void:
 	_social_cd_ratio = 0.0
 	_handoff_text = ""
 	_is_spectating = false
+	_is_network_match = false
+	_last_timer_sec = -1
 	_speaker_rms.clear()
+	if _timer_pulse_tw != null and _timer_pulse_tw.is_valid():
+		_timer_pulse_tw.kill()
 	if _timer_pill != null:
 		_timer_pill.visible = false
+		_timer_pill.modulate.a = 1.0
+		_timer_pill.scale = Vector2.ONE
 	if _chips_tween != null and _chips_tween.is_valid():
 		_chips_tween.kill()
 	if _rent_pulse_tw != null and _rent_pulse_tw.is_valid():
@@ -933,17 +949,50 @@ func set_speaker_voice_level(pid: String, rms: float) -> void:
 
 ## Show/hide online multiplayer turn countdown badge in top-left header
 func set_turn_timer(remaining_sec: float, total_sec: float) -> void:
+	update_turn_timer(0.0 if total_sec <= 0.0 else remaining_sec)
+
+## Lightweight top-left countdown & <5s urgent crimson pulse update (no full sync_from_core needed)
+func update_turn_timer(remaining_sec: float) -> void:
 	if _timer_pill == null:
 		return
-	if total_sec <= 0.0 or remaining_sec <= 0.0:
+	if remaining_sec <= 0.0:
 		_timer_pill.visible = false
+		_last_timer_sec = -1
+		if _timer_pulse_tw != null and _timer_pulse_tw.is_valid():
+			_timer_pulse_tw.kill()
+		_timer_pill.modulate.a = 1.0
+		_timer_pill.scale = Vector2.ONE
 		return
 	_timer_pill.visible = true
 	var secs := ceili(remaining_sec)
-	var urgent := remaining_sec <= 5.0
+	var urgent := remaining_sec < 5.0
 	_timer_lbl.text = "%ds" % secs
 	_timer_lbl.add_theme_color_override("font_color", CrooksTheme.PARCHMENT if urgent else CrooksTheme.BRASS_HOT)
 	_timer_pill.add_theme_stylebox_override("panel", CrooksTheme.make_badge_pill_style(CrooksTheme.BLOOD_DANGER if urgent else CrooksTheme.BRASS_GOLD))
+	if urgent:
+		if is_inside_tree() and (_timer_pulse_tw == null or not _timer_pulse_tw.is_valid()):
+			_timer_pill.pivot_offset = _timer_pill.size * 0.5
+			_timer_pulse_tw = create_tween().set_loops()
+			_timer_pulse_tw.tween_property(_timer_pill, "modulate:a", 0.58, 0.34).set_trans(Tween.TRANS_SINE)
+			_timer_pulse_tw.parallel().tween_property(_timer_pill, "scale", Vector2(1.08, 1.08), 0.34).set_trans(Tween.TRANS_SINE)
+			_timer_pulse_tw.tween_property(_timer_pill, "modulate:a", 1.0, 0.34).set_trans(Tween.TRANS_SINE)
+			_timer_pulse_tw.parallel().tween_property(_timer_pill, "scale", Vector2.ONE, 0.34).set_trans(Tween.TRANS_SINE)
+	else:
+		if _timer_pulse_tw != null and _timer_pulse_tw.is_valid():
+			_timer_pulse_tw.kill()
+		_timer_pill.modulate.a = 1.0
+		_timer_pill.scale = Vector2.ONE
+	_last_timer_sec = secs
+
+func set_network_match(is_network: bool) -> void:
+	_is_network_match = is_network
+	_refresh_spectator_bar()
+
+func _refresh_spectator_bar() -> void:
+	if _spectator_skip_row != null:
+		_spectator_skip_row.visible = not _is_network_match
+	if _spectator_net_lbl != null:
+		_spectator_net_lbl.visible = _is_network_match
 
 func update_ledger(core: GameCore) -> void:
 	_last_core = core
@@ -1079,6 +1128,7 @@ func set_spectator_mode(enabled: bool, view_label: String = "全局赌桌") -> v
 		_clear_deal_fx()
 	if _spectator_bar != null:
 		_spectator_bar.visible = enabled
+		_refresh_spectator_bar()
 	if _spectator_view_lbl != null:
 		_spectator_view_lbl.text = "观战模式  ·  视角: %s" % view_label
 	if _bl_cluster != null:
