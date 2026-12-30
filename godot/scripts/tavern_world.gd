@@ -1,6 +1,9 @@
 class_name TavernWorld
 extends Node3D
 
+signal deal_card_launched(card_index: int)
+signal deal_card_landed(card_index: int)
+
 ## Native Godot 4 Forward+ Speakeasy World for Crook's Bar:
 ## - Pure FPS mouse head-look (zero camera tug-of-war!)
 ## - Exact 2-bone analytical arm IK so ALL 4 rigged characters raise the Revolver, Crystal Glass, and Lit Cigar cleanly
@@ -245,6 +248,7 @@ var landlord_lean := 0.0
 var wood_tex: Texture2D
 var players_root := Node3D.new()
 var cards_root := Node3D.new()
+var opponent_cards_root := Node3D.new()
 var card_vfx_root := Node3D.new()
 
 # Match-only tabletop nodes hidden during Title Screen Standing Lineup mode
@@ -273,6 +277,8 @@ var _lobby_seats: Array = []
 var _lobby_seat_char_ids: Array[String] = ["", "", "", ""]
 var _lobby_speaker_rms: Array[float] = [0.0, 0.0, 0.0, 0.0]
 var _lobby_char_to_seat: Dictionary = {}
+var _prev_lobby_seat_chars: Array[String] = ["", "", "", ""]
+var _prev_lobby_seat_ready: Array[bool] = [false, false, false, false]
 var _transition_layer: CanvasLayer = null
 var _transition_curtain: ColorRect = null
 var _seat_transition_tw: Tween = null
@@ -284,13 +290,43 @@ var chip_stacks: Dictionary = {}     # player_id -> ChipStackNode
 var nameplates_3d: Dictionary = {}   # player_id -> Label3D
 var status_stamps_3d: Dictionary = {} # player_id -> Label3D (Rent Night diegetic stamp!)
 var table_cards: Array = []          # Array[TableCardNode]
+var opponent_table_cards: Dictionary = {} # seat_idx -> Array[TableCardNode]
+var _pending_deal_slots: Dictionary = {}  # Seat 0 slot_idx -> true while flying card in air
+var _pending_opp_deal_slots: Dictionary = {} # "seat:slot" -> true while opponent card in air
+var _last_seat0_cards: Array = []
+var _last_seat0_alive := true
+var _last_seat0_already_peeked := false
+var _last_seat0_draft_swap := false
+var _last_opp_card_counts: Dictionary = {}
+var _prev_draft_use_swap := false
 var _flick_vfx_list: Array = []      # Transient 3D flicking card animations
 var _deal_vfx_list: Array = []       # Transient 3D flying card-dealing choreography
 var _deal_deck_node: Node3D = null   # Subtle center tarot deck shown while dealing
+var _deal_deck_layers: Array[Node3D] = []
+var _deal_deck_sink_t := -1.0
 
 var elapsed := 0.0
 var screen_shake := 0.0
 var is_title_mode := true
+
+# Local visual hitstop (NEVER touches Engine.time_scale!), lamp pendulum sway, table jolt & rotational camera trauma
+var _hitstop_timer := 0.0
+var _lamp_sway_angle := Vector2.ZERO   # x = pitch (rotation.x), y = roll (rotation.z)
+var _lamp_sway_vel := Vector2.ZERO
+var _table_jolt_t := 0.0
+var _table_jolt_dur := 0.28
+var _table_jolt_amp := 0.0
+var _cam_trauma := 0.0
+var _cam_trauma_pitch := 0.0
+var _cam_trauma_roll := 0.0
+var _cam_trauma_vel_p := 0.0
+var _cam_trauma_vel_r := 0.0
+var _prewarm_nodes: Array[Node] = []
+var _prewarm_frames := 0
+var _local_voice_rms_target := 0.0
+var _local_voice_rms_cur := 0.0
+var _active_speaker_pid := ""
+var _last_blank_relief_stamp := -10.0
 
 # Pure FPS head-look state (100% player controlled — NEVER yanked by AI turns!)
 var _mouse_sensitivity := 1.0
@@ -311,6 +347,7 @@ var _spectator_seat_names: Dictionary = {}
 var _spectator_alive_pids: Array = []
 
 var snipe_highlight_id: String = ""
+var _prev_snipe_highlight_id: String = ""
 var _active_actor_id: String = ""
 var _current_phase: String = "TITLE"
 var _merchant_id: String = ""
@@ -336,6 +373,8 @@ var _fp_cam_fwd := 0.0
 var _fp_arc_t := 1.0
 var _fp_pos_cur := Vector3(0.36, -0.44, -0.48)
 var _fp_rot_cur := Vector3(0.35, -0.55, 0.25)
+var _fp_rot_q_cur := Quaternion.IDENTITY
+var _fp_relief_exhale_t := 0.0
 
 var _proj_title := ""
 var _proj_sub := ""
@@ -357,6 +396,7 @@ func _ready() -> void:
 
 	add_child(players_root)
 	add_child(cards_root)
+	add_child(opponent_cards_root)
 	add_child(card_vfx_root)
 	add_child(social_vfx_root)
 	add_child(revolver_world_holder)
@@ -375,6 +415,7 @@ func _ready() -> void:
 	revolver_world_holder.add_child(revolver)
 
 	_build_landlord_owl()
+	call_deferred("_prewarm_particles")
 
 func _load_pbr_mat(slot: String, tint := Color(1, 1, 1), uv_scale := Vector3.ONE, rough_scale := 1.0, metal := 0.0, normal_scale := 1.0) -> StandardMaterial3D:
 	var base := "res://assets/polyhaven/textures/%s/" % slot
@@ -963,6 +1004,73 @@ func _build_particles() -> void:
 	add_child(smoke)
 	_ashtray_smoke_node = smoke
 
+## Pre-warm pooled particle & smoke shaders cleanly on startup so first gunshot / dust burst never hitches in Forward+!
+func _prewarm_particles() -> void:
+	if not is_inside_tree() or not is_instance_valid(camera):
+		return
+	var warmup_root := Node3D.new()
+	warmup_root.position = Vector3(0.0, 0.0, -1.2)
+	warmup_root.scale = Vector3(0.0005, 0.0005, 0.0005)
+	camera.add_child(warmup_root)
+	_prewarm_nodes.append(warmup_root)
+
+	# 1. Warm up volumetric cigar/gunsmoke/dust shader
+	var w_smoke := GPUParticles3D.new()
+	w_smoke.one_shot = true
+	w_smoke.amount = 1
+	w_smoke.lifetime = 0.06
+	w_smoke.emitting = true
+	var w_spm := ParticleProcessMaterial.new()
+	w_smoke.process_material = w_spm
+	var w_sq := QuadMesh.new()
+	w_sq.size = Vector2(0.05, 0.05)
+	w_sq.material = Props3D.make_cigar_smoke_material(0, 0.20, 1.0, true)
+	w_smoke.draw_pass_1 = w_sq
+	warmup_root.add_child(w_smoke)
+
+	# 2. Warm up additive muzzle spark particle shader
+	var w_spark := GPUParticles3D.new()
+	w_spark.one_shot = true
+	w_spark.amount = 1
+	w_spark.lifetime = 0.06
+	w_spark.emitting = true
+	var w_pm := ParticleProcessMaterial.new()
+	w_spark.process_material = w_pm
+	var w_q := QuadMesh.new()
+	w_q.size = Vector2(0.02, 0.02)
+	var w_mat := StandardMaterial3D.new()
+	w_mat.albedo_texture = ProceduralTextures.make_soft_circle_texture(Color(1.0, 0.88, 0.44, 1.0))
+	w_mat.emission_enabled = true
+	w_mat.emission = Color(1.0, 0.65, 0.15)
+	w_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	w_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	w_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	w_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	w_q.material = w_mat
+	w_spark.draw_pass_1 = w_q
+	warmup_root.add_child(w_spark)
+
+	# 3. Warm up curling smoke-ring shader modes (1 & 2)
+	for mode_i in [1, 2]:
+		var mi := MeshInstance3D.new()
+		var qm := QuadMesh.new()
+		qm.size = Vector2(0.04, 0.04)
+		mi.mesh = qm
+		mi.material_override = Props3D.make_cigar_smoke_material(mode_i, 0.1, 1.0, false)
+		warmup_root.add_child(mi)
+
+	_prewarm_frames = 3
+
+func _tick_prewarm_particles() -> void:
+	if _prewarm_frames <= 0:
+		return
+	_prewarm_frames -= 1
+	if _prewarm_frames <= 0:
+		for n in _prewarm_nodes:
+			if is_instance_valid(n):
+				n.queue_free()
+		_prewarm_nodes.clear()
+
 func _find_skeleton(node: Node) -> Skeleton3D:
 	if node is Skeleton3D:
 		return node as Skeleton3D
@@ -1155,21 +1263,26 @@ func _cigar_hand_local_basis() -> Basis:
 func _coin_hand_local_basis() -> Basis:
 	return Basis(Vector3(-1.0, 0.0, 0.0), Vector3(0.0, 0.0, 1.0), Vector3(0.0, 1.0, 0.0))
 
-## Palm-down hand basis for 3rd-person [3] slam & [4] laugh table slap: prop +Y (UP) -> +X_hand (dorsal), prop +Z -> +Y_hand (fingertips)
+## Palm-down hand basis for Hand_R: prop +Y (UP) -> +X_hand (dorsal), prop +Z -> +Y_hand (fingertips), prop +X (char left) -> +Z_hand (thumb inward)
 func _palm_down_hand_local_basis() -> Basis:
 	return Basis(Vector3(0.0, 0.0, 1.0), Vector3(1.0, 0.0, 0.0), Vector3(0.0, 1.0, 0.0))
+
+## Palm-down hand basis for Hand_L (mirrored dorsal -X_hand, fingers +Y_hand, thumb +Z_hand pointing inward toward char right -X):
+func _palm_down_hand_l_local_basis() -> Basis:
+	return Basis(Vector3(0.0, 0.0, -1.0), Vector3(-1.0, 0.0, 0.0), Vector3(0.0, 1.0, 0.0))
 
 ## Pointing hand basis for 3rd-person [3] slam_point Beat 3: prop +Z -> +Y_hand (extended fingertips), prop +Y -> +Z_hand (thumb UP)
 func _point_hand_local_basis() -> Basis:
 	return Basis(Vector3(-1.0, 0.0, 0.0), Vector3(0.0, 0.0, 1.0), Vector3(0.0, 1.0, 0.0))
 
-## Orient Hand_R bone itself so a prop rigidly mounted at prop_local_basis aligns seamlessly
-## with desired_prop_world_basis — keeping the closed fist and revolver/glass/cigar locked as ONE ergonomic unit!
-func _aim_hand_bone_with_prop(skel: Skeleton3D, bones: Dictionary, prop_local_basis: Basis, desired_prop_world_basis: Basis, blend: float) -> void:
-	if skel == null or blend <= 0.001 or not (bones.has("Hand_R") and bones.has("ForeArm_R")):
+## Orient Hand_L or Hand_R bone so a prop/palm basis aligns cleanly with desired_prop_world_basis.
+func _aim_hand_bone_side(skel: Skeleton3D, bones: Dictionary, side: String, prop_local_basis: Basis, desired_prop_world_basis: Basis, blend: float) -> void:
+	var h_key := "Hand_" + side
+	var f_key := "ForeArm_" + side
+	if skel == null or blend <= 0.001 or not (bones.has(h_key) and bones.has(f_key)):
 		return
-	var hand_info: Dictionary = bones["Hand_R"]
-	var forearm_info: Dictionary = bones["ForeArm_R"]
+	var hand_info: Dictionary = bones[h_key]
+	var forearm_info: Dictionary = bones[f_key]
 	var hand_idx: int = int(hand_info["idx"])
 	var forearm_idx: int = int(forearm_info["idx"])
 	var skel_gbasis := skel.global_transform.basis.orthonormalized()
@@ -1178,6 +1291,41 @@ func _aim_hand_bone_with_prop(skel: Skeleton3D, bones: Dictionary, prop_local_ba
 	var hand_goal_local := (forearm_gbasis.inverse() * desired_hand_skel_basis).orthonormalized()
 	var rest_q: Quaternion = hand_info["rest_rot"]
 	var goal_q := hand_goal_local.get_rotation_quaternion()
+	skel.set_bone_pose_rotation(hand_idx, rest_q.slerp(goal_q, clampf(blend, 0.0, 1.0)))
+
+## Orient Hand_R bone itself so a prop rigidly mounted at prop_local_basis aligns seamlessly
+## with desired_prop_world_basis — keeping the closed fist and revolver/glass/cigar locked as ONE ergonomic unit!
+func _aim_hand_bone_with_prop(skel: Skeleton3D, bones: Dictionary, prop_local_basis: Basis, desired_prop_world_basis: Basis, blend: float) -> void:
+	_aim_hand_bone_side(skel, bones, "R", prop_local_basis, desired_prop_world_basis, blend)
+
+## Smoothly quaternion-slerp Hand_L/R between two world/prop basis targets (eliminates 1-frame 90-deg wrist snaps & seated exit pops!).
+func _aim_hand_bone_blend_bases(
+	skel: Skeleton3D,
+	bones: Dictionary,
+	side: String,
+	prop_basis_a: Basis,
+	world_basis_a: Basis,
+	prop_basis_b: Basis,
+	world_basis_b: Basis,
+	ab_t: float,
+	blend := 1.0
+) -> void:
+	var h_key := "Hand_" + side
+	var f_key := "ForeArm_" + side
+	if skel == null or blend <= 0.001 or not (bones.has(h_key) and bones.has(f_key)):
+		return
+	var hand_info: Dictionary = bones[h_key]
+	var forearm_info: Dictionary = bones[f_key]
+	var hand_idx: int = int(hand_info["idx"])
+	var forearm_idx: int = int(forearm_info["idx"])
+	var skel_gbasis_inv := skel.global_transform.basis.orthonormalized().inverse()
+	var forearm_gbasis_inv := skel.get_bone_global_pose(forearm_idx).basis.orthonormalized().inverse()
+	var local_a := (forearm_gbasis_inv * (skel_gbasis_inv * world_basis_a.orthonormalized() * prop_basis_a.inverse())).orthonormalized()
+	var local_b := (forearm_gbasis_inv * (skel_gbasis_inv * world_basis_b.orthonormalized() * prop_basis_b.inverse())).orthonormalized()
+	var q_a := local_a.get_rotation_quaternion()
+	var q_b := local_b.get_rotation_quaternion()
+	var goal_q := q_a.slerp(q_b, clampf(ab_t, 0.0, 1.0))
+	var rest_q: Quaternion = hand_info["rest_rot"]
 	skel.set_bone_pose_rotation(hand_idx, rest_q.slerp(goal_q, clampf(blend, 0.0, 1.0)))
 
 func _fix_character_materials(node: Node) -> void:
@@ -1287,11 +1435,11 @@ func _solve_arm_ik(skel: Skeleton3D, bones: Dictionary, side: String, target_wri
 	var q_u_pose: Quaternion = sh_rest_q.slerp(q_u_goal, blend)
 	skel.set_bone_pose_rotation(sh_idx, q_u_pose)
 
-	# ForeArm: align forearm vector after UpperArm rotation to (target_wrist - solved_el)
+	# ForeArm: align forearm vector after posed UpperArm rotation to (target_wrist - solved_el)
 	var el_rest_q: Quaternion = el_info["rest_rot"]
 	var el_grest_q: Quaternion = el_info["grest_rot"]
 	var f_dir_local := (el_grest_q.inverse() * (p_wr_rest - p_el_rest).normalized()).normalized()
-	var f_parent_grot: Quaternion = cur_u_parent_grot * q_u_goal
+	var f_parent_grot: Quaternion = cur_u_parent_grot * q_u_pose
 	var cur_f_dir := ((f_parent_grot * el_rest_q) * f_dir_local).normalized()
 	var targ_f_dir := (target_wrist - solved_el).normalized()
 	var q_f_world := _quat_from_to(cur_f_dir, targ_f_dir)
@@ -1498,14 +1646,24 @@ func rebuild_lineup_stage() -> void:
 			"base_rot_y": base_rot_y,
 			"cur_step": 1.0 if cid == _lineup_selected_id else 0.0,
 			"cur_hover": 0.0,
+			"cur_ready": 0.0,
 			"react_t": 0.0,
-			"react_dur": 1.45,
+			"react_dur": 0.85,
+			"react_kind": "pick",
 			"expr_cur": _make_empty_expr_dict(),
 			"expr_tgt": _make_empty_expr_dict(),
-			"blink_timer": randf_range(1.4, 4.2),
+			"blink_timer": randf_range(1.2, 3.6),
 			"blink_t": 0.0,
 			"blink_dur": 0.16,
 			"double_blink_queued": false,
+			"ear_twitch_timer": randf_range(2.2, 5.2),
+			"ear_twitch_t": 0.0,
+			"ear_twitch_side": 1.0,
+			"clucky_saccade_timer": randf_range(1.6, 2.8),
+			"clucky_saccade_yaw": 0.0,
+			"clucky_saccade_roll": 0.0,
+			"clucky_cur_yaw": 0.0,
+			"clucky_cur_roll": 0.0,
 			"phase_off": float(i) * 1.65,
 			"height": float(CHAR_STANDING_HEIGHTS.get(cid, 1.65)),
 		}
@@ -1554,6 +1712,7 @@ func _apply_stage_visibility() -> void:
 			wg.visible = table_props_on
 	players_root.visible = match_on
 	cards_root.visible = match_on
+	opponent_cards_root.visible = match_on
 	card_vfx_root.visible = match_on
 	mystery_box.visible = table_props_on
 
@@ -1705,6 +1864,21 @@ func _normalize_room_stage_seats(seats: Array) -> void:
 		used_chars[cid] = true
 		_lobby_char_to_seat[cid] = i
 		_lobby_seat_char_ids[i] = cid
+		var is_ready_now := bool(s.get("ready", false))
+		var prev_cid := _prev_lobby_seat_chars[i] if i < _prev_lobby_seat_chars.size() else ""
+		var prev_ready := _prev_lobby_seat_ready[i] if i < _prev_lobby_seat_ready.size() else false
+		if _lineup_built and lineup_rigs.has(cid):
+			var lr: Dictionary = lineup_rigs[cid]
+			if prev_cid != "" and prev_cid != cid:
+				lr["react_kind"] = "enter"
+				lr["react_dur"] = 0.72
+				lr["react_t"] = 0.72
+			elif is_ready_now and not prev_ready and prev_cid == cid:
+				lr["react_kind"] = "ready"
+				lr["react_dur"] = 0.85
+				lr["react_t"] = 0.85
+		_prev_lobby_seat_chars[i] = cid
+		_prev_lobby_seat_ready[i] = is_ready_now
 	_lobby_seats = normalized
 
 func _snap_lineup_rigs_for_preset(preset: int) -> void:
@@ -1907,7 +2081,9 @@ func set_lineup_selected(char_id: String, trigger_reaction := true) -> void:
 				_hero_switch_t = 0.0
 	if lineup_rigs.has(char_id) and (trigger_reaction or changed):
 		var lr: Dictionary = lineup_rigs[char_id]
-		lr["react_t"] = float(lr.get("react_dur", 1.45))
+		lr["react_kind"] = "enter" if changed else "pick"
+		lr["react_dur"] = 0.85
+		lr["react_t"] = 0.85
 
 func set_lineup_hovered(char_id: String) -> void:
 	if char_id != "" and not GameCore.CHARACTERS.has(char_id):
@@ -2132,7 +2308,7 @@ func _tick_lineup_stage(dt: float) -> void:
 		r_root.visible = true
 
 		var is_sel: bool = is_home_hero and (str(cid) == _lineup_selected_id)
-		var is_hov: bool = false
+		var is_hov: bool = (str(cid) == _lineup_hovered_id and _lineup_hovered_id != "")
 		var lobby_seat_idx := int(_lobby_char_to_seat.get(cid, -1)) if is_room_stage else -1
 		var lobby_is_human := false
 		var lobby_is_ready := false
@@ -2156,13 +2332,17 @@ func _tick_lineup_stage(dt: float) -> void:
 		if is_room_stage:
 			step_tgt = 0.72 if (lobby_is_human and (lobby_is_ready or lobby_is_host)) else (0.32 if lobby_is_human else -0.30)
 		var hov_tgt := 1.0 if is_hov else 0.0
+		var ready_tgt := 1.0 if (is_room_stage and lobby_is_ready) else 0.0
 		lr["cur_step"] = lerpf(float(lr["cur_step"]), step_tgt, 1.0 - exp(-dt * 6.5))
 		lr["cur_hover"] = lerpf(float(lr["cur_hover"]), hov_tgt, 1.0 - exp(-dt * 8.0))
+		lr["cur_ready"] = lerpf(float(lr.get("cur_ready", 0.0)), ready_tgt, 1.0 - exp(-dt * 5.8))
 		var step_f: float = float(lr["cur_step"])
 		var hov_f: float = float(lr["cur_hover"])
+		var ready_f: float = float(lr["cur_ready"])
 
 		var react_t := float(lr.get("react_t", 0.0))
-		var react_dur := maxf(0.1, float(lr.get("react_dur", 1.45)))
+		var react_dur := maxf(0.1, float(lr.get("react_dur", 0.85)))
+		var react_kind := str(lr.get("react_kind", "pick"))
 		var react_env := 0.0
 		var react_u := 0.0
 		if react_t > 0.0:
@@ -2170,17 +2350,17 @@ func _tick_lineup_stage(dt: float) -> void:
 			lr["react_t"] = react_t
 			var react_elapsed := react_dur - react_t
 			react_u = clampf(react_elapsed / react_dur, 0.0, 1.0)
-			react_env = _trapezoid_beat(react_elapsed, 0.20, 0.68, 0.57)
+			react_env = _trapezoid_beat(react_elapsed, react_dur * 0.18, react_dur * 0.44, react_dur * 0.38)
 
 		var hop_y := 0.0
-		if cid == "clucky" and react_t > 0.0 and react_u < 0.34:
-			hop_y = sin((react_u / 0.34) * PI) * 0.065
+		if cid == "clucky" and react_t > 0.0 and react_u < 0.40:
+			hop_y = sin((react_u / 0.40) * PI) * 0.072
 
 		var pos_k := 1.0 - exp(-dt * 8.0)
 		if is_home_hero:
 			var enter_e := _ease_in_out_cubic(_hero_switch_t)
-			var goal_root_pos := HOME_HERO_CHAR_POS + Vector3(0.0, hop_y, 0.0)
-			var goal_root_rot_y := lerpf(HOME_HERO_CHAR_ROT_Y + 0.34, HOME_HERO_CHAR_ROT_Y, enter_e) + sin(elapsed * 0.32) * 0.025
+			var goal_root_pos := HOME_HERO_CHAR_POS + Vector3(0.0, hop_y, hov_f * 0.04)
+			var goal_root_rot_y := lerpf(HOME_HERO_CHAR_ROT_Y + 0.34, HOME_HERO_CHAR_ROT_Y, enter_e) + sin(elapsed * 0.28) * 0.022
 			var s_val := lerpf(0.94, 1.0, enter_e)
 			r_root.position = r_root.position.lerp(goal_root_pos, pos_k)
 			r_root.rotation.y = lerp_angle(r_root.rotation.y, goal_root_rot_y, pos_k)
@@ -2193,49 +2373,100 @@ func _tick_lineup_stage(dt: float) -> void:
 				var lt: Dictionary = LOBBY_SLOT_TRANSFORMS[lobby_seat_idx]
 				base_pos = lt["pos"]
 				base_rot_y = float(lt["rot_y"])
-			var fwd_z := step_f * 0.25 + hov_f * 0.05
+			var fwd_z := step_f * 0.25 + hov_f * 0.06
+			var enter_spin := sin(clampf(react_u, 0.0, 1.0) * PI) * 0.28 if (react_kind == "enter" and react_t > 0.0) else 0.0
 			var goal_root_pos := base_pos + Vector3(0.0, hop_y, fwd_z)
 			var turn_blend := clampf(step_f, 0.0, 1.0) * 0.55
-			var goal_root_rot_y := lerpf(base_rot_y, base_rot_y * 0.35, turn_blend)
+			var goal_root_rot_y := lerpf(base_rot_y, base_rot_y * 0.35, turn_blend) + enter_spin
 			r_root.position = r_root.position.lerp(goal_root_pos, pos_k)
 			r_root.rotation.y = lerp_angle(r_root.rotation.y, goal_root_rot_y, pos_k)
 			r_root.scale = r_root.scale.lerp(Vector3.ONE, pos_k)
 
 		# Lighting contrast:
 		# - HOME_HERO: warm bright key fill on single hero
-		# - ROOM_STAGE: human seats brightly warm-lit (ready pops), AI seats dimmer moody silhouette, voice adds glow!
-		var target_fill := 0.78 if is_home_hero else 0.10
+		# - ROOM_STAGE: human seats brightly warm-lit (ready pops), AI seats dimmer moody silhouette, hover/voice boost!
+		var target_fill := (0.78 + hov_f * 0.20) if is_home_hero else (0.10 + hov_f * 0.24)
 		if is_room_stage:
 			if lobby_is_human and (lobby_is_ready or lobby_is_host):
-				target_fill = 0.78 + lobby_rms * 0.36
+				target_fill = 0.80 + lobby_rms * 0.36 + hov_f * 0.16 + react_env * 0.25
 			elif lobby_is_human:
-				target_fill = 0.52 + lobby_rms * 0.32
+				target_fill = 0.54 + lobby_rms * 0.32 + hov_f * 0.18 + react_env * 0.20
 			else:
-				target_fill = 0.08
+				target_fill = 0.10 + hov_f * 0.20
 		fill.light_energy = lerpf(fill.light_energy, target_fill, 1.0 - exp(-dt * 7.0))
 
 		if skel == null:
 			continue
 
-		# Full-body standing idle + selection gesture (calmer silhouette sway for AI seats in ROOM_STAGE)
-		var idle_scale := 0.58 if (is_room_stage and not lobby_is_human) else 1.0
+		# --- PERSONALITY STANDING STANCES (Contrapposto Legs + Clavicles + Analytical 2-Bone Arm IK + Ear/Comb Twitches) ---
+		var idle_scale := 0.62 if (is_room_stage and not lobby_is_human) else 1.0
 		var has_chest := bones.has("Chest")
-		var breath := sin(elapsed * (0.32 if cid == "clucky" else 0.25) * TAU + off)
+		var b_hz := 0.52 if cid == "clucky" else (0.28 if cid == "don-porky" else (0.22 if cid == "deadpan-shiba" else 0.26))
+		var breath := sin(elapsed * b_hz * TAU + off)
 		var sway := sin(elapsed * 0.16 * TAU + off) * idle_scale
+
+		# Periodic natural ear/comb twitch timer
+		var et_t := float(lr.get("ear_twitch_t", 0.0))
+		var ear_twitch := 0.0
+		var ear_twitch_side := float(lr.get("ear_twitch_side", 1.0))
+		if et_t > 0.0:
+			et_t = maxf(0.0, et_t - dt)
+			lr["ear_twitch_t"] = et_t
+			ear_twitch = sin((et_t / 0.24) * PI)
+		else:
+			var et_cd := float(lr.get("ear_twitch_timer", 3.0)) - dt
+			if et_cd <= 0.0:
+				lr["ear_twitch_t"] = 0.24
+				lr["ear_twitch_side"] = -1.0 if randf() < 0.5 else 1.0
+				lr["ear_twitch_timer"] = randf_range(4.8, 8.2) if cid == "deadpan-shiba" else randf_range(2.2, 4.8)
+			else:
+				lr["ear_twitch_timer"] = et_cd
+
+		# Clucky snappy bird head-cock saccades every 1.8-3.0s
+		if cid == "clucky":
+			var sac_cd := float(lr.get("clucky_saccade_timer", 2.0)) - dt
+			if sac_cd <= 0.0:
+				lr["clucky_saccade_timer"] = randf_range(1.7, 3.0)
+				if absf(float(lr.get("clucky_saccade_yaw", 0.0))) > 0.10:
+					lr["clucky_saccade_yaw"] = 0.0
+					lr["clucky_saccade_roll"] = 0.0
+				else:
+					var sgn := -1.0 if randf() < 0.5 else 1.0
+					lr["clucky_saccade_yaw"] = sgn * randf_range(0.24, 0.40) * idle_scale
+					lr["clucky_saccade_roll"] = -sgn * randf_range(0.12, 0.20) * idle_scale
+			else:
+				lr["clucky_saccade_timer"] = sac_cd
+			var sac_k := 1.0 - exp(-dt * 18.0)
+			lr["clucky_cur_yaw"] = lerpf(float(lr.get("clucky_cur_yaw", 0.0)), float(lr.get("clucky_saccade_yaw", 0.0)), sac_k)
+			lr["clucky_cur_roll"] = lerpf(float(lr.get("clucky_cur_roll", 0.0)), float(lr.get("clucky_saccade_roll", 0.0)), sac_k)
+
 		var hips_rot := Vector3.ZERO
-		var spine_rot := Vector3(breath * 0.018, 0.0, sway * 0.015)
-		var chest_rot := Vector3(breath * 0.020, 0.0, -sway * 0.012)
+		var spine_rot := Vector3(breath * 0.016, 0.0, sway * 0.012)
+		var chest_rot := Vector3(breath * 0.018, 0.0, -sway * 0.010)
 		var neck_rot := Vector3.ZERO
 		var head_rot := Vector3.ZERO
 		var neck_stretch := 1.0
-		var arm_l_rot := Vector3(0.03, 0.0, 0.02)
-		var arm_r_rot := Vector3(0.03, 0.0, -0.02)
-		var fore_l_rot := Vector3(-0.08, 0.0, 0.0)
-		var fore_r_rot := Vector3(-0.08, 0.0, 0.0)
+		var sh_l_rot := Vector3(0.0, 0.0, -0.05)
+		var sh_r_rot := Vector3(0.0, 0.0, 0.05)
+		var hand_l_rot := Vector3(0.10, 0.0, 0.08)
+		var hand_r_rot := Vector3(0.10, 0.0, -0.08)
 		var thigh_l_rot := Vector3.ZERO
 		var thigh_r_rot := Vector3.ZERO
 		var shin_l_rot := Vector3.ZERO
 		var shin_r_rot := Vector3.ZERO
+		var foot_l_rot := Vector3.ZERO
+		var foot_r_rot := Vector3.ZERO
+
+		# Skeleton anatomical anchors for proportional 2-bone IK standing stances
+		var hips_gpos: Vector3 = bones["Hips"]["grest_pos"] if bones.has("Hips") else Vector3(0.0, 0.78, 0.0)
+		var chest_gpos: Vector3 = bones["Chest"]["grest_pos"] if bones.has("Chest") else Vector3(0.0, 1.15, 0.0)
+		var head_gpos: Vector3 = bones["Head"]["grest_pos"] if bones.has("Head") else Vector3(0.0, 1.42, 0.0)
+		var sh_l_gpos: Vector3 = bones["UpperArm_L"]["grest_pos"] if bones.has("UpperArm_L") else Vector3(0.24, 1.24, 0.0)
+		var sh_w: float = maxf(0.16, absf(sh_l_gpos.x))
+		var wrist_l_tgt := hips_gpos + Vector3(sh_w * 0.96, 0.04, 0.06)
+		var wrist_r_tgt := hips_gpos + Vector3(-sh_w * 0.96, 0.04, 0.06)
+		var pole_l := Vector3(0.88, -0.42, -0.22)
+		var pole_r := Vector3(-0.88, -0.42, -0.22)
 
 		var tgt: Dictionary = lr["expr_tgt"]
 		for k in EXPR_KEYS:
@@ -2244,53 +2475,123 @@ func _tick_lineup_stage(dt: float) -> void:
 		var active_step := clampf(step_f, 0.0, 1.0)
 		match cid:
 			"don-porky":
-				# Confident mob-boss belly sway, cocky smirk, puffs chest & double chin-nod on pick!
-				hips_rot = Vector3(-0.02, sway * 0.06, sway * 0.035)
-				spine_rot = Vector3(-0.05 + breath * 0.022 - 0.10 * react_env, sway * 0.04, -sway * 0.02)
-				chest_rot = Vector3(-0.04 + breath * 0.025 - 0.08 * react_env, 0.0, 0.0)
-				head_rot = Vector3(-0.05 + sin(react_u * TAU * 1.5) * 0.10 * react_env, -sway * 0.08, 0.06 * active_step)
-				arm_l_rot = Vector3(-0.04 - 0.12 * react_env, 0.0, 0.14 + 0.08 * react_env)
-				arm_r_rot = Vector3(-0.04 - 0.34 * react_env, 0.0, -0.14 - 0.12 * react_env)
-				fore_l_rot = Vector3(-0.14 - 0.12 * react_env, 0.0, 0.0)
-				fore_r_rot = Vector3(-0.14 - 0.45 * react_env, 0.0, 0.0)
-				tgt["smirk"] = 0.46 + 0.48 * react_env + 0.14 * active_step
+				# Wide grounded mob-boss stance: L hand planted on hip, R hand at waistcoat lapel/belly (grip_r=0.45), smug chin-up sway!
+				var lapel_tug := react_env * (1.0 if react_kind in ["ready", "pick", "enter"] else 0.7) + ready_f * 0.45
+				hips_rot = Vector3(-0.03, sway * 0.055 + 0.06, sway * 0.030)
+				spine_rot = Vector3(-0.06 + breath * 0.024 - 0.08 * react_env - 0.03 * ready_f, -0.04 + sway * 0.035, -sway * 0.02)
+				chest_rot = Vector3(-0.05 + breath * 0.026 - 0.07 * react_env, 0.0, 0.0)
+				head_rot = Vector3(-0.07 - 0.03 * hov_f + sin(react_u * TAU * 1.5) * 0.11 * react_env, -sway * 0.07 - 0.05 * active_step, 0.05 * active_step)
+				sh_l_rot = Vector3(0.0, 0.0, -0.07 + 0.05 * react_env)
+				sh_r_rot = Vector3(-0.04 * lapel_tug, 0.0, 0.07 - 0.08 * lapel_tug)
+				# Wide grounded stance (feet +14% wider, slight turnout)
+				thigh_l_rot = Vector3(-0.07, 0.08, 0.11)
+				thigh_r_rot = Vector3(0.05, -0.08, -0.10)
+				shin_l_rot = Vector3(0.09, 0.0, -0.04)
+				shin_r_rot = Vector3(0.05, 0.0, 0.04)
+				foot_l_rot = Vector3(-0.02, 0.14, 0.0)
+				foot_r_rot = Vector3(-0.06, -0.14, 0.0)
+				# L hand firmly on left hip; R hand hooked at waistcoat lapel / proud belly
+				wrist_l_tgt = hips_gpos + Vector3(sh_w * 0.88, 0.06 + 0.02 * ready_f, 0.06)
+				pole_l = Vector3(0.92, -0.32, -0.26)
+				var porky_r_rest := Vector3(-sh_w * 0.44, lerpf(hips_gpos.y + 0.14, chest_gpos.y - 0.06, 0.55), 0.25)
+				var porky_r_lapel := Vector3(-sh_w * 0.34, chest_gpos.y + 0.06, 0.23)
+				wrist_r_tgt = porky_r_rest.lerp(porky_r_lapel, clampf(lapel_tug, 0.0, 1.0))
+				pole_r = Vector3(-0.90, -0.36, -0.14)
+				hand_l_rot = Vector3(0.18, 0.0, -0.32)
+				hand_r_rot = Vector3(0.24, 0.14, 0.20)
+				tgt["grip_r"] = lerpf(0.45, 0.78, clampf(lapel_tug, 0.0, 1.0))
+				tgt["smirk"] = 0.48 + 0.44 * react_env + 0.14 * active_step + 0.12 * hov_f + 0.10 * ready_f
 				tgt["jaw_open"] = 0.14 * react_env
 			"clucky":
-				# Neurotic goofy rooster: twitchy periodic glance left/right, startling double-take & wing flap on pick!
-				var glance_wave := sin(elapsed * 0.38 + off)
-				var glance_step := (_smoothstep(0.55, 0.85, glance_wave) - _smoothstep(0.55, 0.85, -glance_wave)) * idle_scale
-				spine_rot = Vector3(0.05 + breath * 0.020 - 0.12 * react_env, glance_step * 0.06, 0.03 * sin(elapsed * 1.1 + off) * idle_scale)
-				neck_rot = Vector3(0.06 - 0.12 * react_env, glance_step * 0.24, -glance_step * 0.08)
-				head_rot = Vector3(-0.04 - 0.14 * react_env, glance_step * 0.32 + sin(react_u * TAU * 2.0) * 0.22 * react_env, 0.12 * (1.0 - active_step) - 0.16 * react_env)
-				neck_stretch = 1.0 + 0.14 * react_env + 0.04 * absf(glance_step)
-				var flap := sin(react_u * TAU * 3.0) * react_env
-				arm_l_rot = Vector3(-0.08, 0.0, 0.18 + 0.32 * react_env + 0.16 * flap)
-				arm_r_rot = Vector3(-0.08, 0.0, -0.18 - 0.32 * react_env - 0.16 * flap)
-				fore_l_rot = Vector3(-0.22 - 0.25 * react_env, 0.0, 0.0)
-				fore_r_rot = Vector3(-0.22 - 0.25 * react_env, 0.0, 0.0)
-				tgt["panic"] = 0.26 + 0.56 * react_env
-				tgt["shock"] = 0.52 * react_env
+				# Slight 8-deg (0.14 rad) nervous crouch, elbows winged & twitchy hands tucked near chest, snappy bird head-cocks + comb bob!
+				var sac_yaw := float(lr.get("clucky_cur_yaw", 0.0))
+				var sac_roll := float(lr.get("clucky_cur_roll", 0.0))
+				var jitter_x := sin(elapsed * 14.0 + off) * 0.005 * idle_scale
+				hips_rot = Vector3(0.06, 0.0, sway * 0.025)
+				spine_rot = Vector3(0.11 + breath * 0.024 - 0.12 * react_env + 0.04 * ready_f, sac_yaw * 0.15, 0.025 * sin(elapsed * 1.1 + off) * idle_scale)
+				chest_rot = Vector3(0.07 + breath * 0.022 - 0.10 * react_env, sac_yaw * 0.12, 0.0)
+				neck_rot = Vector3(0.08 - 0.14 * react_env, sac_yaw * 0.42, -sac_roll * 0.35)
+				head_rot = Vector3(-0.06 - 0.14 * react_env - 0.04 * hov_f, sac_yaw * 0.58 + sin(react_u * TAU * 2.0) * 0.24 * react_env, sac_roll + 0.08 * (1.0 - active_step) - 0.14 * react_env)
+				neck_stretch = 1.0 + 0.15 * react_env + 0.04 * absf(sac_yaw)
+				sh_l_rot = Vector3(0.04, 0.0, 0.11 + 0.10 * react_env)
+				sh_r_rot = Vector3(0.04, 0.0, -0.11 - 0.10 * react_env)
+				# 8-deg nervous crouch (feet level on floor!)
+				thigh_l_rot = Vector3(-0.14 - 0.04 * ready_f, 0.04, 0.05)
+				thigh_r_rot = Vector3(-0.14 - 0.04 * ready_f, -0.04, -0.05)
+				shin_l_rot = Vector3(0.28 + 0.08 * ready_f, 0.0, 0.0)
+				shin_r_rot = Vector3(0.28 + 0.08 * ready_f, 0.0, 0.0)
+				foot_l_rot = Vector3(-0.13, 0.08, 0.0)
+				foot_r_rot = Vector3(-0.13, -0.08, 0.0)
+				# Elbows winged out, twitchy hands tucked near chest (and wing-flap outward during pick/ready!)
+				var flap := sin(react_u * TAU * 2.5) * react_env
+				var cluck_l_rest := Vector3(sh_w * 0.72 + jitter_x, chest_gpos.y - 0.10 + breath * 0.014, 0.19)
+				var cluck_r_rest := Vector3(-sh_w * 0.72 - jitter_x, chest_gpos.y - 0.10 + breath * 0.014, 0.19)
+				wrist_l_tgt = cluck_l_rest + Vector3(0.14 * react_env + 0.07 * flap, 0.08 * react_env + 0.06 * flap, -0.04 * react_env)
+				wrist_r_tgt = cluck_r_rest + Vector3(-0.14 * react_env - 0.07 * flap, 0.08 * react_env + 0.06 * flap, -0.04 * react_env)
+				pole_l = Vector3(0.95, -0.18, -0.18)
+				pole_r = Vector3(-0.95, -0.18, -0.18)
+				hand_l_rot = Vector3(0.32, 0.0, 0.18)
+				hand_r_rot = Vector3(0.32, 0.0, -0.18)
+				tgt["grip_r"] = 0.34 + 0.25 * ready_f
+				tgt["panic"] = 0.26 + 0.54 * react_env + 0.10 * ready_f
+				tgt["shock"] = 0.48 * react_env
 			"madame-foxy":
-				# Sassy feline hip-cock, sleek shoulder poise, coy head tilt & mischievous wink/smirk on pick!
-				hips_rot = Vector3(0.0, -0.08 + sway * 0.05, 0.06 + sway * 0.03)
-				spine_rot = Vector3(-0.03 + breath * 0.016, 0.06 - 0.10 * react_env, -0.05 - sway * 0.02)
-				chest_rot = Vector3(-0.02 + breath * 0.018, 0.06 - 0.14 * react_env, -0.03)
-				head_rot = Vector3(0.02 + 0.06 * react_env, -0.08 + 0.14 * react_env, -0.10 - 0.10 * react_env)
-				arm_l_rot = Vector3(-0.06, 0.0, 0.12 + 0.16 * active_step)
-				fore_l_rot = Vector3(-0.24 - 0.22 * active_step, 0.0, -0.12 * active_step)
-				arm_r_rot = Vector3(-0.08 - 0.18 * react_env, 0.0, -0.08 - 0.10 * react_env)
-				fore_r_rot = Vector3(-0.18 - 0.32 * react_env, 0.0, 0.0)
-				tgt["smirk"] = 0.62 + 0.34 * react_env + 0.12 * active_step
+				# Classic S-curve contrapposto hip-cock (weight on R leg, soft L knee 12 deg, L foot 14 deg turnout),
+				# L hand planted on popped hip via IK + R hand poised gracefully near waist/collar, feline head tilt + smirk!
+				hips_rot = Vector3(-0.02, -0.10 + sway * 0.04, 0.085 + sway * 0.025)
+				spine_rot = Vector3(-0.04 + breath * 0.016, 0.08 - 0.08 * react_env, -0.065 - sway * 0.02)
+				chest_rot = Vector3(-0.03 + breath * 0.018, 0.07 - 0.12 * react_env + 0.05 * ready_f, -0.04)
+				head_rot = Vector3(0.02 + 0.06 * react_env - 0.03 * hov_f, -0.10 + 0.15 * react_env, -0.12 - 0.08 * react_env)
+				sh_l_rot = Vector3(0.0, 0.0, -0.07)
+				sh_r_rot = Vector3(-0.03, 0.0, 0.04 + 0.05 * react_env)
+				# Contrapposto legs: straight supporting R leg, soft bent L knee (12 deg) + L foot 14 deg turnout!
+				thigh_r_rot = Vector3(0.03, -0.04, -0.05)
+				shin_r_rot = Vector3(0.02, 0.0, 0.02)
+				foot_r_rot = Vector3(-0.03, -0.06, 0.0)
+				thigh_l_rot = Vector3(-0.16, 0.07, 0.08)
+				shin_l_rot = Vector3(0.21, 0.0, -0.04)
+				foot_l_rot = Vector3(-0.05, 0.24, 0.0)
+				# L hand planted squarely on popped left hip; R hand gracefully poised near waist/collar (lifts in coy flourish on ready/pick!)
+				wrist_l_tgt = hips_gpos + Vector3(sh_w * 0.90, 0.06, 0.03)
+				pole_l = Vector3(0.94, -0.28, -0.24)
+				var foxy_r_rest := Vector3(-sh_w * 0.62, chest_gpos.y - 0.11, 0.22)
+				var foxy_r_poise := Vector3(-sh_w * 0.42, chest_gpos.y + 0.08, 0.25)
+				var r_lift := clampf(react_env + ready_f * 0.42 + hov_f * 0.20, 0.0, 1.0)
+				wrist_r_tgt = foxy_r_rest.lerp(foxy_r_poise, r_lift)
+				pole_r = Vector3(-0.78, -0.52, -0.10)
+				hand_l_rot = Vector3(0.16, 0.0, -0.34)
+				hand_r_rot = Vector3(0.28 + 0.18 * react_env, -0.14, 0.18)
+				tgt["grip_r"] = 0.24
+				tgt["smirk"] = 0.56 + 0.36 * react_env + 0.14 * active_step + 0.12 * hov_f
 			"deadpan-shiba":
-				# Meme-worthy stone-cold detective: ultra-still upright posture, slow unbothered side-eye, single deadpan nod on pick!
-				var side_eye := _smoothstep(0.68, 0.92, sin(elapsed * 0.26 + off)) * idle_scale
-				spine_rot = Vector3(0.01 + breath * 0.010, 0.0, 0.0)
-				head_rot = Vector3(0.14 * sin(clampf(react_u * 1.4, 0.0, 1.0) * PI) * react_env, -0.24 * side_eye * (1.0 - active_step), -0.03 * react_env)
-				arm_l_rot = Vector3(0.02, 0.0, 0.04)
-				arm_r_rot = Vector3(0.02, 0.0, -0.04)
-				fore_l_rot = Vector3(-0.08, 0.0, 0.0)
-				fore_r_rot = Vector3(-0.08, 0.0, 0.0)
-				tgt["smirk"] = 0.18 * react_env
+				# 3/4 noir detective stance: L hand tucked at trench-coat pocket + R hand adjusting fedora brim / chin via IK,
+				# half-lidded stoic gaze (blink >= 0.22) + rare glacial ear-flick!
+				var side_eye := _smoothstep(0.68, 0.92, sin(elapsed * 0.24 + off)) * idle_scale
+				var brim_tip := clampf(react_env + ready_f * 0.38, 0.0, 1.0)
+				hips_rot = Vector3(0.0, 0.16, -0.02)
+				spine_rot = Vector3(0.015 + breath * 0.009, -0.06, 0.015)
+				chest_rot = Vector3(0.01 + breath * 0.009, -0.06, 0.01)
+				head_rot = Vector3(0.03 + 0.14 * sin(clampf(react_u * 1.4, 0.0, 1.0) * PI) * react_env, -0.06 - 0.22 * side_eye * (1.0 - active_step) + 0.06 * hov_f, -0.03 * react_env)
+				sh_l_rot = Vector3(0.0, 0.0, -0.05)
+				sh_r_rot = Vector3(-0.06 * brim_tip, 0.0, 0.05 - 0.06 * brim_tip)
+				# Grounded 3/4 noir detective stance with subtle 6-deg turnout
+				thigh_l_rot = Vector3(-0.05, 0.06, 0.05)
+				thigh_r_rot = Vector3(0.05, -0.06, -0.05)
+				shin_l_rot = Vector3(0.06, 0.0, 0.0)
+				shin_r_rot = Vector3(0.03, 0.0, 0.0)
+				foot_l_rot = Vector3(-0.01, 0.11, 0.0)
+				foot_r_rot = Vector3(-0.04, -0.10, 0.0)
+				# L hand tucked at trench-coat pocket; R hand grazing chin/collar -> tipping fedora brim on ready/pick!
+				wrist_l_tgt = hips_gpos + Vector3(sh_w * 0.86, -0.05, 0.09)
+				pole_l = Vector3(0.76, -0.58, -0.22)
+				var shiba_r_chin := Vector3(-sh_w * 0.42, chest_gpos.y + 0.10, 0.22)
+				var shiba_r_brim := Vector3(-sh_w * 0.48, head_gpos.y + 0.10, 0.19)
+				wrist_r_tgt = shiba_r_chin.lerp(shiba_r_brim, brim_tip)
+				pole_r = Vector3(-0.74, -0.52, 0.16)
+				hand_l_rot = Vector3(0.14, 0.0, -0.16)
+				hand_r_rot = Vector3(0.20, 0.10, 0.16)
+				tgt["grip_r"] = lerpf(0.36, 0.62, brim_tip)
+				tgt["smirk"] = 0.16 * react_env + 0.08 * hov_f
 
 		# Room Stage live voice speaking head-nod & jaw lip-sync feedback
 		if is_room_stage and lobby_rms > 0.04:
@@ -2299,7 +2600,7 @@ func _tick_lineup_stage(dt: float) -> void:
 			head_rot.x += sin(elapsed * 10.5 + off) * 0.055 * lobby_rms
 			head_rot.z += cos(elapsed * 7.2 + off) * 0.035 * lobby_rms
 
-		# Apply standing pose bones cleanly (keeping feet planted solidly on floorboards!)
+		# Apply standing torso, clavicles, head & legs BEFORE solving 2-bone Arm IK so shoulders are posed accurately!
 		_set_bone_euler(skel, bones, "Hips", hips_rot)
 		if has_chest:
 			_set_bone_euler(skel, bones, "Spine", spine_rot)
@@ -2308,36 +2609,45 @@ func _tick_lineup_stage(dt: float) -> void:
 			_set_bone_euler(skel, bones, "Spine", spine_rot + chest_rot)
 		_set_bone_euler(skel, bones, "Neck", neck_rot, Vector3(1.0, neck_stretch, 1.0))
 		_set_bone_euler(skel, bones, "Head", head_rot)
-		_set_bone_skeleton_euler(skel, bones, "UpperArm_L", arm_l_rot)
-		_set_bone_skeleton_euler(skel, bones, "UpperArm_R", arm_r_rot)
-		_set_bone_euler(skel, bones, "ForeArm_L", fore_l_rot)
-		_set_bone_euler(skel, bones, "ForeArm_R", fore_r_rot)
-		_set_bone_euler(skel, bones, "Hand_L", Vector3.ZERO)
-		_set_bone_euler(skel, bones, "Hand_R", Vector3.ZERO)
+		_set_bone_skeleton_euler(skel, bones, "Shoulder_L", sh_l_rot)
+		_set_bone_skeleton_euler(skel, bones, "Shoulder_R", sh_r_rot)
+
 		if bool(lr.get("has_legs", false)):
-			# Tiny counter-knee soften during Clucky's hop or Porky's sway
 			if hop_y > 0.002:
-				thigh_l_rot = Vector3(-0.22, 0.04, 0.0)
-				thigh_r_rot = Vector3(-0.22, -0.04, 0.0)
-				shin_l_rot = Vector3(0.42, 0.0, 0.0)
-				shin_r_rot = Vector3(0.42, 0.0, 0.0)
+				thigh_l_rot = Vector3(-0.24, 0.04, 0.04)
+				thigh_r_rot = Vector3(-0.24, -0.04, -0.04)
+				shin_l_rot = Vector3(0.44, 0.0, 0.0)
+				shin_r_rot = Vector3(0.44, 0.0, 0.0)
+				foot_l_rot = Vector3(0.12, 0.0, 0.0)
+				foot_r_rot = Vector3(0.12, 0.0, 0.0)
 			_set_bone_skeleton_euler(skel, bones, "Thigh_L", thigh_l_rot)
 			_set_bone_skeleton_euler(skel, bones, "Thigh_R", thigh_r_rot)
 			_set_bone_skeleton_euler(skel, bones, "Shin_L", shin_l_rot)
 			_set_bone_skeleton_euler(skel, bones, "Shin_R", shin_r_rot)
-			_set_bone_skeleton_euler(skel, bones, "Foot_L", Vector3.ZERO)
-			_set_bone_skeleton_euler(skel, bones, "Foot_R", Vector3.ZERO)
+			_set_bone_skeleton_euler(skel, bones, "Foot_L", foot_l_rot)
+			_set_bone_skeleton_euler(skel, bones, "Foot_R", foot_r_rot)
 
-		# Secondary ear/comb bounce
-		var ear_perk := float(tgt["shock"]) * 0.28 + float(tgt["smirk"]) * 0.06
-		_set_bone_skeleton_euler(skel, bones, "Ear_L", Vector3(-ear_perk * 0.4, 0.0, -ear_perk))
-		_set_bone_skeleton_euler(skel, bones, "Ear_R", Vector3(-ear_perk * 0.4, 0.0, ear_perk))
-		_set_bone_skeleton_euler(skel, bones, "Comb", Vector3(-0.18 * react_env, 0.0, sin(elapsed * 3.5 + off) * 0.08 * react_env))
+		# Solve both standing arms via analytical 2-bone IK (completely kills stiff A-pose!)
+		_solve_arm_ik(skel, bones, "L", wrist_l_tgt, 1.0, pole_l)
+		_solve_arm_ik(skel, bones, "R", wrist_r_tgt, 1.0, pole_r)
+		_set_bone_euler(skel, bones, "Hand_L", hand_l_rot)
+		_set_bone_euler(skel, bones, "Hand_R", hand_r_rot)
 
-		# Natural blink + Madame Foxy coy selection wink
+		# Secondary periodic ear/comb twitches & bounce
+		var ear_perk := float(tgt["shock"]) * 0.28 + float(tgt["smirk"]) * 0.06 + hov_f * 0.08
+		var tw_l := ear_twitch * 0.22 if ear_twitch_side > 0.0 else ear_twitch * 0.05
+		var tw_r := ear_twitch * 0.22 if ear_twitch_side < 0.0 else ear_twitch * 0.05
+		_set_bone_skeleton_euler(skel, bones, "Ear_L", Vector3(-ear_perk * 0.4 - tw_l * 0.35, 0.0, -ear_perk - tw_l))
+		_set_bone_skeleton_euler(skel, bones, "Ear_R", Vector3(-ear_perk * 0.4 - tw_r * 0.35, 0.0, ear_perk + tw_r))
+		var comb_bob := sin(elapsed * 4.2 + off) * 0.055 * idle_scale + ear_twitch * 0.14
+		_set_bone_skeleton_euler(skel, bones, "Comb", Vector3(-0.18 * react_env - comb_bob * 0.5, 0.0, comb_bob + sin(elapsed * 3.5 + off) * 0.08 * react_env))
+
+		# Natural blink + Clucky faster double-blinks + Deadpan Shiba half-lidded baseline + Madame Foxy coy wink!
 		var blink_v := _step_character_blink(lr, dt, float(tgt["shock"]) > 0.45)
-		if cid == "madame-foxy" and react_t > 0.0 and react_u >= 0.24 and react_u <= 0.56:
-			blink_v = maxf(blink_v, sin(((react_u - 0.24) / 0.32) * PI) * 0.72)
+		if cid == "deadpan-shiba":
+			blink_v = maxf(blink_v, 0.22)
+		if cid == "madame-foxy" and react_t > 0.0 and react_u >= 0.22 and react_u <= 0.58:
+			blink_v = maxf(blink_v, sin(((react_u - 0.22) / 0.36) * PI) * 0.74)
 		tgt["blink"] = blink_v
 
 		var cur: Dictionary = lr["expr_cur"]
@@ -2362,12 +2672,37 @@ func setup_players(players: Array) -> void:
 	_fp_social_pitch = 0.0
 	_fp_social_roll = 0.0
 	_fp_arc_t = 1.0
+	_fp_relief_exhale_t = 0.0
+	_hitstop_timer = 0.0
+	_lamp_sway_angle = Vector2.ZERO
+	_lamp_sway_vel = Vector2.ZERO
+	_table_jolt_t = 0.0
+	_table_jolt_amp = 0.0
+	_cam_trauma = 0.0
+	_cam_trauma_pitch = 0.0
+	_cam_trauma_roll = 0.0
+	_cam_trauma_vel_p = 0.0
+	_cam_trauma_vel_r = 0.0
+	_local_voice_rms_target = 0.0
+	_local_voice_rms_cur = 0.0
+	_active_speaker_pid = ""
+	_prev_snipe_highlight_id = ""
+	_prev_draft_use_swap = false
 	fp_death_smoke.emitting = false
 	for ch in card_vfx_root.get_children():
 		ch.queue_free()
+	for ch in opponent_cards_root.get_children():
+		ch.queue_free()
+	opponent_table_cards.clear()
+	_pending_deal_slots.clear()
+	_pending_opp_deal_slots.clear()
+	_last_seat0_cards.clear()
+	_last_opp_card_counts.clear()
 	_flick_vfx_list.clear()
 	_deal_vfx_list.clear()
 	_deal_deck_node = null
+	_deal_deck_layers.clear()
+	_deal_deck_sink_t = -1.0
 	for ch in social_vfx_root.get_children():
 		ch.queue_free()
 	_smoke_puff_list.clear()
@@ -2678,6 +3013,20 @@ func setup_players(players: Array) -> void:
 			"shot_snap": 0.0,
 			"shot_flinch": 0.0,
 			"flinch_dir": 0.0,
+			"flinch_delay": 0.0,
+			"flinch_amp": 1.0,
+			"blank_relief_delay": 0.0,
+			"blank_relief_t": 0.0,
+			"dead_side_sign": -1.0,
+			"dead_gun_dropped": false,
+			"last_rw_skel": Vector3(-0.26, 0.94, 0.36),
+			"chips": int(p.get("chips", 0)),
+			"rent_amount": 600,
+			"bullet_odds": 1.0 / 6.0,
+			"dread_level": 0.0,
+			"dread_glance_timer": randf_range(4.2, 7.6),
+			"dread_glance_t": 0.0,
+			"buyer_glance_t": 0.0,
 			"phase_off": float(seat_i) * 1.45,
 		}
 
@@ -2694,10 +3043,13 @@ func _detach_revolver_to_world() -> void:
 	revolver.position = Vector3.ZERO
 	revolver.rotation = Vector3.ZERO
 	revolver.scale = Vector3.ONE
+	if revolver.has_method("set_table_rest"):
+		revolver.call("set_table_rest", false)
 	_revolver_attached_pid = ""
 	_revolver_in_fp = false
 	_fp_cam_drop = 0.0
 	_fp_cam_side = 0.0
+	_fp_relief_exhale_t = 0.0
 	fp_roulette_pivot.visible = false
 	fp_light.visible = false
 
@@ -2713,6 +3065,8 @@ func _attach_revolver_to_fp() -> void:
 	revolver.position = Vector3.ZERO
 	revolver.rotation = Vector3.ZERO
 	revolver.scale = Vector3.ONE
+	if revolver.has_method("set_table_rest"):
+		revolver.call("set_table_rest", false)
 	fp_roulette_pivot.visible = true
 	fp_light.visible = true
 	fp_raise_t = 0.0
@@ -2721,10 +3075,12 @@ func _attach_revolver_to_fp() -> void:
 	_fp_recoil = 0.0
 	_fp_head_roll = 0.0
 	_fp_head_pitch = 0.0
+	_fp_relief_exhale_t = 0.0
 	_fp_pos_cur = Vector3(0.34, -0.44, -0.48)
 	_fp_rot_cur = Vector3(0.24, -2.72, 0.28)
+	_fp_rot_q_cur = Quaternion.from_euler(_fp_rot_cur)
 	fp_roulette_pivot.position = _fp_pos_cur
-	fp_roulette_pivot.rotation = _fp_rot_cur
+	fp_roulette_pivot.basis = Basis(_fp_rot_q_cur)
 	_revolver_in_fp = true
 
 func _attach_revolver_to_hand(pid: String) -> void:
@@ -2943,9 +3299,16 @@ func trigger_smoke(pid: String) -> void:
 
 ## ---------- MULTIPLAYER VOICE LIP-SYNC, REMOTE HEAD-LOOK & SPATIAL AUDIO HEAD ANCHOR ----------
 func set_player_voice_level(pid: String, rms: float) -> void:
+	if pid == "p0":
+		set_local_voice_rms(rms)
+		return
 	if not char_rigs.has(pid):
 		return
 	char_rigs[pid]["voice_rms_target"] = clampf(rms, 0.0, 1.0)
+
+## Pipe Seat 0 local mic RMS so idle AI opponents subtly glance toward the human player when speaking!
+func set_local_voice_rms(rms: float) -> void:
+	_local_voice_rms_target = clampf(rms, 0.0, 1.0)
 
 func set_remote_look(pid: String, yaw: float, pitch: float) -> void:
 	if not char_rigs.has(pid):
@@ -3298,8 +3661,9 @@ func qa_pose_gun(pid: String, stage := "aim_temple") -> void:
 		var target_tf := _get_fp_gun_stage_pose(stage)
 		_fp_pos_cur = target_tf["pos"]
 		_fp_rot_cur = target_tf["rot"]
+		_fp_rot_q_cur = Quaternion.from_euler(_fp_rot_cur)
 		fp_roulette_pivot.position = _fp_pos_cur
-		fp_roulette_pivot.rotation = _fp_rot_cur
+		fp_roulette_pivot.basis = Basis(_fp_rot_q_cur)
 		return
 	if not char_rigs.has(pid):
 		return
@@ -3464,6 +3828,7 @@ func trigger_nearby_flinch(shooter_pid: String) -> void:
 		shooter_pos = SEATS[0]["pos"]
 	elif char_rigs.has(shooter_pid):
 		shooter_pos = char_rigs[shooter_pid]["root"].global_position
+	var idx := 0
 	for pid in char_rigs.keys():
 		if pid == shooter_pid:
 			continue
@@ -3472,7 +3837,32 @@ func trigger_nearby_flinch(shooter_pid: String) -> void:
 			continue
 		var local_shot: Vector3 = r["root"].to_local(shooter_pos)
 		r["flinch_dir"] = -1.0 if local_shot.x >= 0.0 else 1.0
-		set_mood(pid, "flinch_nearby", 1.35)
+		var cid: String = str(r["cid"])
+		var amp := 0.90
+		match cid:
+			"clucky": amp = 1.35
+			"madame-foxy": amp = 0.95
+			"don-porky": amp = 0.85
+			"deadpan-shiba": amp = 0.42
+		r["flinch_amp"] = amp
+		# Stagger reaction 0.03-0.10s per seat so bystanders never jerk identically on the same frame!
+		r["flinch_delay"] = clampf(0.03 + float(idx) * 0.028 + randf_range(0.0, 0.014), 0.03, 0.10)
+		idx += 1
+
+## Staggered bystander exhale/relief reaction when someone survives a blank click!
+func trigger_blank_relief(actor_pid: String) -> void:
+	if elapsed - _last_blank_relief_stamp < 0.20:
+		return
+	_last_blank_relief_stamp = elapsed
+	var idx := 0
+	for pid in char_rigs.keys():
+		if pid == actor_pid:
+			continue
+		var r: Dictionary = char_rigs[pid]
+		if str(r["mood"]) == "dead":
+			continue
+		r["blank_relief_delay"] = 0.06 + float(idx) * 0.04 + randf_range(0.0, 0.02)
+		idx += 1
 
 func trigger_card_flick(card_type: String, actor_pid: String = "p0") -> void:
 	var seat_i := _pid_to_seat(actor_pid)
@@ -3570,37 +3960,46 @@ func _clear_card_deal_vfx() -> void:
 		if is_instance_valid(node):
 			node.queue_free()
 	_deal_vfx_list.clear()
+	_pending_deal_slots.clear()
+	_pending_opp_deal_slots.clear()
 	if is_instance_valid(_deal_deck_node):
 		_deal_deck_node.queue_free()
 	_deal_deck_node = null
+	_deal_deck_layers.clear()
+	_deal_deck_sink_t = -1.0
 
-func _ensure_deal_deck(origin: Vector3) -> void:
+func _ensure_deal_deck(origin: Vector3, card_count := 5) -> void:
 	if is_instance_valid(_deal_deck_node):
-		_deal_deck_node.position = origin
-		return
+		_deal_deck_node.queue_free()
+	_deal_deck_layers.clear()
+	_deal_deck_sink_t = -1.0
 	var deck := Node3D.new()
 	deck.position = origin
 	var brass := Props3D._make_std_mat(Color(0.72, 0.56, 0.26), 0.36, 0.78)
 	var back_tex := load("res://assets/branding/logo-crest-badge.jpg") as Texture2D
 	var back_mat := Props3D._make_std_mat(Color(0.38, 0.14, 0.12), 0.50, 0.22, back_tex)
-	for k in range(5):
-		var y_k := 0.003 + float(k) * 0.0045
-		var card_b := Props3D._add_box(deck, Vector3(0.148, 0.004, 0.218), Vector3(0.0, y_k, 0.0), brass)
-		card_b.rotation.y = float(k - 2) * 0.025
+	var layers := clampi(maxi(5, card_count + 2), 5, 10)
+	for k in range(layers):
+		var layer_root := Node3D.new()
+		var y_k := 0.003 + float(k) * 0.0042
+		layer_root.position = Vector3(0.0, y_k, 0.0)
+		layer_root.rotation.y = float(k - 2) * 0.022
+		Props3D._add_box(layer_root, Vector3(0.148, 0.0038, 0.218), Vector3.ZERO, brass)
 		var top_p := MeshInstance3D.new()
 		var q := PlaneMesh.new()
 		q.size = Vector2(0.138, 0.208)
 		top_p.mesh = q
-		top_p.position = Vector3(0.0, y_k + 0.0024, 0.0)
-		top_p.rotation.y = card_b.rotation.y
+		top_p.position = Vector3(0.0, 0.0022, 0.0)
 		top_p.material_override = back_mat
-		deck.add_child(top_p)
+		layer_root.add_child(top_p)
+		deck.add_child(layer_root)
+		_deal_deck_layers.append(layer_root)
 	card_vfx_root.add_child(deck)
 	_deal_deck_node = deck
 
 ## Tactile 3D Card-Dealing Choreography: launches physical tarot cards from center felt deck
-## in staggered spinning arcs (0.40s flight, 0.14s stagger per seat) to every dealt player!
-## Accepts Array of {"pid": String, "seat": int, "card_type": String} (or bare pids/seats).
+## in staggered spinning arcs (0.40s flight, 0.13s stagger per seat) to every dealt player!
+## Tracks _pending_deal_slots so persistent TableCardNodes appear seamlessly upon landing (zero double-card ghosting!).
 func play_deal_cards_animation(deals: Array) -> void:
 	if deals.is_empty():
 		return
@@ -3609,34 +4008,52 @@ func play_deal_cards_animation(deals: Array) -> void:
 	# Place deck cleanly at center felt (offset left slightly if Mystery Box occupies dead-center)
 	var box_at_center := (mystery_box.position.x * mystery_box.position.x + mystery_box.position.z * mystery_box.position.z) < 0.09
 	var deck_origin := Vector3(-0.34, TABLE_Y + 0.006, 0.04) if box_at_center else Vector3(0.0, TABLE_Y + 0.006, -0.04)
-	_ensure_deal_deck(deck_origin)
+	_ensure_deal_deck(deck_origin, deals.size())
 
+	var existing_s0 := table_cards.size()
 	var seat_slot_counts: Dictionary = {}
 	for i in range(deals.size()):
 		var entry = deals[i]
 		var seat_i := 0
 		var ctype := "PEEK"
+		var explicit_slot := -1
 		if entry is Dictionary:
 			if entry.has("seat"):
 				seat_i = clampi(int(entry["seat"]), 0, SEATS.size() - 1)
 			elif entry.has("pid"):
 				seat_i = _pid_to_seat(entry["pid"])
 			ctype = str(entry.get("card_type", "PEEK"))
+			if entry.has("slot_idx"):
+				explicit_slot = clampi(int(entry["slot_idx"]), 0, 1)
 		else:
 			seat_i = _pid_to_seat(entry)
 
-		var slot_idx := int(seat_slot_counts.get(seat_i, 0))
-		seat_slot_counts[seat_i] = slot_idx + 1
-		if seat_i == 0 and table_cards.size() > 0:
-			# Match existing Seat 0 hand slot index when bonus card is dealt mid-night
-			slot_idx = mini(1, maxi(slot_idx, table_cards.size() - 1))
+		var local_dealt := int(seat_slot_counts.get(seat_i, 0))
+		seat_slot_counts[seat_i] = local_dealt + 1
+		var slot_idx := local_dealt
+		if explicit_slot >= 0:
+			slot_idx = explicit_slot
+		elif seat_i == 0:
+			# Fix mid-night bonus deal: if player already holds 1 card, land cleanly on slot 1 instead of overwriting slot 0!
+			slot_idx = mini(1, existing_s0 + local_dealt)
+		else:
+			var opp_existing := int(_last_opp_card_counts.get(seat_i, 0))
+			slot_idx = mini(1, opp_existing + local_dealt)
+
+		if seat_i == 0:
+			_pending_deal_slots[slot_idx] = true
+			if slot_idx < table_cards.size() and is_instance_valid(table_cards[slot_idx]):
+				table_cards[slot_idx].visible = false
+		else:
+			_pending_opp_deal_slots["%d:%d" % [seat_i, slot_idx]] = true
 
 		var landing := _get_deal_seat_landing(seat_i, slot_idx)
 		var card := Props3D.TableCardNode.new()
 		card.setup(ctype, slot_idx)
 		card.click_area.monitoring = false
 		card.click_area.monitorable = false
-		var start_p := deck_origin + Vector3(0.0, 0.024 + float(deals.size() - i) * 0.003, 0.0)
+		var top_y := 0.0042 * float(maxi(1, _deal_deck_layers.size() - i))
+		var start_p := deck_origin + Vector3(0.0, top_y + 0.005, 0.0)
 		card.position = start_p
 		card.base_pos = start_p
 		card.rotation = Vector3(PI, 0.0, 0.0) # starts face-down on deck
@@ -3653,18 +4070,20 @@ func play_deal_cards_animation(deals: Array) -> void:
 		_deal_vfx_list.append({
 			"node": card,
 			"light": land_light,
+			"card_index": i,
 			"seat": seat_i,
+			"slot_idx": slot_idx,
 			"card_type": ctype,
 			"start_pos": start_p,
 			"end_pos": landing["pos"],
 			"end_yaw": float(landing["yaw"]),
 			"face_up": bool(landing["face_up"]),
 			"tuck_dir": landing["tuck_dir"],
-			"delay": float(i) * 0.14,
+			"delay": float(i) * 0.13,
 			"t": 0.0,
 			"dur": 0.40,
-			"hold_dur": 0.55 if seat_i == 0 else 0.42,
-			"fade_dur": 0.28,
+			"hold_dur": 0.18,
+			"launched": false,
 			"landed": false,
 		})
 
@@ -3906,6 +4325,20 @@ func sync_from_core(core: GameCore, draft_use_swap: bool) -> void:
 					tag.modulate = Color(0.95, 0.90, 0.80)
 		if not p["alive"] and char_rigs.has(p["id"]):
 			char_rigs[p["id"]]["mood"] = "dead"
+		elif char_rigs.has(p["id"]):
+			var rig_p: Dictionary = char_rigs[p["id"]]
+			var p_chips := int(p.get("chips", 0))
+			var rent_amt := int(core.rent_amount)
+			var rem_ch := maxi(1, int(p.get("total_chambers", 6)) - int(p.get("shots_fired", 0)))
+			var b_odds := 1.0 / float(rem_ch)
+			rig_p["chips"] = p_chips
+			rig_p["rent_amount"] = rent_amt
+			rig_p["bullet_odds"] = b_odds
+			var broke_d := 0.58 if (rent_amt > 0 and p_chips < rent_amt) else (0.24 if (rent_amt > 0 and p_chips < int(float(rent_amt) * 1.25)) else 0.0)
+			var odds_d := clampf((b_odds - 0.19) * 1.35, 0.0, 0.78)
+			var raw_dread := clampf(maxf(broke_d, odds_d) + (0.22 if (broke_d > 0.30 and odds_d > 0.20) else 0.0), 0.0, 1.0)
+			var cid_d := str(rig_p["cid"])
+			rig_p["dread_level"] = clampf(raw_dread * (0.48 if cid_d == "deadpan-shiba" else (1.22 if cid_d == "clucky" else 1.0)), 0.0, 1.0)
 
 	# Update diegetic Rent Night 3D stamps directly over each seated opponent!
 	for pid in status_stamps_3d.keys():
@@ -3925,7 +4358,17 @@ func sync_from_core(core: GameCore, draft_use_swap: bool) -> void:
 
 	_sync_table_cards(core, draft_use_swap)
 
-	mystery_box.set_item(core.box.get("actual_item", "GOLD"))
+	# Show "BOMB" inside locally peeked box whenever human merchant arms draft_use_swap + crimson shudder!
+	var box_display_item := str(core.box.get("actual_item", "GOLD"))
+	var armed_local_swap := _human_is_merchant and draft_use_swap
+	if armed_local_swap:
+		box_display_item = "BOMB"
+	mystery_box.set_item(box_display_item)
+	if armed_local_swap and not _prev_draft_use_swap:
+		if mystery_box.has_method("trigger_swap_shudder"):
+			mystery_box.call("trigger_swap_shudder")
+		spawn_table_dust_puff(mystery_box.global_position, 0.50)
+	_prev_draft_use_swap = armed_local_swap
 	landlord_rent_mode = (core.phase == "RENT_COLLECTION")
 
 	var m_seat := int(core.get_player(core.merchant_id).get("seat", 0))
@@ -3981,8 +4424,14 @@ func sync_from_core(core: GameCore, draft_use_swap: bool) -> void:
 			mystery_box.slide_to(m_layout["box"], m_layout["rot_y"] + PI)
 			# Locally cracked open ONLY for the human player; opponents always see a closed box!
 			mystery_box.set_lid_mode("peek" if _human_is_merchant else "closed")
+			if mystery_box.has_method("set_peek_tilt"):
+				mystery_box.call("set_peek_tilt", 0.14 if _human_is_merchant else 0.0)
 			set_mood(core.merchant_id, "peek", 3.5)
-			_focus_heads(m_layout["pos"])
+			_focus_heads(m_layout["pos"], core.merchant_id)
+			# Active merchant looks down at the box instead of self-targeting own origin!
+			if char_rigs.has(core.merchant_id):
+				var m_box: Vector3 = m_layout["box"]
+				char_rigs[core.merchant_id]["look_target"] = Vector3(m_box.x, TABLE_Y + 0.16, m_box.z)
 
 		"BUYER_DECISION":
 			_detach_revolver_to_world()
@@ -3993,52 +4442,84 @@ func sync_from_core(core: GameCore, draft_use_swap: bool) -> void:
 			mystery_box.slide_to(b_layout["box"], b_layout["rot_y"] + PI)
 			# Locally cracked open ONLY when human used PEEK; other players always see a closed box!
 			mystery_box.set_lid_mode("peek" if human_knows else "closed")
+			if mystery_box.has_method("set_peek_tilt"):
+				mystery_box.call("set_peek_tilt", 0.14 if human_knows else 0.0)
 			if not _human_is_buyer and char_rigs.has(core.current_buyer_id) and char_rigs[core.current_buyer_id]["mood"] == "idle":
 				set_mood(core.current_buyer_id, "consider", 2.2)
-			_focus_heads(b_layout["pos"])
+			_focus_heads(b_layout["pos"], core.current_buyer_id)
+			# Active buyer looks at the box (and alternates glances toward merchant in _tick_character!)
+			if char_rigs.has(core.current_buyer_id):
+				var b_box: Vector3 = b_layout["box"]
+				char_rigs[core.current_buyer_id]["look_target"] = Vector3(b_box.x, TABLE_Y + 0.16, b_box.z)
 
 		"BOX_REVEAL":
 			_detach_revolver_to_world()
 			revolver.visible = false
 			mystery_box.slide_to(Vector3(0.0, TABLE_Y, -0.02), 0.0)
 			mystery_box.set_lid_mode("open")
+			if mystery_box.has_method("set_peek_tilt"):
+				mystery_box.call("set_peek_tilt", 0.0)
 			_focus_heads(Vector3(0.0, TABLE_Y + 0.2, 0.0))
 			if prev_phase != "BOX_REVEAL":
+				var rev_item := str(core.box.get("actual_item", "GOLD"))
+				if mystery_box.has_method("trigger_reveal_pop"):
+					mystery_box.call("trigger_reveal_pop", rev_item)
+				if rev_item == "BOMB":
+					trigger_visual_hitstop(0.055)
+					trigger_table_jolt(0.85)
+					_impulse_lamp_sway(0.34, 0.16)
+					add_camera_trauma(0.58, 0.032, -0.024)
+					spawn_table_dust_puff(Vector3(0.0, TABLE_Y + 0.02, -0.02), 1.15)
 				_trigger_reveal_reactions(core)
 
 		"SNIPE_TARGET":
 			_detach_revolver_to_world()
 			mystery_box.slide_to(Vector3(-0.42, TABLE_Y, -0.18), 0.45)
 			mystery_box.set_lid_mode("closed")
+			if mystery_box.has_method("set_peek_tilt"):
+				mystery_box.call("set_peek_tilt", 0.0)
 			revolver.visible = true
-			revolver.position = Vector3(0.0, TABLE_Y + 0.12, 0.20)
-			revolver.scale = Vector3(1.15, 1.15, 1.15)
+			if revolver.has_method("set_table_rest"):
+				revolver.call("set_table_rest", true)
+				revolver.position = Vector3(0.0, TABLE_Y + 0.026, 0.20)
+			else:
+				revolver.position = Vector3(0.0, TABLE_Y + 0.045, 0.20)
+			revolver.scale = Vector3(1.12, 1.12, 1.12)
 			if core.snipe_shooter_id != "" and core.snipe_shooter_id != "p0":
 				set_mood(core.snipe_shooter_id, "point", 3.0)
+			_update_snipe_gaze()
 
 		"ROULETTE":
 			mystery_box.slide_to(Vector3(0.0, TABLE_Y, -0.04), 0.0)
 			mystery_box.set_lid_mode("closed")
+			if mystery_box.has_method("set_peek_tilt"):
+				mystery_box.call("set_peek_tilt", 0.0)
 			var tid := core.roulette_target_id
 			var t_seat := int(core.get_player(tid).get("seat", 0))
 			var t_layout: Dictionary = SEATS[t_seat]
 			revolver.visible = true
 			if t_seat == 0:
 				_attach_revolver_to_fp()
-				_focus_heads(cam_base_pos)
+				_focus_heads(cam_base_pos, "p0")
 			else:
 				var newly_attached := (_revolver_attached_pid != tid)
 				_attach_revolver_to_hand(tid)
 				if newly_attached and char_rigs.has(tid):
 					char_rigs[tid]["roulette_stage"] = "raise_mid"
 				set_mood(tid, "roulette", 8.0)
-				_focus_heads(t_layout["pos"])
+				_focus_heads(t_layout["pos"], tid)
+				# Shooter eyes their held revolver/table front instead of self-targeting own root!
+				if char_rigs.has(tid):
+					var t_rev: Vector3 = t_layout["revolver"]
+					char_rigs[tid]["look_target"] = Vector3(t_rev.x, TABLE_Y + 0.34, t_rev.z)
 
 		"RENT_COLLECTION":
 			_detach_revolver_to_world()
 			revolver.visible = false
 			mystery_box.slide_to(Vector3(0.0, TABLE_Y, 0.0), 0.0)
 			mystery_box.set_lid_mode("closed")
+			if mystery_box.has_method("set_peek_tilt"):
+				mystery_box.call("set_peek_tilt", 0.0)
 			_focus_heads(Vector3(0.55, 1.85, -3.0))
 			if prev_phase != "RENT_COLLECTION":
 				for o in core.rent_outcomes:
@@ -4049,6 +4530,8 @@ func sync_from_core(core: GameCore, draft_use_swap: bool) -> void:
 		"GAME_OVER":
 			_detach_revolver_to_world()
 			revolver.visible = false
+			if mystery_box.has_method("set_peek_tilt"):
+				mystery_box.call("set_peek_tilt", 0.0)
 
 func _trigger_reveal_reactions(core: GameCore) -> void:
 	var item := str(core.box.get("actual_item", "GOLD"))
@@ -4085,18 +4568,39 @@ func _trigger_reveal_reactions(core: GameCore) -> void:
 				set_mood(pid, "shock", 2.5)
 
 func _sync_table_cards(core: GameCore, draft_use_swap: bool) -> void:
+	var human := core.get_player("p0")
+	_last_seat0_alive = (not human.is_empty()) and bool(human.get("alive", false))
+	_last_seat0_cards = (human.get("cheat_cards", []) as Array).duplicate() if _last_seat0_alive else []
+	_last_seat0_already_peeked = core.box.get("known_by", []).has("p0")
+	_last_seat0_draft_swap = draft_use_swap
+
+	_last_opp_card_counts.clear()
+	for p in core.players:
+		var seat_i := int(p.get("seat", 0))
+		if seat_i <= 0:
+			continue
+		if not bool(p.get("alive", false)):
+			_last_opp_card_counts[seat_i] = 0
+		else:
+			var cnt := int(p.get("cheat_card_count", (p.get("cheat_cards", []) as Array).size()))
+			_last_opp_card_counts[seat_i] = clampi(cnt, 0, 2)
+
+	_rebuild_seat0_table_cards()
+	_rebuild_opponent_table_cards()
+
+func _rebuild_seat0_table_cards(landed_slot := -1) -> void:
 	for ch in cards_root.get_children():
 		ch.queue_free()
 	table_cards.clear()
 
-	var human := core.get_player("p0")
-	if human.is_empty() or not human["alive"]:
+	if not _last_seat0_alive:
 		return
-	var cards: Array = human["cheat_cards"]
-	var already_peeked: bool = core.box.get("known_by", []).has("p0")
 
-	for i in range(cards.size()):
-		var ctype: String = cards[i]
+	for i in range(_last_seat0_cards.size()):
+		# Mask Seat 0 slot while its flying deal card is still in mid-air (eliminates double-card ghosting!)
+		if _pending_deal_slots.has(i):
+			continue
+		var ctype: String = str(_last_seat0_cards[i])
 		var node := Props3D.TableCardNode.new()
 		node.setup(ctype, i)
 		# Neatly fanned in front-right of player, 100% clear of mystery box (z<=0.64) and whiskey glass (0.68, 0.66)
@@ -4106,23 +4610,173 @@ func _sync_table_cards(core: GameCore, draft_use_swap: bool) -> void:
 		node.position = node.base_pos
 		node.rotation.y = -0.16 - float(i) * 0.12
 		node.usable = (
-			(ctype == "PEEK" and _human_is_buyer and not already_peeked)
+			(ctype == "PEEK" and _human_is_buyer and not _last_seat0_already_peeked)
 			or (ctype == "SWAP" and (_human_is_merchant or _human_is_buyer))
 		)
-		node.armed = (ctype == "SWAP" and _human_is_merchant and draft_use_swap)
+		node.armed = (ctype == "SWAP" and _human_is_merchant and _last_seat0_draft_swap)
+		if i == landed_slot:
+			node.trigger_deal_land()
+			if node.has_method("trigger_land_settle"):
+				node.call("trigger_land_settle")
 		cards_root.add_child(node)
 		table_cards.append(node)
 
-func _focus_heads(world_pos: Vector3) -> void:
+func _rebuild_opponent_table_cards(landed_seat := -1, landed_slot := -1) -> void:
+	for ch in opponent_cards_root.get_children():
+		ch.queue_free()
+	opponent_table_cards.clear()
+
+	for seat_i in [1, 2, 3]:
+		var cnt := clampi(int(_last_opp_card_counts.get(seat_i, 0)), 0, 2)
+		var arr: Array = []
+		for s_idx in range(cnt):
+			if _pending_opp_deal_slots.has("%d:%d" % [seat_i, s_idx]):
+				continue
+			var landing := _get_deal_seat_landing(seat_i, s_idx)
+			var node := Props3D.TableCardNode.new()
+			node.setup("PEEK", s_idx)
+			node.click_area.monitoring = false
+			node.click_area.monitorable = false
+			node.base_pos = landing["pos"]
+			node.position = landing["pos"]
+			node.rotation = Vector3(PI, float(landing["yaw"]), 0.0) # Face-down persistent opponent card on felt!
+			node.usable = false
+			node.armed = false
+			if seat_i == landed_seat and s_idx == landed_slot:
+				node.trigger_deal_land()
+				if node.has_method("trigger_land_settle"):
+					node.call("trigger_land_settle")
+			opponent_cards_root.add_child(node)
+			arr.append(node)
+		opponent_table_cards[seat_i] = arr
+
+func _focus_heads(world_pos: Vector3, exclude_pid := "") -> void:
 	var target := Vector3(world_pos.x, maxf(1.22, world_pos.y), world_pos.z)
-	for r in char_rigs.values():
+	for pid in char_rigs.keys():
+		if pid == exclude_pid:
+			continue
+		var r: Dictionary = char_rigs[pid]
+		var r_pos: Vector3 = (r["root"] as Node3D).global_position
+		if Vector2(r_pos.x - world_pos.x, r_pos.z - world_pos.z).length() < 0.36:
+			continue
 		r["look_target"] = target
 
+func set_snipe_highlight(pid: String) -> void:
+	snipe_highlight_id = pid
+	_prev_snipe_highlight_id = pid
+	_update_snipe_gaze()
+
+func _update_snipe_gaze() -> void:
+	if _current_phase != "SNIPE_TARGET" and snipe_highlight_id == "":
+		return
+	var sniper_pid := _active_actor_id if _current_phase == "SNIPE_TARGET" else ""
+	var sniper_pos := cam_base_pos
+	if sniper_pid != "" and sniper_pid != "p0" and char_rigs.has(sniper_pid):
+		sniper_pos = (char_rigs[sniper_pid]["root"] as Node3D).global_position + Vector3(0.0, 1.46, 0.0)
+	var has_target := snipe_highlight_id != "" and char_rigs.has(snipe_highlight_id)
+	var target_pos := Vector3(0.0, TABLE_Y + 0.16, 0.0)
+	if has_target:
+		target_pos = (char_rigs[snipe_highlight_id]["root"] as Node3D).global_position + Vector3(0.0, 1.44, 0.0)
+	var barrel_pos := revolver.global_position if revolver.visible else Vector3(0.0, TABLE_Y + 0.08, 0.20)
+	for pid in char_rigs.keys():
+		var r: Dictionary = char_rigs[pid]
+		if str(r["mood"]) == "dead":
+			continue
+		if pid == snipe_highlight_id:
+			# Targeted victim stares terrified straight at the revolver barrel pointing at them!
+			r["look_target"] = Vector3(barrel_pos.x, maxf(TABLE_Y + 0.06, barrel_pos.y), barrel_pos.z)
+		elif pid == sniper_pid:
+			# AI sniper locks eyes on highlighted victim (or table center)
+			r["look_target"] = target_pos
+		else:
+			# Bystanders turn toward the highlighted victim (or toward sniper if none chosen yet)
+			r["look_target"] = target_pos if has_target else sniper_pos
+
+## Local visual hitstop (scales ONLY visual rig/prop dt by 0.08; NEVER modifies Engine.time_scale!)
+func trigger_visual_hitstop(duration := 0.055) -> void:
+	_hitstop_timer = maxf(_hitstop_timer, clampf(duration, 0.015, 0.12))
+
+func _impulse_lamp_sway(imp_z: float, imp_x := 0.0) -> void:
+	_lamp_sway_vel.y += imp_z
+	_lamp_sway_vel.x += imp_x
+
+func trigger_table_jolt(strength := 1.0) -> void:
+	_table_jolt_amp = maxf(_table_jolt_amp, clampf(strength, 0.1, 1.5))
+	_table_jolt_t = _table_jolt_dur
+
+func add_camera_trauma(amount: float, pitch_kick := 0.0, roll_kick := 0.0) -> void:
+	_cam_trauma = clampf(_cam_trauma + amount, 0.0, 1.0)
+	_cam_trauma_vel_p += pitch_kick * 14.0
+	_cam_trauma_vel_r += roll_kick * 14.0
+
+func _tick_lamp_pendulum(dt: float) -> void:
+	var h := minf(dt, 0.045)
+	# Damped harmonic pendulum (omega = 3.2 rad/s, zeta = 0.18 -> lush ±6 deg chandelier swing!)
+	var omega := 3.2
+	var zeta := 0.18
+	var acc := -omega * omega * _lamp_sway_angle - 2.0 * zeta * omega * _lamp_sway_vel
+	_lamp_sway_vel += acc * h
+	_lamp_sway_angle += _lamp_sway_vel * h
+	_lamp_sway_angle.x = clampf(_lamp_sway_angle.x, -0.14, 0.14)
+	_lamp_sway_angle.y = clampf(_lamp_sway_angle.y, -0.16, 0.16)
+	lamp_pivot.rotation.z = sin(elapsed * 0.85) * 0.018 + _lamp_sway_angle.y
+	lamp_pivot.rotation.x = cos(elapsed * 0.65) * 0.010 + _lamp_sway_angle.x
+
+func _tick_table_jolt(dt: float) -> void:
+	if _table_jolt_t <= 0.0:
+		return
+	_table_jolt_t = maxf(0.0, _table_jolt_t - dt)
+	var u := 1.0 - (_table_jolt_t / maxf(0.01, _table_jolt_dur))
+	var decay := exp(-u * 4.8) * _table_jolt_amp
+	var finished := (_table_jolt_t <= 0.0)
+	if finished:
+		_table_jolt_amp = 0.0
+
+	for pid in chip_stacks.keys():
+		var cs: Node3D = chip_stacks[pid]
+		if not is_instance_valid(cs):
+			continue
+		var s_i := _pid_to_seat(pid)
+		var base_p: Vector3 = SEATS[s_i]["chips"]
+		if finished:
+			cs.position = base_p
+		else:
+			var hop := absf(sin((u * 2.4 + float(s_i) * 0.18) * PI)) * 0.0065 * decay
+			cs.position = base_p + Vector3(0.0, hop, 0.0)
+
+	for seat_i in seat_glasses.keys():
+		var wg: Node3D = seat_glasses[seat_i]
+		if not is_instance_valid(wg) or wg.get_parent() != self:
+			continue
+		var g_home: Vector3 = seat_glass_home.get(int(seat_i), SEATS[int(seat_i)]["glass"])
+		if finished:
+			wg.position = g_home
+			wg.rotation = Vector3.ZERO
+		else:
+			var hop_g := absf(sin((u * 2.2 + float(seat_i) * 0.25) * PI)) * 0.0052 * decay
+			var wob := sin((u * 3.8 + float(seat_i) * 0.4) * PI) * 0.036 * decay
+			wg.position = g_home + Vector3(0.0, hop_g, 0.0)
+			wg.rotation = Vector3(wob * 0.7, 0.0, wob)
+
+func _tick_camera_trauma(dt: float) -> void:
+	_cam_trauma = maxf(0.0, _cam_trauma - dt * 1.95)
+	var sp_p := _spring_step(_cam_trauma_pitch, _cam_trauma_vel_p, 0.0, 12.0, 0.58, dt)
+	_cam_trauma_pitch = sp_p.x
+	_cam_trauma_vel_p = sp_p.y
+	var sp_r := _spring_step(_cam_trauma_roll, _cam_trauma_vel_r, 0.0, 11.0, 0.55, dt)
+	_cam_trauma_roll = sp_r.x
+	_cam_trauma_vel_r = sp_r.y
+
 func trigger_slam() -> void:
-	screen_shake = 0.045
+	screen_shake = maxf(screen_shake, 0.045)
+	trigger_table_jolt(0.55)
+	_impulse_lamp_sway(0.14 * (-1.0 if randf() < 0.5 else 1.0), 0.08)
+	add_camera_trauma(0.32, -0.022, 0.012 * (-1.0 if randf() < 0.5 else 1.0))
 
 func trigger_cock(state := true) -> void:
 	revolver.cock_hammer(state)
+	if state and revolver.has_method("trigger_hammer_cock"):
+		revolver.call("trigger_hammer_cock")
 	# Seamless fallback: if an AI holds the gun at raise_mid and cocks, promote smoothly to aim_temple
 	if state and _revolver_attached_pid != "" and char_rigs.has(_revolver_attached_pid):
 		var r: Dictionary = char_rigs[_revolver_attached_pid]
@@ -4137,17 +4791,24 @@ func set_fp_roulette_stage(stage: String) -> void:
 	if stage == "cock":
 		revolver.spin()
 		revolver.cock_hammer(true)
+		if revolver.has_method("trigger_hammer_cock"):
+			revolver.call("trigger_hammer_cock")
 
 func trigger_spin() -> void:
 	revolver.spin()
 
 func trigger_click() -> void:
 	revolver.trigger_click()
-	screen_shake = 0.045
+	screen_shake = maxf(screen_shake, 0.042)
+	add_camera_trauma(0.16, 0.012, -0.008)
 
 func trigger_bang() -> void:
 	revolver.trigger_bang()
-	screen_shake = 0.26
+	screen_shake = maxf(screen_shake, 0.26)
+	trigger_visual_hitstop(0.055)
+	trigger_table_jolt(1.0)
+	_impulse_lamp_sway(0.42 * (-1.0 if randf() < 0.5 else 1.0), 0.22)
+	add_camera_trauma(0.88, 0.068, -0.048 * (-1.0 if randf() < 0.5 else 1.0))
 
 func trigger_fp_shot(live: bool) -> void:
 	if live:
@@ -4162,7 +4823,9 @@ func trigger_fp_shot(live: bool) -> void:
 	else:
 		_fp_stage = "fire_click"
 		_fp_stage_t = 0.0
+		_fp_relief_exhale_t = 1.25
 		trigger_click()
+		trigger_blank_relief("p0")
 		_fp_recoil = 0.45
 		_fp_head_roll = -0.14
 		_fp_head_pitch = 0.05
@@ -4172,6 +4835,7 @@ func trigger_ai_shot(pid: String, live: bool) -> void:
 		trigger_bang()
 	else:
 		trigger_click()
+		trigger_blank_relief(pid)
 	if char_rigs.has(pid):
 		var r: Dictionary = char_rigs[pid]
 		r["shot_kick"] = 1.0 if live else 0.52
@@ -4180,6 +4844,9 @@ func trigger_ai_shot(pid: String, live: bool) -> void:
 			r["shot_snap"] = 1.0
 			r["dead_delay"] = 0.12
 			r["dead_t"] = 0.0
+			r["dead_thud_done"] = false
+			r["dead_side_sign"] = -1.0 if randf() < 0.5 else 1.0
+			r["dead_gun_dropped"] = false
 			r["roulette_stage"] = "fire"
 			r["mood"] = "dead"
 		else:
@@ -4211,10 +4878,19 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _process(dt: float) -> void:
 	elapsed += dt
+	_tick_prewarm_particles()
 
-	# Gentle natural chandelier sway & warm candle flicker
-	lamp_pivot.rotation.z = sin(elapsed * 0.85) * 0.020
-	lamp_pivot.rotation.x = cos(elapsed * 0.65) * 0.012
+	# Local visual hitstop: scales ONLY visual rig/prop dt (NEVER Engine.time_scale!)
+	var anim_dt := dt
+	if _hitstop_timer > 0.0:
+		_hitstop_timer = maxf(0.0, _hitstop_timer - dt)
+		anim_dt = dt * 0.08
+
+	# Damped overhead lamp pendulum sway & warm candle flicker
+	_tick_lamp_pendulum(dt)
+	_tick_table_jolt(dt)
+	_tick_camera_trauma(dt)
+
 	var base_lamp := 4.4
 	match _stage_preset:
 		StagePreset.AMBIENT:
@@ -4258,7 +4934,28 @@ func _process(dt: float) -> void:
 		_tick_landlord_owl(dt)
 		return
 
-	# SNIPE_TARGET: Physically aim the 3D Revolver on the table + Crimson Overhead Spotlight directly at the chosen opponent!
+	# Track local Seat 0 mic RMS & find loudest active speaker across table for subtle bystander glances
+	var lv_spd := 18.0 if _local_voice_rms_target >= _local_voice_rms_cur else 9.0
+	_local_voice_rms_cur = lerpf(_local_voice_rms_cur, _local_voice_rms_target, 1.0 - exp(-dt * lv_spd))
+	var loudest_pid := ""
+	var loudest_rms := 0.075
+	if _local_voice_rms_cur > loudest_rms:
+		loudest_rms = _local_voice_rms_cur
+		loudest_pid = "p0"
+	for vpid in char_rigs.keys():
+		var vr: Dictionary = char_rigs[vpid]
+		if str(vr["mood"]) == "dead":
+			continue
+		var v_val := float(vr.get("voice_rms_cur", 0.0))
+		if v_val > loudest_rms:
+			loudest_rms = v_val
+			loudest_pid = str(vpid)
+	_active_speaker_pid = loudest_pid
+
+	# SNIPE_TARGET: Physically aim the 3D Revolver on the table + Crimson Overhead Spotlight + Live Gaze Tracking!
+	if snipe_highlight_id != _prev_snipe_highlight_id:
+		_prev_snipe_highlight_id = snipe_highlight_id
+		_update_snipe_gaze()
 	if snipe_highlight_id != "" and char_rigs.has(snipe_highlight_id):
 		var target_pos: Vector3 = char_rigs[snipe_highlight_id]["root"].global_position + Vector3(0, 1.32, 0)
 		snipe_spotlight.visible = true
@@ -4269,15 +4966,20 @@ func _process(dt: float) -> void:
 			if dir_xz.length_squared() > 0.01:
 				var desired_yaw := atan2(dir_xz.x, dir_xz.z)
 				revolver.rotation.y = lerp_angle(revolver.rotation.y, desired_yaw, 1.0 - exp(-dt * 11.0))
-				revolver.rotation.x = lerpf(revolver.rotation.x, -0.10, 1.0 - exp(-dt * 8.0))
+				revolver.rotation.x = lerpf(revolver.rotation.x, 0.0 if revolver.has_method("set_table_rest") else -0.06, 1.0 - exp(-dt * 8.0))
 	else:
 		snipe_spotlight.visible = false
 
 	# Tick FP Social Emotes + Volumetric Smoke Wisps + Curling Smoke Rings + Spinning Gold Coins!
-	_tick_fp_social(dt)
-	_tick_smoke_puffs(dt)
-	_tick_smoke_rings(dt)
-	_tick_coin_vfx(dt)
+	_tick_fp_social(anim_dt)
+	_tick_smoke_puffs(anim_dt)
+	_tick_smoke_rings(anim_dt)
+	_tick_coin_vfx(anim_dt)
+
+	# Rotational camera trauma jitter (quadratic trauma falloff + damped pitch/roll kick!)
+	var trauma_sq := _cam_trauma * _cam_trauma
+	var trauma_jitter_p := sin(elapsed * 43.0) * 0.028 * trauma_sq + _cam_trauma_pitch
+	var trauma_jitter_r := cos(elapsed * 37.0 + 1.1) * 0.034 * trauma_sq + _cam_trauma_roll
 
 	if spectator_mode and not is_title_mode:
 		# Smooth cinematic interpolation for Multiplayer Spectator Mode (Overview <-> Alive Seat POVs)
@@ -4294,7 +4996,7 @@ func _process(dt: float) -> void:
 		_fp_head_pitch = lerpf(_fp_head_pitch, 0.0, spec_smooth)
 		current_fov = lerpf(current_fov, float(sgoal["fov"]), 1.0 - exp(-dt * 4.5))
 		camera.position = current_cam_pos
-		camera.rotation = Vector3(current_pitch, current_yaw, _fp_head_roll)
+		camera.rotation = Vector3(current_pitch + trauma_jitter_p * 0.65, current_yaw, _fp_head_roll + trauma_jitter_r * 0.65)
 		camera.fov = current_fov
 	else:
 		var target_yaw := (sin(elapsed * 0.20) * 0.10 + look_yaw) if is_title_mode else look_yaw
@@ -4303,9 +5005,20 @@ func _process(dt: float) -> void:
 		current_yaw = lerp_angle(current_yaw, target_yaw, cam_smooth)
 		current_pitch = lerpf(current_pitch, target_pitch, cam_smooth)
 
+		# Subtle relief exhale camera nod after surviving a blank click
+		var exhale_pitch := 0.0
+		var exhale_drop := 0.0
+		if _fp_relief_exhale_t > 0.0:
+			_fp_relief_exhale_t = maxf(0.0, _fp_relief_exhale_t - dt)
+			var ex_u := 1.0 - (_fp_relief_exhale_t / 1.25)
+			if ex_u > 0.22:
+				var nod_env := sin(clampf((ex_u - 0.22) / 0.78, 0.0, 1.0) * PI)
+				exhale_pitch = -0.048 * nod_env
+				exhale_drop = -0.016 * nod_env
+
 		var breath_y := 0.0 if _human_dead else sin(elapsed * 0.28 * TAU) * 0.005
 		var is_fp_dead := _human_dead or (_revolver_in_fp and _fp_stage == "fire_bang")
-		var desired_drop := -0.58 if is_fp_dead else 0.0
+		var desired_drop := -0.58 if is_fp_dead else exhale_drop
 		var desired_side := -0.14 if is_fp_dead else 0.0
 		var desired_fwd := -0.34 if is_fp_dead else _fp_social_fwd
 		var drop_spd := 3.2 if is_fp_dead else 7.5
@@ -4323,7 +5036,7 @@ func _process(dt: float) -> void:
 
 		# Subtle dread head tilt during FP temple aim + Liar's Bar collapsed-on-tabletop camera when dead!
 		var desired_roll := _fp_social_roll
-		var desired_extra_pitch := _fp_social_pitch
+		var desired_extra_pitch := _fp_social_pitch + exhale_pitch
 		if is_fp_dead:
 			desired_roll = -0.48
 			desired_extra_pitch = 0.14
@@ -4332,16 +5045,16 @@ func _process(dt: float) -> void:
 			desired_extra_pitch = 0.03
 		_fp_head_roll = lerpf(_fp_head_roll, desired_roll, 1.0 - exp(-dt * (2.8 if is_fp_dead else 6.5)))
 		_fp_head_pitch = lerpf(_fp_head_pitch, desired_extra_pitch, 1.0 - exp(-dt * (2.8 if is_fp_dead else 6.5)))
-		camera.rotation = Vector3(current_pitch + _fp_head_pitch, current_yaw, _fp_head_roll)
+		camera.rotation = Vector3(current_pitch + _fp_head_pitch + trauma_jitter_p, current_yaw, _fp_head_roll + trauma_jitter_r)
 
-		# Smooth dramatic FOV tighten: 46 ready -> 44 cock -> 40 temple -> 54 normal
+		# Smooth dramatic FOV tighten: 46 ready -> 44 cock -> 40 temple -> 54 normal (smooth exhale release on blank click!)
 		var target_fov := 54.0
 		if _revolver_in_fp:
 			match _fp_stage:
 				"cock": target_fov = 44.0
 				"temple": target_fov = 40.0
 				"fire_bang": target_fov = 38.0
-				"fire_click": target_fov = 48.0
+				"fire_click": target_fov = 53.5 if _fp_stage_t >= 0.42 else 46.0
 				_: target_fov = 46.0
 		elif _any_roulette or hold_roulette_visuals:
 			target_fov = 45.0
@@ -4350,12 +5063,11 @@ func _process(dt: float) -> void:
 		current_fov = lerpf(current_fov, target_fov, 1.0 - exp(-dt * 5.0))
 		camera.fov = current_fov
 
-	# First-person Russian Roulette 4-stage ergonomic gangster choreography:
-	# ready (diagonal lower-right) -> cock (3/4 canted cylinder inspect) -> curved temple arc -> punchy fire kickback
+	# First-person Russian Roulette 4-stage ergonomic gangster choreography (Quaternion.slerp -> zero gimbal twist!):
 	if _revolver_in_fp:
-		_fp_stage_t += dt
-		_fp_recoil = lerpf(_fp_recoil, 0.0, 1.0 - exp(-dt * 8.5))
-		_fp_arc_t = minf(1.0, _fp_arc_t + dt * 2.1)
+		_fp_stage_t += anim_dt
+		_fp_recoil = lerpf(_fp_recoil, 0.0, 1.0 - exp(-anim_dt * 8.5))
+		_fp_arc_t = minf(1.0, _fp_arc_t + anim_dt * 2.1)
 
 		var stage_pose := _get_fp_gun_stage_pose(_fp_stage)
 		var goal_pos: Vector3 = stage_pose["pos"]
@@ -4369,22 +5081,24 @@ func _process(dt: float) -> void:
 			var arc_out := sin(_fp_arc_t * PI) * 0.024
 			goal_pos += Vector3(arc_out, arc_lift, 0.0)
 		elif _fp_stage == "fire_click":
-			if _fp_stage_t < 0.45:
+			if _fp_stage_t < 0.38:
 				goal_pos += Vector3(0.025, 0.038, -0.020) * _fp_recoil
 				goal_rot += Vector3(0.32 * _fp_recoil, -0.14 * _fp_recoil, -0.12 * _fp_recoil)
 				move_speed = 18.0
 			else:
-				goal_pos = Vector3(0.28, -0.34, -0.46)
-				goal_rot = Vector3(0.22, -2.42, 0.24)
-				move_speed = 3.8
-				tremor_amp = 0.0008
+				# Smoothly lower FP revolver completely out of viewport frame before detach (zero abrupt pop-out!)
+				goal_pos = Vector3(0.34, -0.54, -0.46)
+				goal_rot = Vector3(0.28, -2.55, 0.28)
+				move_speed = 4.6
+				tremor_amp = 0.0
+				hb_scale = 0.0
 		elif _fp_stage == "fire_bang":
 			if _fp_stage_t < 0.35:
 				goal_pos += Vector3(0.055, 0.072, -0.048) * _fp_recoil
 				goal_rot += Vector3(0.64 * _fp_recoil, -0.26 * _fp_recoil, 0.16 * _fp_recoil)
 				move_speed = 17.0
 			else:
-				goal_pos = Vector3(0.36, -0.34, -0.48)
+				goal_pos = Vector3(0.38, -0.46, -0.48)
 				goal_rot = Vector3(0.45, -1.35, 0.35)
 				move_speed = 3.2
 
@@ -4394,11 +5108,13 @@ func _process(dt: float) -> void:
 		var hb_pulse := exp(-pow((hb_phase - 0.12) / 0.07, 2.0)) + 0.55 * exp(-pow((hb_phase - 0.28) / 0.07, 2.0))
 		var hb_sway := Vector3(0.0008, -0.0015, 0.0) * hb_pulse * hb_scale
 		var tremor := Vector3(sin(elapsed * 7.8), cos(elapsed * 9.2), 0.0) * tremor_amp
-		var fp_s := 1.0 - exp(-dt * move_speed)
+		var fp_s := 1.0 - exp(-anim_dt * move_speed)
 		_fp_pos_cur = _fp_pos_cur.lerp(goal_pos + fp_breath + hb_sway + tremor, fp_s)
-		_fp_rot_cur = _fp_rot_cur.lerp(goal_rot, fp_s)
+		var goal_q := Quaternion.from_euler(goal_rot)
+		_fp_rot_q_cur = _fp_rot_q_cur.slerp(goal_q, fp_s).normalized()
+		_fp_rot_cur = _fp_rot_q_cur.get_euler()
 		fp_roulette_pivot.position = _fp_pos_cur
-		fp_roulette_pivot.rotation = _fp_rot_cur
+		fp_roulette_pivot.basis = Basis(_fp_rot_q_cur)
 	else:
 		_fp_recoil = 0.0
 		_fp_stage = "ready"
@@ -4409,8 +5125,8 @@ func _process(dt: float) -> void:
 	_tick_table_projection(dt)
 
 	# Transient 3D card flick & dealing VFX updates
-	_tick_card_flick_vfx(dt)
-	_tick_card_deal_vfx(dt)
+	_tick_card_flick_vfx(anim_dt)
+	_tick_card_deal_vfx(anim_dt)
 
 	# Minimalist opponent nameplate visibility: hidden at rest, shown ONLY on active actor, Snipe target, or TAB!
 	var show_all_tags := Input.is_key_pressed(KEY_TAB)
@@ -4418,19 +5134,20 @@ func _process(dt: float) -> void:
 		var tag: Label3D = nameplates_3d[pid]
 		tag.visible = (not is_title_mode) and (show_all_tags or pid == _active_actor_id or pid == snipe_highlight_id)
 
-	mystery_box.tick(dt, elapsed)
-	revolver.tick(dt)
+	mystery_box.tick(anim_dt, elapsed)
+	revolver.tick(anim_dt)
 	for tc in table_cards:
-		tc.tick(dt)
+		if is_instance_valid(tc):
+			tc.tick(anim_dt)
 
 	# Landlord Owl dramatic 180-degree owl head-first swivel + menacing bar-counter lean & stern glare on Rent Night!
-	_tick_landlord_owl(dt)
+	_tick_landlord_owl(anim_dt)
 
 	# Global Table Choreography Coordinator: at most ONE idle actor performs a calm deliberate beat at a time!
-	_tick_table_choreography(dt)
+	_tick_table_choreography(anim_dt)
 
 	for pid in char_rigs.keys():
-		_tick_character(pid, char_rigs[pid], dt)
+		_tick_character(pid, char_rigs[pid], anim_dt)
 
 func _get_fp_gun_stage_pose(stage: String) -> Dictionary:
 	match stage:
@@ -4738,6 +5455,9 @@ func _tick_fp_social(dt: float) -> void:
 			if u >= 0.22 and not _fp_emote_ev1:
 				_fp_emote_ev1 = true
 				screen_shake = maxf(screen_shake, 0.048)
+				trigger_table_jolt(0.50)
+				_impulse_lamp_sway(0.12, 0.06)
+				add_camera_trauma(0.28, -0.020, 0.010)
 				var flat_fwd := Vector3(-camera.global_transform.basis.z.x, 0.0, -camera.global_transform.basis.z.z)
 				if flat_fwd.length_squared() < 0.001:
 					flat_fwd = Vector3(0.0, 0.0, -1.0)
@@ -5026,10 +5746,21 @@ func _tick_card_flick_vfx(dt: float) -> void:
 func _tick_card_deal_vfx(dt: float) -> void:
 	if _deal_vfx_list.is_empty():
 		if is_instance_valid(_deal_deck_node):
-			_deal_deck_node.queue_free()
-			_deal_deck_node = null
+			if _deal_deck_sink_t < 0.0:
+				_deal_deck_sink_t = 0.0
+			_deal_deck_sink_t += dt
+			var sink_u := clampf(_deal_deck_sink_t / 0.24, 0.0, 1.0)
+			var s_deck := lerpf(1.0, 0.02, _ease_in_out_cubic(sink_u))
+			_deal_deck_node.scale = Vector3(s_deck, s_deck, s_deck)
+			if sink_u >= 1.0:
+				_deal_deck_node.queue_free()
+				_deal_deck_node = null
+				_deal_deck_layers.clear()
+				_deal_deck_sink_t = -1.0
 		return
+
 	var keep: Array = []
+	var all_launched := true
 	for item in _deal_vfx_list:
 		var node: Props3D.TableCardNode = item["node"]
 		var light: OmniLight3D = item["light"]
@@ -5039,25 +5770,39 @@ func _tick_card_deal_vfx(dt: float) -> void:
 		var delay: float = float(item["delay"])
 		var t_raw: float = float(item["t"])
 		if t_raw < delay:
+			all_launched = false
 			node.visible = false
 			keep.append(item)
 			continue
+
+		if not bool(item.get("launched", false)):
+			item["launched"] = true
+			# Peel off the top visible deck layer smoothly so deck stack thickness visibly decrements!
+			for li in range(_deal_deck_layers.size() - 1, -1, -1):
+				var layer_n: Node3D = _deal_deck_layers[li]
+				if is_instance_valid(layer_n) and layer_n.visible:
+					layer_n.visible = false
+					break
+			deal_card_launched.emit(int(item.get("card_index", 0)))
+
 		node.visible = true
 		var t_flight: float = t_raw - delay
 		var dur: float = float(item["dur"])
-		var hold_dur: float = float(item["hold_dur"])
-		var fade_dur: float = float(item["fade_dur"])
 		var start_p: Vector3 = item["start_pos"]
 		var end_p: Vector3 = item["end_pos"]
 		var end_yaw: float = float(item["end_yaw"])
 		var face_up: bool = bool(item["face_up"])
 		var seat_i: int = int(item["seat"])
+		var slot_idx: int = int(item.get("slot_idx", 0))
 
 		if t_flight < dur:
 			var u := clampf(t_flight / dur, 0.0, 1.0)
+			# Brief peel-back anticipation in first 8% before parabolic flight
+			var peel_back := -sin(clampf(u / 0.08, 0.0, 1.0) * PI) * 0.018 if u < 0.08 else 0.0
 			var u_xz := 1.0 - pow(1.0 - u, 2.5)
 			var arc_y := sin(u * PI) * 0.165
-			node.position = start_p.lerp(end_p, u_xz) + Vector3(0.0, arc_y, 0.0)
+			var flight_dir := (end_p - start_p).normalized()
+			node.position = start_p.lerp(end_p, u_xz) + flight_dir * peel_back + Vector3(0.0, arc_y, 0.0)
 			# Crisp horizontal dealing spin landing neatly aligned at each seat!
 			node.rotation.y = lerpf(end_yaw - TAU * 1.15, end_yaw, u_xz)
 			# Human card flips face-up smoothly in the final 40% of flight; AI cards stay face-down!
@@ -5073,46 +5818,33 @@ func _tick_card_deal_vfx(dt: float) -> void:
 		else:
 			if not bool(item["landed"]):
 				item["landed"] = true
-				node.trigger_deal_land()
+				deal_card_landed.emit(int(item.get("card_index", 0)))
+				spawn_table_dust_puff(end_p, 0.32)
 				if seat_i == 0:
-					for tc in table_cards:
-						if tc.card_type == str(item["card_type"]):
-							tc.trigger_deal_land()
-			var post_t := t_flight - dur
-			if post_t < hold_dur:
-				# Soft tactile felt settle bounce + warm golden glow pulse!
-				var settle_u := clampf(post_t / 0.22, 0.0, 1.0)
-				var hop := sin(settle_u * PI) * 0.012 * (1.0 - settle_u)
-				node.position = end_p + Vector3(0.0, hop, 0.0)
-				node.rotation = Vector3(0.0 if face_up else PI, end_yaw, 0.0)
-				node.usable = face_up
-				node.tick(dt)
-				if is_instance_valid(light):
-					var pulse := 1.0 - clampf(post_t / hold_dur, 0.0, 1.0)
-					light.light_energy = (2.6 if seat_i == 0 else 0.85) * pulse * pulse
-				keep.append(item)
-			elif post_t < hold_dur + fade_dur:
-				var f_u := _ease_in_out_cubic((post_t - hold_dur) / fade_dur)
-				var tuck: Vector3 = item["tuck_dir"]
-				if seat_i == 0:
-					# Seat 0's persistent TableCardNode already lives in table_cards -> blend seamlessly out!
-					node.position = end_p
-					var s := lerpf(1.0, 0.02, f_u)
-					node.scale = Vector3(s, s, s)
+					_pending_deal_slots.erase(slot_idx)
+					_rebuild_seat0_table_cards(slot_idx)
 				else:
-					# AI card glides smoothly toward their seat hand & tucks away
-					node.position = end_p + tuck * f_u + Vector3(0.0, 0.02 * f_u, 0.0)
-					var s2 := lerpf(1.0, 0.15, f_u)
-					node.scale = Vector3(s2, s2, s2)
-				if is_instance_valid(light):
-					light.light_energy = 0.0
-				keep.append(item)
-			else:
-				node.queue_free()
+					_pending_opp_deal_slots.erase("%d:%d" % [seat_i, slot_idx])
+					if int(_last_opp_card_counts.get(seat_i, 0)) <= slot_idx:
+						_last_opp_card_counts[seat_i] = mini(2, slot_idx + 1)
+					_rebuild_opponent_table_cards(seat_i, slot_idx)
+			# Instant seamless handoff to the persistent TableCardNode (ZERO double-card ghosting!)
+			node.queue_free()
 	_deal_vfx_list = keep
-	if _deal_vfx_list.is_empty() and is_instance_valid(_deal_deck_node):
-		_deal_deck_node.queue_free()
-		_deal_deck_node = null
+
+	# Once all cards have peeled off the deck, gracefully shrink/sink the leftover deck stack!
+	if all_launched and is_instance_valid(_deal_deck_node):
+		if _deal_deck_sink_t < 0.0:
+			_deal_deck_sink_t = 0.0
+		_deal_deck_sink_t += dt
+		var sink_u := clampf(_deal_deck_sink_t / 0.26, 0.0, 1.0)
+		var s_deck := lerpf(1.0, 0.02, _ease_in_out_cubic(sink_u))
+		_deal_deck_node.scale = Vector3(s_deck, s_deck, s_deck)
+		if sink_u >= 1.0:
+			_deal_deck_node.queue_free()
+			_deal_deck_node = null
+			_deal_deck_layers.clear()
+			_deal_deck_sink_t = -1.0
 
 func _tick_landlord_owl(dt: float) -> void:
 	var owl_target := PI if landlord_rent_mode else 0.0
@@ -5474,10 +6206,11 @@ func _tick_character_expressions(pid: String, r: Dictionary, dt: float) -> void:
 				tgt["smirk"] = (0.24 if is_shiba else 0.80) * buy_w
 				tgt["jaw_open"] = 0.22 * buy_w
 			"flinch_nearby":
-				var flinch_w := _trapezoid_beat(mt, 0.14, 0.45, 0.72)
-				tgt["shock"] = (0.48 if is_shiba else (0.56 if cid == "clucky" else 0.68)) * flinch_w
+				var flinch_amp := float(r.get("flinch_amp", 1.0))
+				var flinch_w := _trapezoid_beat(mt, 0.14, 0.45, 0.72) * clampf(flinch_amp, 0.35, 1.35)
+				tgt["shock"] = clampf((0.48 if is_shiba else (0.56 if cid == "clucky" else 0.68)) * flinch_w, 0.0, 0.82)
 				tgt["jaw_open"] = 0.0
-				tgt["panic"] = 0.30 * flinch_w
+				tgt["panic"] = clampf(0.30 * flinch_w, 0.0, 0.75)
 				tgt["smirk"] = 0.0
 			"roulette":
 				if rstage == "raise_mid":
@@ -5571,14 +6304,33 @@ func _tick_character_expressions(pid: String, r: Dictionary, dt: float) -> void:
 		else:
 			tgt["grip_r"] = 0.18
 
-		# 7. Multiplayer Voice Lip-Sync facial jaw_open blend (cleanly bounded, never fights shock!)
+		# 5B. Continuous Low-Chips / Rent / High-Odds Dread & Blank-Click Bystander Relief Expressions
+		var dread_w := float(r.get("dread_level", 0.0))
+		if dread_w > 0.22 and mood == "idle" and str(r.get("social_act", "")) == "":
+			tgt["panic"] = maxf(float(tgt["panic"]), clampf(dread_w * (0.14 if is_shiba else 0.34), 0.0, 0.42))
+			if dread_w > 0.50:
+				tgt["smirk"] *= (1.0 - dread_w * 0.65)
+		var br_t := float(r.get("blank_relief_t", 0.0))
+		if br_t > 0.0 and mood == "idle" and str(r.get("social_act", "")) == "":
+			var br_env := sin(clampf(br_t / 1.05, 0.0, 1.0) * PI)
+			if cid == "clucky":
+				tgt["panic"] = maxf(float(tgt["panic"]), 0.28 * br_env)
+				tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), 0.18 * br_env)
+			elif cid == "don-porky" or cid == "madame-foxy":
+				tgt["smirk"] = maxf(float(tgt["smirk"]), 0.74 * br_env)
+			else:
+				tgt["smirk"] = maxf(float(tgt["smirk"]), 0.16 * br_env)
+
+		# 7. Multiplayer Voice Lip-Sync facial jaw_open blend with 21 rad/s syllable ripple (never fights shock!)
 		var v_rms := float(r.get("voice_rms_cur", 0.0))
 		if v_rms > 0.03 and float(tgt["shock"]) < 0.10:
-			tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), clampf(v_rms * 0.44, 0.0, 0.44))
+			var talk_ripple := 0.68 + 0.32 * sin(elapsed * 21.0 + float(r.get("phase_off", 0.0)))
+			tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), clampf(v_rms * 0.48 * talk_ripple, 0.0, 0.46))
 
-	# Blinking (suppressed when dead or wide-eyed in max shock)
+	# Blinking (suppressed when dead or wide-eyed in max shock; faster flutter under high dread)
 	var suppress_blink := is_dead or float(tgt["shock"]) > 0.68
-	var natural_blink := _step_character_blink(r, dt, suppress_blink)
+	var blink_dt := dt * (1.0 + float(r.get("dread_level", 0.0)) * 0.55)
+	var natural_blink := _step_character_blink(r, blink_dt, suppress_blink)
 	tgt["blink"] = maxf(natural_blink, social_blink_override)
 
 	# Optional QA override
@@ -5623,6 +6375,9 @@ func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 		_tick_character_expressions(pid, r, dt)
 		if str(r.get("social_act", "")) != "":
 			_cancel_ai_social(pid)
+		var char_fwd_d := root.global_transform.basis.z.normalized()
+		var char_left_d := root.global_transform.basis.x.normalized()
+		var palm_down_d := Basis(char_left_d, Vector3.UP, char_fwd_d).orthonormalized()
 		var d_delay: float = float(r.get("dead_delay", 0.0))
 		if d_delay > 0.0:
 			r["dead_delay"] = maxf(0.0, d_delay - dt)
@@ -5638,8 +6393,17 @@ func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 			_set_bone_euler(skel, bones, "Head", Vector3(-0.36 * snap, 0.22 * snap, -0.28 * snap))
 			_set_bone_euler(skel, bones, "Jaw", Vector3(0.14 * snap, 0.0, 0.0))
 			_set_bone_skeleton_euler(skel, bones, "Shoulder_R", Vector3(-0.08 * snap, 0.0, 0.12 * snap))
-			_set_bone_skeleton_euler(skel, bones, "UpperArm_R", Vector3(-0.22 * snap, 0.0, -0.14 * snap))
-			_set_bone_euler(skel, bones, "ForeArm_R", Vector3.ZERO)
+			if has_legs:
+				# IK-continuous recoil during dead_delay (zero 1-frame Euler arm snap from aim_temple!)
+				var last_rw: Vector3 = r.get("last_rw_skel", _get_seated_rest_wrist(r, "R"))
+				var recoil_rw := last_rw + Vector3(-0.055 * snap, 0.065 * snap, 0.03 * snap)
+				recoil_rw.y = maxf(recoil_rw.y, _get_rim_min_skel_y(r, 0.920))
+				_solve_arm_ik(skel, bones, "R", recoil_rw, 1.0, Vector3(-0.80, -0.48, 0.24))
+				var lw_hold := _get_seated_rest_wrist(r, "L") + Vector3(0.04 * snap, 0.08 * snap, 0.0)
+				_solve_arm_ik(skel, bones, "L", lw_hold, 1.0, Vector3(0.80, -0.48, 0.24))
+			else:
+				_set_bone_skeleton_euler(skel, bones, "UpperArm_R", Vector3(-0.22 * snap, 0.0, -0.14 * snap))
+				_set_bone_euler(skel, bones, "ForeArm_R", Vector3.ZERO)
 			rim.light_energy = 2.4
 			return
 
@@ -5647,31 +6411,53 @@ func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 		var raw: float = float(r["dead_t"])
 		var fall_u := clampf(raw / 0.82, 0.0, 1.0)
 		var g := pow(fall_u, 2.15)
+		var side_sign: float = float(r.get("dead_side_sign", -1.0))
+
+		# Early revolver drop onto felt mid-collapse so gun clatters onto baize instead of staying glued to dead fist!
+		if raw >= 0.42 and _revolver_attached_pid == pid and not bool(r.get("dead_gun_dropped", false)):
+			r["dead_gun_dropped"] = true
+			var drop_pos := root.to_global(Vector3(-0.26, TABLE_Y + 0.025 - root.position.y, 0.56))
+			drop_pos.y = TABLE_Y + 0.026
+			_detach_revolver_to_world()
+			revolver.visible = true
+			revolver.position = drop_pos
+			revolver.rotation = Vector3(0.0, root.rotation.y + side_sign * 0.55, PI * 0.5)
+			if revolver.has_method("set_table_rest"):
+				revolver.call("set_table_rest", true)
+			trigger_table_jolt(0.28)
+
 		var bounce := 0.0
 		if raw >= 0.82:
 			if not bool(r.get("dead_thud_done", false)):
 				r["dead_thud_done"] = true
-				screen_shake = maxf(screen_shake, 0.042)
+				screen_shake = maxf(screen_shake, 0.048)
+				trigger_table_jolt(0.72)
+				_impulse_lamp_sway(0.22 * side_sign, 0.12)
+				add_camera_trauma(0.32, -0.018, 0.014 * side_sign)
+				spawn_table_dust_puff(root.to_global(Vector3(0.0, TABLE_Y + 0.015 - root.position.y, 0.58)), 0.95)
 			var bu := (raw - 0.82) / 0.18
 			bounce = -sin(bu * PI) * 0.055 * (1.0 - bu)
 
-		var side_sign := -1.0
 		var ci: Node3D = r.get("char_inst", null)
 		if ci != null:
-			ci.position = seat_base_pos + Vector3(-0.035 * g, 0.088 * g, 0.088 * g)
+			# Keep hips grounded on chair cushion (NO +0.088m hip levitation!)
+			ci.position = seat_base_pos + Vector3(side_sign * 0.032 * g, -0.012 * g, 0.068 * g)
 		if has_legs:
 			_apply_seated_legs(skel, bones, cid, g)
 
-		var spine_pitch := lerpf(-0.14, 1.08, g) + bounce
+		# Height-normalized slump pitch: taller rigs (clucky 1.78m) slump 0.88 rad so head rests ON felt; shorter (shiba 1.38m) slumps 1.18 rad!
+		var h_norm := clampf((float(CHAR_STANDING_HEIGHTS.get(cid, 1.62)) - 1.38) / 0.40, 0.0, 1.0)
+		var target_slump_pitch := lerpf(1.18, 0.88, h_norm)
+		var spine_pitch := lerpf(-0.14, target_slump_pitch, g) + bounce
 		if has_chest:
-			_set_bone_euler(skel, bones, "Hips", Vector3(0.06 * g, 0.0, 0.0))
+			_set_bone_euler(skel, bones, "Hips", Vector3(0.05 * g, 0.0, 0.0))
 			_set_bone_euler(skel, bones, "Spine", Vector3(spine_pitch * 0.50, side_sign * 0.03 * g, side_sign * 0.04 * g))
 			_set_bone_euler(skel, bones, "Chest", Vector3(spine_pitch * 0.50, side_sign * 0.03 * g, side_sign * 0.04 * g))
 		else:
 			_set_bone_euler(skel, bones, "Spine", Vector3(spine_pitch, side_sign * 0.05 * g, side_sign * 0.08 * g))
 
-		_set_bone_euler(skel, bones, "Neck", Vector3(lerpf(-0.10, 0.14, g), side_sign * 0.36 * g, -side_sign * 0.12 * g))
-		_set_bone_euler(skel, bones, "Head", Vector3(lerpf(-0.22, -0.16, g), side_sign * 0.72 * g, -side_sign * 0.46 * g))
+		_set_bone_euler(skel, bones, "Neck", Vector3(lerpf(-0.10, 0.12, g), side_sign * 0.36 * g, -side_sign * 0.12 * g))
+		_set_bone_euler(skel, bones, "Head", Vector3(lerpf(-0.22, -0.14, g), side_sign * 0.72 * g, -side_sign * 0.46 * g))
 		_set_bone_euler(skel, bones, "Jaw", Vector3(0.18 * g, 0.0, side_sign * 0.05 * g))
 
 		_set_bone_skeleton_euler(skel, bones, "Ear_L", Vector3(0.28 * g, 0.0, 0.36 * g))
@@ -5680,12 +6466,16 @@ func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 
 		if has_legs:
 			var rim_dead_y := _get_rim_min_skel_y(r, 0.916)
-			var rw_dead := _get_seated_rest_wrist(r, "R") + Vector3(-0.08 * g, (rim_dead_y - _get_seated_rest_wrist(r, "R").y) * g, 0.16 * g)
-			var lw_dead := _get_seated_rest_wrist(r, "L") + Vector3(0.08 * g, (rim_dead_y - _get_seated_rest_wrist(r, "L").y) * g, 0.14 * g)
+			var rest_r_d := _get_seated_rest_wrist(r, "R")
+			var rest_l_d := _get_seated_rest_wrist(r, "L")
+			var start_r_d: Vector3 = r.get("last_rw_skel", rest_r_d)
+			var goal_r_d := rest_r_d + Vector3(-0.08, rim_dead_y - rest_r_d.y, 0.16)
+			var rw_dead := start_r_d.lerp(goal_r_d, g)
+			var lw_dead := rest_l_d + Vector3(0.08 * g, (rim_dead_y - rest_l_d.y) * g, 0.14 * g)
 			_solve_arm_ik(skel, bones, "R", rw_dead, 1.0, Vector3(-0.80, -0.45, 0.25))
 			_solve_arm_ik(skel, bones, "L", lw_dead, 1.0, Vector3(0.80, -0.45, 0.25))
-			_set_bone_euler(skel, bones, "Hand_R", Vector3(0.12 * g, 0.0, 0.0))
-			_set_bone_euler(skel, bones, "Hand_L", Vector3(0.12 * g, 0.0, 0.0))
+			_aim_hand_bone_side(skel, bones, "R", _palm_down_hand_local_basis(), palm_down_d, 1.0)
+			_aim_hand_bone_side(skel, bones, "L", _palm_down_hand_l_local_basis(), palm_down_d, 1.0)
 		else:
 			var dead_arm_pitch := -0.26 if has_chest else -0.88
 			_set_bone_skeleton_euler(skel, bones, "Shoulder_R", Vector3(0.10 * g, 0.0, -0.06 * g))
@@ -5701,6 +6491,25 @@ func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 
 	if has_legs:
 		_apply_seated_legs(skel, bones, cid, 0.0)
+
+	# Process staggered live-shot flinch & blank-click bystander relief timers!
+	var fl_delay := float(r.get("flinch_delay", 0.0))
+	if fl_delay > 0.0:
+		fl_delay = maxf(0.0, fl_delay - dt)
+		r["flinch_delay"] = fl_delay
+		if fl_delay <= 0.0:
+			set_mood(pid, "flinch_nearby", 1.35)
+	var br_delay := float(r.get("blank_relief_delay", 0.0))
+	if br_delay > 0.0:
+		br_delay = maxf(0.0, br_delay - dt)
+		r["blank_relief_delay"] = br_delay
+		if br_delay <= 0.0:
+			r["blank_relief_t"] = 1.05
+			_trigger_character_blink(r, 0.18)
+	var br_t := float(r.get("blank_relief_t", 0.0))
+	if br_t > 0.0:
+		br_t = maxf(0.0, br_t - dt)
+		r["blank_relief_t"] = br_t
 
 	r["cur_mood_time"] = float(r.get("cur_mood_time", 0.0)) + dt
 	if float(r["mood_timer"]) > 0.0:
@@ -5718,10 +6527,10 @@ func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 		_cancel_ai_social(pid)
 		social_act = ""
 
-	# --- GROUNDED, CHARISMATIC BASELINE (80% Calm Presence) ---
-	# Single pure slow chest breathing wave (0.25-0.31 Hz, amp 0.014-0.017 rad) — ZERO bobblehead oscillation!
-	var breath_hz := float(r.get("breath_hz", 0.27))
-	var breath_amp := float(r.get("breath_amp", 0.016))
+	# --- GROUNDED, CHARISMATIC BASELINE + CONTINUOUS DREAD LAYER (Low Chips / High Roulette Odds) ---
+	var dread := float(r.get("dread_level", 0.0))
+	var breath_hz := float(r.get("breath_hz", 0.27)) * lerpf(1.0, 1.50, dread)
+	var breath_amp := float(r.get("breath_amp", 0.016)) * lerpf(1.0, 1.32, dread)
 	var breath_phase := elapsed * breath_hz * TAU + off
 	var breath := sin(breath_phase) * breath_amp
 
@@ -5736,6 +6545,22 @@ func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 	var target_head_roll := 0.0
 	var mood_extra_yaw := 0.0
 	var mood_extra_pitch := 0.0
+
+	# Layer subtle dread tension when chips < rent_amount or facing high roulette odds!
+	if dread > 0.20 and social_act == "" and r["mood"] != "roulette":
+		target_spine_x += 0.045 * dread
+		target_shoulder_lift += 0.075 * dread
+		var shiver := sin(elapsed * 29.0 + off) * 0.005 * dread
+		target_spine_z += shiver * 0.65
+		target_head_roll += shiver
+
+	# Layer visible blank-click bystander relief exhale!
+	if br_t > 0.0 and r["mood"] == "idle" and social_act == "":
+		var br_env := sin(clampf(br_t / 1.05, 0.0, 1.0) * PI)
+		target_spine_x -= 0.085 * br_env
+		target_shoulder_lift -= 0.11 * br_env
+		mood_extra_pitch += (0.09 if cid == "clucky" else -0.05) * br_env
+		target_head_roll += (-0.07 if cid == "madame-foxy" else 0.06) * br_env
 
 	# Rock-steady relaxed arms resting naturally near the table rim (ZERO fidgeting!)
 	var arm_l_extra := Vector3(-0.02, 0.04, 0.02)
@@ -6005,8 +6830,9 @@ func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 			arm_r_extra = Vector3(-0.48 * sh_w, 0.16 * sh_w, -0.32 * sh_w)
 			forearm_r_extra = Vector3(-0.42 * sh_w, 0.0, 0.20 * sh_w)
 		"flinch_nearby":
-			# Crisp 0.12s startled recoil pulling away from gunshot -> 0.45s stunned hold -> smooth recovery!
-			var jolt := _trapezoid_beat(mt, 0.12, 0.45, 0.72)
+			# Crisp 0.12s startled recoil scaled by per-character amplitude (Clucky max duck, Shiba minimal flinch!)
+			var f_amp := float(r.get("flinch_amp", 1.0))
+			var jolt := _trapezoid_beat(mt, 0.12, 0.45, 0.72) * f_amp
 			var fdir: float = float(r.get("flinch_dir", 1.0))
 			target_spine_x = breath - 0.24 * jolt
 			target_spine_z = fdir * 0.16 * jolt
@@ -6271,8 +7097,39 @@ func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 	r["cur_arm_slam"] = lerpf(float(r["cur_arm_slam"]), target_arm_slam, 1.0 - exp(-dt * 10.0))
 	r["cur_arm_point"] = lerpf(float(r.get("cur_arm_point", 0.0)), target_arm_point, 1.0 - exp(-dt * 7.5))
 
-	# Purposeful Gaze Tracking via critically-damped springs (supports live Multiplayer Remote Head-Look!)
-	var local_t := root.to_local(r["look_target"])
+	# Purposeful Gaze Tracking via critically-damped springs (supports Buyer Merchant<->Box glances, Dread Owl/Revolver glances, Speaker glances & Remote Head-Look!)
+	var eff_look_target: Vector3 = r["look_target"]
+	if _current_phase == "BUYER_DECISION" and pid == _active_actor_id and social_act == "" and r["mood"] in ["consider", "idle"]:
+		# Active buyer alternates suspicious glances between the Mystery Box and the Merchant's face every ~1.1s!
+		r["buyer_glance_t"] = float(r.get("buyer_glance_t", 0.0)) + dt
+		var cycle := fmod(float(r["buyer_glance_t"]), 2.2)
+		var merch_seat := _pid_to_seat(_merchant_id)
+		var merch_face: Vector3 = cam_base_pos if merch_seat == 0 else (SEATS[merch_seat]["pos"] + Vector3(0.0, 1.48, 0.0))
+		var box_pt := Vector3(mystery_box.global_position.x, TABLE_Y + 0.16, mystery_box.global_position.z)
+		eff_look_target = merch_face if cycle >= 1.1 else box_pt
+	elif dread >= 0.42 and r["mood"] == "idle" and social_act == "" and not _any_roulette and snipe_highlight_id == "":
+		# Periodic nervous glances toward Landlord Owl (when broke) or table center/revolver (when high roulette odds)
+		var dg_t := float(r.get("dread_glance_t", 0.0))
+		if dg_t > 0.0:
+			dg_t = maxf(0.0, dg_t - dt)
+			r["dread_glance_t"] = dg_t
+			var owl_pt := Vector3(0.58, 1.75, -3.10)
+			var broke_now := int(r.get("chips", 9999)) < int(r.get("rent_amount", 600))
+			eff_look_target = owl_pt if broke_now else Vector3(0.0, TABLE_Y + 0.18, 0.0)
+		else:
+			var dg_cd := float(r.get("dread_glance_timer", 5.5)) - dt
+			if dg_cd <= 0.0:
+				r["dread_glance_t"] = 0.95
+				r["dread_glance_timer"] = randf_range(4.8, 8.2)
+			else:
+				r["dread_glance_timer"] = dg_cd
+	elif _active_speaker_pid != "" and _active_speaker_pid != pid and r["mood"] == "idle" and social_act == "" and not _any_roulette and snipe_highlight_id == "":
+		# Subtle bystander gaze toward active mic speaker (including Seat 0 local mic!)
+		var sp_seat_pos: Vector3 = SEATS[_pid_to_seat(_active_speaker_pid)]["pos"]
+		var sp_pos: Vector3 = cam_base_pos if _active_speaker_pid == "p0" else (sp_seat_pos + Vector3(0.0, 1.48, 0.0))
+		eff_look_target = eff_look_target.lerp(sp_pos, 0.65)
+
+	var local_t := root.to_local(eff_look_target)
 	var base_dyaw := atan2(local_t.x, local_t.z)
 	var base_dpitch := -atan2(local_t.y - 1.42, Vector2(local_t.x, local_t.z).length() + 0.18)
 	if bool(r.get("remote_look_active", false)) and r["mood"] != "roulette" and social_act != "slam_point":
@@ -6345,7 +7202,7 @@ func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 	_set_bone_euler(skel, bones, "Neck", Vector3(pitch * 0.36, nk_yaw, (fear_tilt + head_roll) * 0.45), Vector3(1.0, stretch, 1.0))
 	_set_bone_euler(skel, bones, "Head", Vector3(pitch * 0.64 - 0.10 * shot_flinch, hd_yaw, fear_tilt + head_roll))
 
-	# Expressive Jaw hinge strictly capped against horror stretch (Voice Lip-Sync <= 0.16 rad, laugh 0.03..0.15 rad, shock <= 0.14 rad!)
+	# Expressive Jaw hinge strictly capped against horror stretch (Voice Lip-Sync with 21 rad/s syllable ripple <= 0.16 rad!)
 	var jaw_rad := 0.0
 	if shock_w > 0.05:
 		jaw_rad = clampf(shock_w * 0.11 + jaw_w * 0.08, 0.0, 0.14)
@@ -6354,7 +7211,8 @@ func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 		var l_j_burst := 0.5 + 0.5 * sin((social_t - 0.15) * 2.40 * TAU)
 		jaw_rad = clampf(lerpf(0.03, 0.15, l_j_burst) * l_j_env, 0.0, 0.155)
 	else:
-		var voice_jaw := clampf(v_cur * 0.16, 0.0, 0.16)
+		var talk_ripple_j := 0.68 + 0.32 * sin(elapsed * 21.0 + off)
+		var voice_jaw := clampf(v_cur * 0.16 * talk_ripple_j, 0.0, 0.16)
 		var expr_jaw := clampf(jaw_w * (0.14 if cid == "deadpan-shiba" else 0.18), 0.0, 0.18)
 		jaw_rad = clampf(maxf(voice_jaw, expr_jaw), 0.0, 0.16 if v_cur > 0.04 else 0.18)
 	_set_bone_euler(skel, bones, "Jaw", Vector3(jaw_rad, 0.0, 0.0))
@@ -6385,36 +7243,37 @@ func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 	var sm_hand_l: Vector3 = r["cur_hand_l"]
 	var sm_hand_r: Vector3 = r["cur_hand_r"]
 
+	var char_fwd_s := root.global_transform.basis.z.normalized()
+	var char_left_s := root.global_transform.basis.x.normalized()
+	var seated_palm_down := Basis(char_left_s, Vector3.UP, char_fwd_s).orthonormalized()
+	var seated_defensive := Basis(char_left_s, -char_fwd_s, Vector3.UP).orthonormalized()
+	var rim_min_s := _get_rim_min_skel_y(r, 0.922)
+	var rest_wr_r_s := _get_seated_rest_wrist(r, "R")
+	var rest_wr_l_s := _get_seated_rest_wrist(r, "L")
+
 	# Right Arm Priority:
-	# 1. Roulette Gun-Holding IK (locked curled fist + generous temple clearance + tiny 0.002m hand tension during aim_temple ONLY!)
-	# 2. AI 3rd-Person Drink (3.2s) / Smoke (3.6s) IK
-	# 3. Table Slam (0.22s anticipation -> 0.11s impact -> grounded settle)
-	# 4. Accusing Finger-Point (steady, zero jitter!)
-	# 5. Shock / Flinch / Snipe Victim
-	# 6. Grounded Relaxed Rest (0.0075 rad gentle breathing sway ONLY — zero fidgeting!)
+	# 1. Roulette Gun-Holding IK (live Head-pose world transform + continuous IK blend=1.0 on has_legs -> ZERO pop-back!)
+	# 2. AI 3rd-Person Social Emotes (Drink / Smoke / Slam-Point / Laugh / Coin-Flip)
+	# 3. Table Slam + push follow-through
+	# 4. Accusing Finger-Point
+	# 5. Expressive Seated Full-Body IK Gestures (Box reach/cup, Pass wave, Buy grab, Shock/Flinch/Snipe hands-up, Palm-Down rest!)
 	if arm_raise > 0.01 and bones.has("Head"):
-		var head_gpos: Vector3 = bones["Head"]["grest_pos"]
-		var mid_wrist := Vector3(-0.29, head_gpos.y - 0.19, 0.32)
-		var temple_base := Vector3(-0.37, head_gpos.y + 0.01, 0.23)
-		var temple_aim_local := Vector3(-0.12, head_gpos.y + 0.12, 0.05)
+		var h_idx_r: int = int(bones["Head"]["idx"])
+		var head_pose: Transform3D = skel.get_bone_global_pose(h_idx_r)
+		var head_cur_pos: Vector3 = head_pose.origin
+		var mid_wrist := Vector3(-0.29, head_cur_pos.y - 0.19, 0.32)
+		var temple_base := Vector3(-0.37, head_cur_pos.y + 0.01, 0.23)
+		var temple_head_local := Vector3(-0.12, 0.11, 0.05)
 		var ik_pole := Vector3(-0.76, -0.58, 0.30)
 		if cid == "don-porky":
-			mid_wrist = Vector3(-0.37, head_gpos.y - 0.18, 0.35)
-			temple_base = Vector3(-0.46, head_gpos.y + 0.02, 0.25)
-			temple_aim_local = Vector3(-0.14, head_gpos.y + 0.14, 0.06)
+			mid_wrist = Vector3(-0.37, head_cur_pos.y - 0.18, 0.35)
+			temple_base = Vector3(-0.46, head_cur_pos.y + 0.02, 0.25)
+			temple_head_local = Vector3(-0.14, 0.13, 0.06)
 			ik_pole = Vector3(-0.84, -0.48, 0.24)
-		elif cid == "clucky":
-			mid_wrist = Vector3(-0.29, head_gpos.y - 0.19, 0.32)
-			temple_base = Vector3(-0.37, head_gpos.y + 0.01, 0.23)
-			temple_aim_local = Vector3(-0.12, head_gpos.y + 0.12, 0.05)
-		elif cid == "madame-foxy":
-			mid_wrist = Vector3(-0.29, head_gpos.y - 0.19, 0.32)
-			temple_base = Vector3(-0.37, head_gpos.y + 0.01, 0.23)
-			temple_aim_local = Vector3(-0.12, head_gpos.y + 0.12, 0.05)
 		elif cid == "deadpan-shiba":
-			mid_wrist = Vector3(-0.32, head_gpos.y - 0.19, 0.33)
-			temple_base = Vector3(-0.40, head_gpos.y + 0.01, 0.24)
-			temple_aim_local = Vector3(-0.13, head_gpos.y + 0.12, 0.05)
+			mid_wrist = Vector3(-0.32, head_cur_pos.y - 0.19, 0.33)
+			temple_base = Vector3(-0.40, head_cur_pos.y + 0.01, 0.24)
+			temple_head_local = Vector3(-0.13, 0.11, 0.05)
 
 		var wrist_base := mid_wrist.lerp(temple_base, temple_factor)
 		# Tiny 0.002m realistic hand tension ONLY while aiming at temple (zero frantic thrashing!)
@@ -6423,12 +7282,16 @@ func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 		var kick_offset := Vector3(-0.075, 0.085, 0.04) * shot_kick
 		var solved_wrist := wrist_base + subtle_tension + kick_offset
 		var ik_blend := minf(1.0, arm_raise * 1.25)
-		_solve_right_arm_ik(skel, bones, solved_wrist, ik_blend, ik_pole)
+		var eff_wrist := rest_wr_r_s.lerp(solved_wrist, ik_blend) if has_legs else solved_wrist
+		eff_wrist.y = maxf(eff_wrist.y, rim_min_s)
+		r["last_rw_skel"] = eff_wrist
+		_solve_right_arm_ik(skel, bones, eff_wrist, 1.0 if has_legs else ik_blend, ik_pole)
 
-		var mid_aim := root.to_global(Vector3(-0.08, head_gpos.y + 0.04, 0.58))
-		var temple_aim := root.to_global(temple_aim_local + Vector3(0.0, 0.18 * shot_kick, 0.0))
+		# Exact world-space aim using live posed Head transform (fixes ±20cm seat_base_pos & head-tilt offset!)
+		var mid_aim := skel.global_transform * (head_pose * Vector3(-0.08, 0.04, 0.56))
+		var temple_aim := skel.global_transform * (head_pose * (temple_head_local + Vector3(0.0, 0.16 * shot_kick, 0.0)))
 		var aim_world := mid_aim.lerp(temple_aim, temple_factor)
-		var pivot_world := root.to_global(solved_wrist)
+		var pivot_world := skel.global_transform * eff_wrist
 		if skel != null and bones.has("Hand_R"):
 			var h_idx: int = int(bones["Hand_R"]["idx"])
 			pivot_world = skel.global_transform * skel.get_bone_global_pose(h_idx).origin
@@ -6440,42 +7303,109 @@ func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 				right_v = Vector3.RIGHT
 			var true_up := aim_dir.cross(right_v).normalized()
 			var desired_rev_basis := Basis(right_v, true_up, aim_dir)
-			_aim_hand_bone_with_prop(skel, bones, _revolver_hand_local_basis(), desired_rev_basis, ik_blend)
+			if has_legs:
+				_aim_hand_bone_blend_bases(skel, bones, "R", _palm_down_hand_local_basis(), seated_palm_down, _revolver_hand_local_basis(), desired_rev_basis, ik_blend, 1.0)
+			else:
+				_aim_hand_bone_with_prop(skel, bones, _revolver_hand_local_basis(), desired_rev_basis, ik_blend)
 	elif social_act != "" and bones.has("Head") and bones.has("Hand_R"):
 		_tick_ai_social_arm(pid, r, social_act, social_t, social_u, dt)
 	elif arm_slam > 0.01 and bones.has("Hand_R"):
-		var rest_wr: Vector3 = _get_seated_rest_wrist(r, "R")
 		var slam_y := 0.0
+		var slam_z := 0.055
 		if mt < 0.22:
-			# Clean 0.22s anticipation raise
 			slam_y = lerpf(0.0, 0.21, _ease_in_out_cubic(mt / 0.22))
 		elif mt < 0.33:
-			# Snappy 0.11s downward slam impact
 			slam_y = lerpf(0.21, -0.024, pow((mt - 0.22) / 0.11, 2.0))
 		else:
-			# Clean grounded settle (ZERO frantic bouncing!)
 			var su := _ease_in_out_cubic(clampf((mt - 0.33) / 0.45, 0.0, 1.0))
 			slam_y = lerpf(-0.024, 0.0, su)
-		var slam_wr := rest_wr + Vector3(0.0, slam_y, 0.055)
+			# Subtle forward box-shove follow-through right after price slam!
+			slam_z = lerpf(0.11, 0.0, su)
+		var slam_wr := rest_wr_r_s + Vector3(0.0, slam_y, slam_z)
 		slam_wr.y = maxf(slam_wr.y, _get_rim_min_skel_y(r, 0.915))
-		_solve_right_arm_ik(skel, bones, slam_wr, arm_slam)
-		_set_bone_euler(skel, bones, "Hand_R", Vector3(0.18 * arm_slam, 0.0, 0.0))
+		var eff_slam := rest_wr_r_s.lerp(slam_wr, arm_slam) if has_legs else slam_wr
+		r["last_rw_skel"] = eff_slam
+		_solve_right_arm_ik(skel, bones, eff_slam, 1.0 if has_legs else arm_slam)
+		if has_legs:
+			_aim_hand_bone_side(skel, bones, "R", _palm_down_hand_local_basis(), seated_palm_down, 1.0)
+		else:
+			_set_bone_euler(skel, bones, "Hand_R", Vector3(0.18 * arm_slam, 0.0, 0.0))
 	elif arm_point > 0.01 and bones.has("Hand_R") and bones.has("Head"):
-		# Rock-steady dramatic accusing finger-point extended across the table (ZERO wrist buzz!)
-		var head_p: Vector3 = bones["Head"]["grest_pos"]
+		# Rock-steady dramatic accusing finger-point extended across the table (ZERO wrist buzz or pop-back!)
+		var head_p: Vector3 = skel.get_bone_global_pose(int(bones["Head"]["idx"])).origin
 		var point_wr := Vector3(-0.12, maxf(_get_rim_min_skel_y(r, 0.95), head_p.y - 0.22), 0.56 - seat_base_pos.z)
-		_solve_right_arm_ik(skel, bones, point_wr, arm_point, Vector3(-0.65, -0.65, 0.18))
-		_set_bone_euler(skel, bones, "Hand_R", Vector3(-0.16 * arm_point, 0.0, 0.0))
+		var eff_pt := rest_wr_r_s.lerp(point_wr, arm_point) if has_legs else point_wr
+		r["last_rw_skel"] = eff_pt
+		_solve_right_arm_ik(skel, bones, eff_pt, 1.0 if has_legs else arm_point, Vector3(-0.65, -0.65, 0.18))
+		if has_legs:
+			var point_basis := Basis(char_left_s, Vector3.UP, char_fwd_s).orthonormalized()
+			_aim_hand_bone_blend_bases(skel, bones, "R", _palm_down_hand_local_basis(), seated_palm_down, _point_hand_local_basis(), point_basis, arm_point, 1.0)
+		else:
+			_set_bone_euler(skel, bones, "Hand_R", Vector3(-0.16 * arm_point, 0.0, 0.0))
 	elif has_legs:
-		# Full-body standing rig seated at table: solve Right Arm cleanly above TABLE_RIM_Y (0.909m)!
-		var rest_wr_r := _get_seated_rest_wrist(r, "R")
+		# Full-body standing rig seated at table: continuous IK (blend=1.0) + palm-down wrists + expressive full-body gestures!
 		var arm_breathe_r := sin(breath_phase) * 0.005
-		var mood_off_r := Vector3(-sm_arm_r.z * 0.28 + sm_arm_r.y * 0.18, -sm_arm_r.x * 0.26 + arm_breathe_r, -sm_arm_r.x * 0.14)
-		var target_r := rest_wr_r + mood_off_r
-		target_r.y = maxf(target_r.y, _get_rim_min_skel_y(r, 0.924))
+		var target_r := rest_wr_r_s + Vector3(0.0, arm_breathe_r, 0.0)
 		var pole_r := Vector3(-0.88, -0.60, -0.08) if (cid == "deadpan-shiba" or cid == "don-porky") else Vector3(-0.78, -0.54, 0.26)
+		var r_hand_mode := "palm_down"
+		var r_hand_blend := 0.0
+		var r_custom_basis := seated_palm_down
+
+		if r["mood"] == "flinch_nearby" or r["mood"] == "shock" or is_snipe_victim:
+			var rec_w := 1.0 if is_snipe_victim else (
+				_trapezoid_beat(mt, 0.12, 0.45, 0.72) * clampf(float(r.get("flinch_amp", 1.0)), 0.40, 1.30)
+				if r["mood"] == "flinch_nearby"
+				else _trapezoid_beat(mt, 0.16, 0.85, 0.78)
+			)
+			rec_w = clampf(rec_w, 0.0, 1.15)
+			target_r = rest_wr_r_s + Vector3(-0.07 * rec_w, 0.25 * rec_w, -0.04 * rec_w)
+			pole_r = Vector3(-0.86, -0.44, 0.18)
+			r_hand_mode = "defensive"
+			r_hand_blend = clampf(rec_w, 0.0, 1.0)
+		elif r["mood"] == "pass":
+			# Expressive outward dismissive backhand wave (restored on has_legs rigs!)
+			var pw := _trapezoid_beat(mt, 0.16, 0.62, 0.50)
+			var wave_u := clampf((mt - 0.12) / 0.78, 0.0, 1.0)
+			var wave_sweep := sin(wave_u * PI)
+			target_r = rest_wr_r_s + Vector3(-0.14 * pw - 0.14 * wave_sweep, 0.21 * pw, 0.08 * pw)
+			pole_r = Vector3(-0.82, -0.46, 0.24)
+			r_hand_mode = "custom"
+			r_hand_blend = pw
+			r_custom_basis = (Basis(char_fwd_s, -0.65 * wave_sweep) * Basis(Vector3.UP, -0.45 * wave_sweep) * seated_defensive).orthonormalized()
+		elif r["mood"] == "buy":
+			# Eager forward reach & grab toward Mystery Box!
+			var bu := _trapezoid_beat(mt, 0.20, 0.38, 0.42)
+			var box_sk := skel.to_local(mystery_box.global_position)
+			var reach_r := rest_wr_r_s + Vector3(0.06, 0.05, 0.18)
+			if box_sk.z > 0.18 and box_sk.z < 0.96 and absf(box_sk.x) < 0.60:
+				reach_r = Vector3(clampf(box_sk.x - 0.17, -0.42, -0.10), maxf(rim_min_s + 0.04, box_sk.y + 0.09), clampf(box_sk.z - 0.02, 0.32, 0.62))
+			target_r = rest_wr_r_s.lerp(reach_r, bu)
+			pole_r = Vector3(-0.76, -0.52, 0.28)
+		elif r["mood"] == "peek":
+			# Merchant reaches right hand gently near box lid rim while inspecting/pricing!
+			var pe := _ease_in_out_cubic(clampf(mt / 0.38, 0.0, 1.0))
+			var box_sk := skel.to_local(mystery_box.global_position)
+			var peek_r := rest_wr_r_s + Vector3(0.05, 0.06, 0.12)
+			if box_sk.z > 0.15 and box_sk.z < 0.92 and absf(box_sk.x) < 0.58:
+				peek_r = Vector3(clampf(box_sk.x - 0.18, -0.42, -0.12), maxf(rim_min_s + 0.05, box_sk.y + 0.12), clampf(box_sk.z - 0.05, 0.30, 0.58))
+			target_r = rest_wr_r_s.lerp(peek_r, pe)
+		elif r["mood"] == "consider":
+			# Buyer thoughtful poise: right wrist lifts subtly toward rim/chin while evaluating price
+			var ce := _ease_in_out_cubic(clampf(mt / 0.40, 0.0, 1.0))
+			target_r = rest_wr_r_s + Vector3(0.04 * ce, 0.055 * ce + arm_breathe_r, 0.03 * ce)
+		elif r["mood"] == "smug":
+			var lean_e := _trapezoid_beat(mt, 0.30, 1.40, 0.65)
+			target_r = rest_wr_r_s + Vector3(-0.04 * lean_e, 0.05 * lean_e + arm_breathe_r, -0.05 * lean_e)
+
+		target_r.y = maxf(target_r.y, rim_min_s)
+		r["last_rw_skel"] = target_r
 		_solve_arm_ik(skel, bones, "R", target_r, 1.0, pole_r)
-		_set_bone_euler(skel, bones, "Hand_R", Vector3(-0.18, 0.0, 0.0) if (r["mood"] in ["flinch_nearby", "shock"] or is_snipe_victim) else sm_hand_r)
+		if r_hand_mode == "defensive":
+			_aim_hand_bone_blend_bases(skel, bones, "R", _palm_down_hand_local_basis(), seated_palm_down, _palm_down_hand_local_basis(), seated_defensive, r_hand_blend, 1.0)
+		elif r_hand_mode == "custom":
+			_aim_hand_bone_blend_bases(skel, bones, "R", _palm_down_hand_local_basis(), seated_palm_down, _palm_down_hand_local_basis(), r_custom_basis, r_hand_blend, 1.0)
+		else:
+			_aim_hand_bone_side(skel, bones, "R", _palm_down_hand_local_basis(), seated_palm_down, 1.0)
 	elif r["mood"] == "flinch_nearby" or r["mood"] == "shock" or is_snipe_victim:
 		_set_bone_skeleton_euler(skel, bones, "UpperArm_R", sm_arm_r)
 		_set_bone_euler(skel, bones, "ForeArm_R", sm_forearm_r)
@@ -6487,16 +7417,60 @@ func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 		_set_bone_euler(skel, bones, "ForeArm_R", sm_forearm_r + Vector3(sin(breath_phase - 0.35) * 0.005, 0.0, 0.0))
 		_set_bone_euler(skel, bones, "Hand_R", sm_hand_r)
 
-	# Left Arm: for full-body seated rigs, solve cleanly above TABLE_RIM_Y; for legacy seated rigs, keep exact offset
+	# Left Arm: for full-body seated rigs, continuous IK + palm-down wrists + Madame Foxy poise + Box shield/buy/recoil!
 	if has_legs:
-		var rest_wr_l := _get_seated_rest_wrist(r, "L")
 		var arm_breathe_l := sin(breath_phase) * 0.005
-		var mood_off_l := Vector3(sm_arm_l.z * 0.28 + sm_arm_l.y * 0.18, -sm_arm_l.x * 0.26 + arm_breathe_l, -sm_arm_l.x * 0.14)
-		var target_l := rest_wr_l + mood_off_l
-		target_l.y = maxf(target_l.y, _get_rim_min_skel_y(r, 0.924))
+		var target_l := rest_wr_l_s + Vector3(0.0, arm_breathe_l, 0.0)
 		var pole_l := Vector3(0.88, -0.60, -0.08) if (cid == "deadpan-shiba" or cid == "don-porky") else Vector3(0.78, -0.54, 0.26)
+		var l_def_blend := 0.0
+		var l_palm_basis := seated_palm_down
+
+		if cid == "madame-foxy" and r["mood"] == "idle" and social_act == "":
+			# Restored Madame Foxy seated feline poise: graceful arched left wrist above felt!
+			target_l = rest_wr_l_s + Vector3(-0.035, 0.072 + arm_breathe_l, 0.035)
+			l_palm_basis = (Basis(char_left_s, 0.28) * Basis(char_fwd_s, -0.18) * seated_palm_down).orthonormalized()
+
+		if r["mood"] == "flinch_nearby" or r["mood"] == "shock" or is_snipe_victim:
+			var rec_l := 1.0 if is_snipe_victim else (
+				_trapezoid_beat(mt, 0.12, 0.45, 0.72) * clampf(float(r.get("flinch_amp", 1.0)), 0.40, 1.30)
+				if r["mood"] == "flinch_nearby"
+				else _trapezoid_beat(mt, 0.16, 0.85, 0.78)
+			)
+			rec_l = clampf(rec_l, 0.0, 1.15)
+			target_l = rest_wr_l_s + Vector3(0.07 * rec_l, 0.25 * rec_l, -0.04 * rec_l)
+			pole_l = Vector3(0.86, -0.44, 0.18)
+			l_def_blend = clampf(rec_l, 0.0, 1.0)
+		elif r["mood"] == "buy":
+			var bu := _trapezoid_beat(mt, 0.20, 0.38, 0.42)
+			var box_sk := skel.to_local(mystery_box.global_position)
+			var reach_l := rest_wr_l_s + Vector3(-0.06, 0.05, 0.18)
+			if box_sk.z > 0.18 and box_sk.z < 0.96 and absf(box_sk.x) < 0.60:
+				reach_l = Vector3(clampf(box_sk.x + 0.17, 0.10, 0.42), maxf(rim_min_s + 0.04, box_sk.y + 0.09), clampf(box_sk.z - 0.02, 0.32, 0.62))
+			target_l = rest_wr_l_s.lerp(reach_l, bu)
+			pole_l = Vector3(0.76, -0.52, 0.28)
+		elif r["mood"] == "peek":
+			# Merchant shields/cups left flank of Mystery Box while peeking!
+			var pe := _ease_in_out_cubic(clampf(mt / 0.38, 0.0, 1.0))
+			var box_sk := skel.to_local(mystery_box.global_position)
+			var cup_l := rest_wr_l_s + Vector3(-0.05, 0.05, 0.12)
+			if box_sk.z > 0.15 and box_sk.z < 0.92 and absf(box_sk.x) < 0.58:
+				cup_l = Vector3(clampf(box_sk.x + 0.19, 0.12, 0.42), maxf(rim_min_s + 0.04, box_sk.y + 0.10), clampf(box_sk.z - 0.04, 0.30, 0.58))
+			target_l = rest_wr_l_s.lerp(cup_l, pe)
+		elif r["mood"] == "consider":
+			# Buyer slow contemplative table-rim tap!
+			var ce := _ease_in_out_cubic(clampf(mt / 0.40, 0.0, 1.0))
+			var tap := maxf(0.0, sin(mt * 4.2)) * 0.014 * ce
+			target_l = rest_wr_l_s + Vector3(-0.02 * ce, tap, 0.04 * ce)
+		elif r["mood"] == "roulette":
+			# Tense braced left hand gripping table edge during roulette!
+			target_l = rest_wr_l_s + Vector3(0.03, 0.02 + 0.03 * temple_factor, 0.05)
+
+		target_l.y = maxf(target_l.y, rim_min_s)
 		_solve_arm_ik(skel, bones, "L", target_l, 1.0, pole_l)
-		_set_bone_euler(skel, bones, "Hand_L", sm_hand_l)
+		if l_def_blend > 0.01:
+			_aim_hand_bone_blend_bases(skel, bones, "L", _palm_down_hand_l_local_basis(), l_palm_basis, _palm_down_hand_l_local_basis(), seated_defensive, l_def_blend, 1.0)
+		else:
+			_aim_hand_bone_side(skel, bones, "L", _palm_down_hand_l_local_basis(), l_palm_basis, 1.0)
 	else:
 		var arm_breathe_l := sin(breath_phase) * 0.0075
 		_set_bone_skeleton_euler(skel, bones, "UpperArm_L", Vector3(arm_breathe_l, 0.0, 0.0) + sm_arm_l)
@@ -6518,6 +7492,10 @@ func _tick_ai_social_arm(pid: String, r: Dictionary, social_act: String, t: floa
 	var mouth_skel := _get_character_mouth_skel_pos(r, social_act == "drink")
 	var skel_gbasis := skel.global_transform.basis.orthonormalized()
 	var ik_pole := Vector3(-0.84, -0.48, 0.24) if cid == "don-porky" else Vector3(-0.76, -0.56, 0.28)
+	var has_legs := bool(r.get("has_legs", false))
+	var char_fwd_a := root.global_transform.basis.z.normalized()
+	var char_left_a := root.global_transform.basis.x.normalized()
+	var seated_palm_down := Basis(char_left_a, Vector3.UP, char_fwd_a).orthonormalized()
 
 	if social_act == "drink":
 		# Dramatic Chin-Up Gulp + Heavy Glass Slam onto Felt + Tipsy Sway (3.30s):
@@ -6588,8 +7566,12 @@ func _tick_ai_social_arm(pid: String, r: Dictionary, social_act: String, t: floa
 			target_wr = grab_wr.lerp(rest_wr, s) + Vector3(0.0, sin(s * PI) * 0.035, 0.0)
 
 		target_wr.y = maxf(target_wr.y, rim_min_y)
-		_solve_right_arm_ik(skel, bones, target_wr, ik_blend, ik_pole)
-		_aim_hand_bone_with_prop(skel, bones, _drink_hand_local_basis(), desired_glass_basis, ik_blend)
+		r["last_rw_skel"] = target_wr
+		_solve_right_arm_ik(skel, bones, target_wr, 1.0 if has_legs else ik_blend, ik_pole)
+		if has_legs:
+			_aim_hand_bone_blend_bases(skel, bones, "R", _palm_down_hand_local_basis(), seated_palm_down, _drink_hand_local_basis(), desired_glass_basis, ik_blend, 1.0)
+		else:
+			_aim_hand_bone_with_prop(skel, bones, _drink_hand_local_basis(), desired_glass_basis, ik_blend)
 
 		if u >= 1.0:
 			_cancel_ai_social(pid)
@@ -6690,8 +7672,12 @@ func _tick_ai_social_arm(pid: String, r: Dictionary, social_act: String, t: floa
 			cn.tick(dt, elapsed)
 
 		target_wr.y = maxf(target_wr.y, rim_min_y + 0.01)
-		_solve_right_arm_ik(skel, bones, target_wr, ik_blend, ik_pole)
-		_aim_hand_bone_with_prop(skel, bones, _cigar_hand_local_basis(), desired_cig_basis, ik_blend)
+		r["last_rw_skel"] = target_wr
+		_solve_right_arm_ik(skel, bones, target_wr, 1.0 if has_legs else ik_blend, ik_pole)
+		if has_legs:
+			_aim_hand_bone_blend_bases(skel, bones, "R", _palm_down_hand_local_basis(), seated_palm_down, _cigar_hand_local_basis(), desired_cig_basis, ik_blend, 1.0)
+		else:
+			_aim_hand_bone_with_prop(skel, bones, _cigar_hand_local_basis(), desired_cig_basis, ik_blend)
 
 		if u >= 1.0:
 			_cancel_ai_social(pid)
@@ -6727,7 +7713,9 @@ func _tick_ai_social_arm(pid: String, r: Dictionary, social_act: String, t: floa
 			if u >= 0.245 and not bool(r.get("social_ev1", false)):
 				r["social_ev1"] = true
 				screen_shake = maxf(screen_shake, 0.026)
-				var impact_w := root.to_global(slam_wr)
+				trigger_table_jolt(0.42)
+				_impulse_lamp_sway(0.09, 0.04)
+				var impact_w := skel.global_transform * slam_wr
 				spawn_table_dust_puff(impact_w, 1.05)
 		elif u < 0.82:
 			use_point_aim = true
@@ -6747,21 +7735,33 @@ func _tick_ai_social_arm(pid: String, r: Dictionary, social_act: String, t: floa
 			target_wr = point_wr.lerp(rest_wr, s)
 
 		target_wr.y = maxf(target_wr.y, rim_min_y - 0.004)
-		_solve_right_arm_ik(skel, bones, target_wr, ik_blend, cur_pole)
+		r["last_rw_skel"] = target_wr
+		_solve_right_arm_ik(skel, bones, target_wr, 1.0 if has_legs else ik_blend, cur_pole)
 
 		var char_fwd := root.global_transform.basis.z.normalized()
 		var char_right := root.global_transform.basis.x.normalized()
-		if use_point_aim:
-			var pdir_w := (Basis(Vector3.UP, clamped_yaw) * char_fwd + Vector3(0.0, -0.04, 0.0)).normalized()
-			var pr := Vector3.UP.cross(pdir_w).normalized()
-			if pr.length_squared() < 0.001:
-				pr = char_right
-			var pu := pdir_w.cross(pr).normalized()
-			var desired_point_basis := Basis(pr, pu, pdir_w).orthonormalized()
-			_aim_hand_bone_with_prop(skel, bones, _point_hand_local_basis(), desired_point_basis, ik_blend)
-		else:
-			var palm_down_basis := Basis(char_right, Vector3.UP, char_fwd).orthonormalized()
-			_aim_hand_bone_with_prop(skel, bones, _palm_down_hand_local_basis(), palm_down_basis, ik_blend)
+		var palm_down_basis := Basis(char_right, Vector3.UP, char_fwd).orthonormalized()
+		var pdir_w := (Basis(Vector3.UP, clamped_yaw) * char_fwd + Vector3(0.0, -0.04, 0.0)).normalized()
+		var pr := Vector3.UP.cross(pdir_w).normalized()
+		if pr.length_squared() < 0.001:
+			pr = char_right
+		var pu := pdir_w.cross(pr).normalized()
+		var desired_point_basis := Basis(pr, pu, pdir_w).orthonormalized()
+		# Smooth quaternion slerp from palm-down -> pointing across u=0.32..0.42 & back on exit (ZERO 90-deg snap!)
+		var point_slerp := _smoothstep(0.32, 0.42, u) * (1.0 - _smoothstep(0.84, 0.98, u))
+		if not use_point_aim and u < 0.32:
+			point_slerp = 0.0
+		_aim_hand_bone_blend_bases(
+			skel,
+			bones,
+			"R",
+			_palm_down_hand_local_basis(),
+			palm_down_basis,
+			_point_hand_local_basis(),
+			desired_point_basis,
+			point_slerp,
+			1.0 if has_legs else ik_blend
+		)
 
 		if u >= 1.0:
 			_cancel_ai_social(pid)
@@ -6783,15 +7783,19 @@ func _tick_ai_social_arm(pid: String, r: Dictionary, social_act: String, t: floa
 
 		if u >= 0.27 and not bool(r.get("social_ev1", false)):
 			r["social_ev1"] = true
-			spawn_table_dust_puff(root.to_global(slap_base), 0.60)
+			spawn_table_dust_puff(skel.global_transform * slap_base, 0.60)
 
 		target_wr.y = maxf(target_wr.y, rim_min_y - 0.002)
-		_solve_right_arm_ik(skel, bones, target_wr, ik_blend, Vector3(-0.74, -0.52, 0.22))
+		r["last_rw_skel"] = target_wr
+		_solve_right_arm_ik(skel, bones, target_wr, 1.0 if has_legs else ik_blend, Vector3(-0.74, -0.52, 0.22))
 		var char_fwd := root.global_transform.basis.z.normalized()
 		var char_right := root.global_transform.basis.x.normalized()
 		var slap_tilt := Basis(char_right, -0.22 * lift_wave * l_env)
 		var palm_down_basis := (slap_tilt * Basis(char_right, Vector3.UP, char_fwd)).orthonormalized()
-		_aim_hand_bone_with_prop(skel, bones, _palm_down_hand_local_basis(), palm_down_basis, ik_blend)
+		if has_legs:
+			_aim_hand_bone_blend_bases(skel, bones, "R", _palm_down_hand_local_basis(), seated_palm_down, _palm_down_hand_local_basis(), palm_down_basis, ik_blend, 1.0)
+		else:
+			_aim_hand_bone_with_prop(skel, bones, _palm_down_hand_local_basis(), palm_down_basis, ik_blend)
 
 		if u >= 1.0:
 			_cancel_ai_social(pid)
@@ -6842,13 +7846,17 @@ func _tick_ai_social_arm(pid: String, r: Dictionary, social_act: String, t: floa
 				coin_n.visible = (u < 0.93)
 
 		target_wr.y = maxf(target_wr.y, rim_min_y + 0.01)
-		_solve_right_arm_ik(skel, bones, target_wr, ik_blend, ik_pole)
+		r["last_rw_skel"] = target_wr
+		_solve_right_arm_ik(skel, bones, target_wr, 1.0 if has_legs else ik_blend, ik_pole)
 		var char_fwd := root.global_transform.basis.z.normalized()
 		var char_right := root.global_transform.basis.x.normalized()
 		# Natural zero-twist thumb-up hand tilted gently +42 deg (+0.73 rad) into cupped coin-flick posture (ZERO 180-deg wrist twist!)
 		var cup_roll := Basis(char_fwd, 0.73)
 		var coin_hand_basis := (Basis(char_right, palm_pitch) * cup_roll * Basis(char_right, Vector3.UP, char_fwd)).orthonormalized()
-		_aim_hand_bone_with_prop(skel, bones, _coin_hand_local_basis(), coin_hand_basis, ik_blend)
+		if has_legs:
+			_aim_hand_bone_blend_bases(skel, bones, "R", _palm_down_hand_local_basis(), seated_palm_down, _coin_hand_local_basis(), coin_hand_basis, ik_blend, 1.0)
+		else:
+			_aim_hand_bone_with_prop(skel, bones, _coin_hand_local_basis(), coin_hand_basis, ik_blend)
 
 		# Launch coin AFTER IK & Hand_R pose update so Hand_R world position is 100% exact even in synchronous QA loops!
 		if u >= 0.245 and not bool(r.get("social_ev1", false)):
