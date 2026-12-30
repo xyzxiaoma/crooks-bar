@@ -1,13 +1,14 @@
 class_name TitleScreen
 extends Control
 
-## HOME Main Menu (`主大厅`) for Crook's Bar — Pure Liar's Bar Editorial Restraint.
-## - Left ~34%: Soft feathered dark-ink curtain holding the pure typographic editorial title,
-##   solid burnished antique-gold Primary Hero CTA (`联机开黑`), and 4 borderless typographic
-##   navigation links with crisp 3px gold left bar + gentle 6px slide on hover/focus.
-## - Top-Right: Sleek translucent AccountBadge pill.
-## - Right ~64%: Completely unobstructed 3D tavern stage for the spotlighted hero character.
-## - Bottom-Right: Minimal floating character presentation above 4 framed portrait thumbnails.
+## Style C HOME Main Menu (`主大厅`) for Crook's Bar.
+## - Left ~34%: Feathered dark-burgundy/ink vignette curtain holding the bold comic-outlined
+##   title + crimson ribbon plaque, iconic crimson-gold 3D Primary Hero CTA (`联机开黑`), and
+##   4 chunky beveled charcoal-and-gold game menu buttons with gold hover highlight + slide.
+## - Top-Right: Style C riveted AccountBadge card.
+## - Right ~64%: Open 3D tavern stage for the spotlighted hero character.
+## - Bottom-Right: Burgundy-trimmed riveted character showcase card with bold gold name,
+##   crimson epithet badge, Q/E keycap, and 4 thick-bordered framed portrait thumbnails.
 
 signal start_game_requested
 signal play_requested  # Backward-compatible alias emitted alongside start_game_requested
@@ -43,7 +44,7 @@ func _ready() -> void:
 	_build_ui()
 
 func _build_ui() -> void:
-	# 1. Left Soft Feathered Dark-Ink Vertical Curtain (Zero harsh solid box!)
+	# 1. Left Feathered Dark-Burgundy / Ink Vignette Curtain (keeps right ~64% 3D tavern open!)
 	var left_curtain := TextureRect.new()
 	left_curtain.anchor_left = 0.0
 	left_curtain.anchor_top = 0.0
@@ -53,10 +54,10 @@ func _build_ui() -> void:
 	left_curtain.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	var cgrad := Gradient.new()
 	cgrad.colors = PackedColorArray([
-		Color(0.039, 0.024, 0.016, 0.90),
-		Color(0.039, 0.024, 0.016, 0.72),
-		Color(0.039, 0.024, 0.016, 0.26),
-		Color(0.039, 0.024, 0.016, 0.0),
+		Color(0.062, 0.022, 0.030, 0.90),
+		Color(0.055, 0.020, 0.026, 0.72),
+		Color(0.045, 0.018, 0.022, 0.25),
+		Color(0.035, 0.016, 0.018, 0.0),
 	])
 	cgrad.offsets = PackedFloat32Array([0.0, 0.44, 0.74, 1.0])
 	var cgtex := GradientTexture2D.new()
@@ -68,18 +69,18 @@ func _build_ui() -> void:
 	left_curtain.texture = cgtex
 	add_child(left_curtain)
 
-	# 2. Left Column: Editorial Typographic Title + Primary Gold CTA + 4 Borderless Nav Links
+	# 2. Left Column: Style C Bold Graphic Title + Crimson-Gold CTA + 4 Chunky Beveled Game Menu Buttons
 	_left_panel = VBoxContainer.new()
 	_left_panel.anchor_left = 0.0
 	_left_panel.anchor_right = 0.34
 	_left_panel.anchor_top = 0.0
 	_left_panel.anchor_bottom = 1.0
-	_left_panel.offset_left = 56.0
+	_left_panel.offset_left = 52.0
 	_left_panel.offset_right = -12.0
-	_left_panel.offset_top = 28.0
-	_left_panel.offset_bottom = -28.0
+	_left_panel.offset_top = 20.0
+	_left_panel.offset_bottom = -20.0
 	_left_panel.alignment = BoxContainer.ALIGNMENT_CENTER
-	_left_panel.add_theme_constant_override("separation", 22)
+	_left_panel.add_theme_constant_override("separation", 18)
 	_left_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_left_panel)
 
@@ -88,12 +89,12 @@ func _build_ui() -> void:
 	_left_panel.add_child(title_block)
 
 	var menu_box := VBoxContainer.new()
-	menu_box.add_theme_constant_override("separation", 6)
+	menu_box.add_theme_constant_override("separation", 8)
 	menu_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_left_panel.add_child(menu_box)
 
-	# Primary Hero CTA: Solid Burnished Antique Gold
-	var mp_btn := CrooksTheme.make_primary_brass_cta("联机开黑", Vector2(248, 48))
+	# Primary Hero CTA: Iconic Style C Crimson-Gold 3D Beveled Poker CTA
+	var mp_btn := CrooksTheme.make_primary_brass_cta("联机开黑", Vector2(256, 52))
 	mp_btn.pressed.connect(func() -> void:
 		ui_sfx.emit("click")
 		multiplayer_requested.emit()
@@ -101,12 +102,12 @@ func _build_ui() -> void:
 	menu_box.add_child(_wrap_menu_button(mp_btn))
 
 	var cta_gap := Control.new()
-	cta_gap.custom_minimum_size = Vector2(1, 8)
+	cta_gap.custom_minimum_size = Vector2(1, 4)
 	cta_gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	menu_box.add_child(cta_gap)
 
-	# 4 Secondary Navigation Items: Borderless Pure Typographic Links
-	var solo_btn := _make_editorial_nav_button("单人练习局", 17, "SPACE", false)
+	# 4 Secondary Navigation Items: Chunky Beveled Charcoal-and-Gold Game Buttons
+	var solo_btn := _make_game_menu_button("单人练习局", 16, "SPACE", false)
 	solo_btn.pressed.connect(func() -> void:
 		ui_sfx.emit("click")
 		start_game_requested.emit()
@@ -114,21 +115,21 @@ func _build_ui() -> void:
 	)
 	menu_box.add_child(_wrap_menu_button(solo_btn))
 
-	var guide_btn := _make_editorial_nav_button("酒馆法则", 16, "F1", false)
+	var guide_btn := _make_game_menu_button("酒馆法则", 16, "F1", false)
 	guide_btn.pressed.connect(func() -> void:
 		ui_sfx.emit("click")
 		guide_requested.emit()
 	)
 	menu_box.add_child(_wrap_menu_button(guide_btn))
 
-	var settings_btn := _make_editorial_nav_button("系统设置", 16, "", false)
+	var settings_btn := _make_game_menu_button("系统设置", 16, "", false)
 	settings_btn.pressed.connect(func() -> void:
 		ui_sfx.emit("click")
 		settings_requested.emit()
 	)
 	menu_box.add_child(_wrap_menu_button(settings_btn))
 
-	var quit_btn := _make_editorial_nav_button("离开酒馆", 15, "", true)
+	var quit_btn := _make_game_menu_button("离开酒馆", 15, "", true)
 	quit_btn.pressed.connect(func() -> void:
 		ui_sfx.emit("click")
 		quit_requested.emit()
@@ -155,38 +156,39 @@ func _build_ui() -> void:
 		)
 	_wire_focus_neighbors()
 
-	# 3. Top-Right AccountBadge
+	# 3. Top-Right Style C AccountBadge
 	_account_badge = AccountBadge.new()
 	_account_badge.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	_account_badge.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	_account_badge.offset_top = 22.0
-	_account_badge.offset_right = -28.0
-	_account_badge.offset_left = -300.0
-	_account_badge.offset_bottom = 72.0
+	_account_badge.offset_top = 20.0
+	_account_badge.offset_right = -26.0
+	_account_badge.offset_left = -312.0
+	_account_badge.offset_bottom = 78.0
 	_account_badge.logout_requested.connect(func() -> void: logout_requested.emit())
 	_account_badge.settings_requested.connect(func() -> void: settings_requested.emit())
 	_account_badge.ui_sfx.connect(func(key: String) -> void: ui_sfx.emit(key))
 	add_child(_account_badge)
 
-	# 4. Bottom-Right Minimal Floating Character Presentation + 4 Framed Portrait Thumbnails
+	# 4. Bottom-Right Burgundy-Trimmed Riveted Character Showcase Card + 4 Framed Portraits
 	_showcase_card = PanelContainer.new()
 	_showcase_card.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	_showcase_card.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_showcase_card.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_showcase_card.offset_left = -364.0
-	_showcase_card.offset_right = -28.0
-	_showcase_card.offset_top = -194.0
-	_showcase_card.offset_bottom = -22.0
-	_showcase_card.add_theme_stylebox_override("panel", _make_floating_strip_style())
+	_showcase_card.offset_left = -384.0
+	_showcase_card.offset_right = -26.0
+	_showcase_card.offset_top = -212.0
+	_showcase_card.offset_bottom = -20.0
+	_showcase_card.add_theme_stylebox_override("panel", CrooksTheme.make_poker_velvet_style(16.0, 14.0, true))
+	CrooksTheme.attach_poker_frame(_showcase_card, CrooksTheme.BRASS_GOLD)
 	add_child(_showcase_card)
 
 	var cv := VBoxContainer.new()
-	cv.add_theme_constant_override("separation", 8)
+	cv.add_theme_constant_override("separation", 9)
 	cv.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_showcase_card.add_child(cv)
 
 	_char_info_wrap = VBoxContainer.new()
-	_char_info_wrap.add_theme_constant_override("separation", 2)
+	_char_info_wrap.add_theme_constant_override("separation", 3)
 	_char_info_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cv.add_child(_char_info_wrap)
 
@@ -196,26 +198,57 @@ func _build_ui() -> void:
 	name_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_char_info_wrap.add_child(name_row)
 
-	_char_title_lbl = CrooksTheme.make_label("", 18, Color(0.96, 0.92, 0.84), false, true)
+	_char_title_lbl = Label.new()
+	_char_title_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_char_title_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_char_title_lbl.add_theme_font_override("font", CrooksTheme.zh_black())
+	_char_title_lbl.add_theme_font_size_override("font_size", 19)
+	_char_title_lbl.add_theme_color_override("font_color", Color(0.988, 0.878, 0.545)) # #FCE08B
+	_char_title_lbl.add_theme_color_override("font_outline_color", Color(0.078, 0.043, 0.027, 1.0))
+	_char_title_lbl.add_theme_constant_override("outline_size", 2)
+	_char_title_lbl.add_theme_color_override("font_shadow_color", Color(0.04, 0.015, 0.015, 0.94))
+	_char_title_lbl.add_theme_constant_override("shadow_offset_x", 1)
+	_char_title_lbl.add_theme_constant_override("shadow_offset_y", 2)
 	name_row.add_child(_char_title_lbl)
 
-	_char_en_lbl = CrooksTheme.make_label("", 11, CrooksTheme.BRASS_GOLD, true, true)
-	_char_en_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# Crimson-Gold Epithet Badge
+	var epithet_pill := PanelContainer.new()
+	epithet_pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	epithet_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var ep_sb := StyleBoxFlat.new()
+	ep_sb.bg_color = Color(0.541, 0.110, 0.141, 0.95)
+	ep_sb.border_color = Color(0.922, 0.749, 0.345, 0.95)
+	ep_sb.border_width_left = 1
+	ep_sb.border_width_right = 1
+	ep_sb.border_width_top = 1
+	ep_sb.border_width_bottom = 2
+	ep_sb.set_corner_radius_all(4)
+	ep_sb.content_margin_left = 7.0
+	ep_sb.content_margin_right = 7.0
+	ep_sb.content_margin_top = 2.0
+	ep_sb.content_margin_bottom = 2.0
+	epithet_pill.add_theme_stylebox_override("panel", ep_sb)
+	_char_en_lbl = CrooksTheme.make_label("", 10, Color(1.0, 0.955, 0.855), true, true)
 	_char_en_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	name_row.add_child(_char_en_lbl)
+	epithet_pill.add_child(_char_en_lbl)
+	name_row.add_child(epithet_pill)
+
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	name_row.add_child(spacer)
 
 	_qe_cap = PanelContainer.new()
 	_qe_cap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_qe_cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_qe_cap.add_theme_stylebox_override("panel", _make_mini_key_style())
 	_qe_cap.set_meta("_cap_highlight", false)
-	var qe_lbl := CrooksTheme.make_label("Q / E", 10, CrooksTheme.ASH_MUTED, true, true)
+	var qe_lbl := CrooksTheme.make_label("Q / E", 10, CrooksTheme.BRASS_HOT, true, true)
 	qe_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_qe_cap.add_child(qe_lbl)
 	name_row.add_child(_qe_cap)
 
-	_char_quote_lbl = CrooksTheme.make_label("", 12, CrooksTheme.ASH_MUTED, false, false)
+	_char_quote_lbl = CrooksTheme.make_label("", 12, Color(0.91, 0.85, 0.76), false, false)
 	_char_quote_lbl.clip_text = true
 	_char_info_wrap.add_child(_char_quote_lbl)
 
@@ -235,29 +268,14 @@ func _build_ui() -> void:
 
 	set_selected_character(_selected_idx, false)
 
-func _make_floating_strip_style() -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.045, 0.028, 0.018, 0.56)
-	sb.border_width_left = 0
-	sb.border_width_right = 0
-	sb.border_width_bottom = 0
-	sb.border_width_top = 1
-	sb.border_color = Color(0.878, 0.706, 0.353, 0.22)
-	sb.set_corner_radius_all(6)
-	sb.shadow_color = Color(0.02, 0.012, 0.006, 0.45)
-	sb.shadow_size = 16
-	sb.shadow_offset = Vector2(0, 6)
-	sb.content_margin_left = 16.0
-	sb.content_margin_right = 16.0
-	sb.content_margin_top = 12.0
-	sb.content_margin_bottom = 12.0
-	return sb
-
 func _make_mini_key_style() -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(1.0, 0.941, 0.831, 0.05)
-	sb.border_color = Color(0.878, 0.706, 0.353, 0.22)
-	sb.set_border_width_all(1)
+	sb.bg_color = Color(0.11, 0.085, 0.095, 0.96)
+	sb.border_color = Color(0.878, 0.706, 0.353, 0.78)
+	sb.border_width_left = 1
+	sb.border_width_right = 1
+	sb.border_width_top = 1
+	sb.border_width_bottom = 2
 	sb.set_corner_radius_all(4)
 	sb.content_margin_left = 7.0
 	sb.content_margin_right = 7.0
@@ -265,54 +283,70 @@ func _make_mini_key_style() -> StyleBoxFlat:
 	sb.content_margin_bottom = 2.0
 	return sb
 
-func _make_editorial_nav_style(state: String) -> StyleBoxFlat:
+func _make_game_menu_style(state: String, muted := false) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
-	sb.content_margin_left = 14.0
+	sb.set_corner_radius_all(6)
+	sb.content_margin_left = 16.0
 	sb.content_margin_right = 14.0
-	sb.content_margin_top = 7.0
-	sb.content_margin_bottom = 7.0
+	sb.content_margin_top = 8.0
+	sb.content_margin_bottom = 8.0
 	match state:
 		"hover", "focus":
-			sb.bg_color = Color(0.878, 0.706, 0.353, 0.09)
-			sb.border_width_left = 3
-			sb.border_width_top = 0
-			sb.border_width_right = 0
-			sb.border_width_bottom = 0
-			sb.border_color = CrooksTheme.BRASS_GOLD
-			sb.corner_radius_top_right = 4
-			sb.corner_radius_bottom_right = 4
+			sb.bg_color = Color(0.245, 0.095, 0.125, 0.98) if not muted else Color(0.22, 0.13, 0.14, 0.96)
+			sb.border_color = Color(0.941, 0.769, 0.353, 1.0)
+			sb.border_width_left = 4
+			sb.border_width_right = 2
+			sb.border_width_top = 2
+			sb.border_width_bottom = 4
+			sb.shadow_color = Color(0.86, 0.54, 0.18, 0.36)
+			sb.shadow_size = 7
+			sb.shadow_offset = Vector2(0, 3)
 		"pressed":
-			sb.bg_color = Color(0.878, 0.706, 0.353, 0.16)
-			sb.border_width_left = 3
-			sb.border_width_top = 0
-			sb.border_width_right = 0
-			sb.border_width_bottom = 0
+			sb.bg_color = Color(0.16, 0.07, 0.09, 0.98)
 			sb.border_color = CrooksTheme.BRASS_HOT
-			sb.corner_radius_top_right = 4
-			sb.corner_radius_bottom_right = 4
+			sb.border_width_left = 4
+			sb.border_width_right = 2
+			sb.border_width_top = 2
+			sb.border_width_bottom = 1
+			sb.content_margin_top = 10.0
+			sb.content_margin_bottom = 6.0
+			sb.shadow_size = 2
+			sb.shadow_offset = Vector2(0, 1)
 		_:
-			sb.bg_color = Color(0.0, 0.0, 0.0, 0.0)
-			sb.set_border_width_all(0)
+			sb.bg_color = Color(0.135, 0.105, 0.115, 0.94) if not muted else Color(0.105, 0.085, 0.092, 0.88)
+			sb.border_color = Color(0.055, 0.032, 0.036, 1.0)
+			sb.border_width_left = 2
+			sb.border_width_right = 2
+			sb.border_width_top = 2
+			sb.border_width_bottom = 4
+			sb.shadow_color = Color(0.025, 0.012, 0.016, 0.78)
+			sb.shadow_size = 5
+			sb.shadow_offset = Vector2(0, 3)
 	return sb
 
-func _make_editorial_nav_button(text: String, font_size: int, key_hint := "", muted := false) -> Button:
+func _make_game_menu_button(text: String, font_size: int, key_hint := "", muted := false) -> Button:
 	var b := Button.new()
 	b.focus_mode = Control.FOCUS_ALL
-	b.custom_minimum_size = Vector2(248, 40)
+	b.custom_minimum_size = Vector2(256, 44)
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	b.add_theme_font_override("font", CrooksTheme.zh_regular())
+	b.add_theme_font_override("font", CrooksTheme.zh_bold())
 	b.add_theme_font_size_override("font_size", font_size)
-	var base_col := CrooksTheme.ASH_MUTED if muted else CrooksTheme.PARCHMENT
+	var base_col := Color(0.76, 0.69, 0.62) if muted else CrooksTheme.PARCHMENT
 	b.add_theme_color_override("font_color", base_col)
 	b.add_theme_color_override("font_hover_color", CrooksTheme.BRASS_HOT)
 	b.add_theme_color_override("font_focus_color", CrooksTheme.BRASS_HOT)
 	b.add_theme_color_override("font_pressed_color", CrooksTheme.BRASS_HOT)
-	b.add_theme_stylebox_override("normal", _make_editorial_nav_style("normal"))
-	b.add_theme_stylebox_override("hover", _make_editorial_nav_style("hover"))
-	b.add_theme_stylebox_override("focus", _make_editorial_nav_style("focus"))
-	b.add_theme_stylebox_override("pressed", _make_editorial_nav_style("pressed"))
-	b.add_theme_stylebox_override("disabled", _make_editorial_nav_style("normal"))
+	b.add_theme_color_override("font_outline_color", Color(0.055, 0.032, 0.036, 0.92))
+	b.add_theme_constant_override("outline_size", 1)
+	b.add_theme_color_override("font_shadow_color", Color(0.04, 0.02, 0.025, 0.88))
+	b.add_theme_constant_override("shadow_offset_x", 0)
+	b.add_theme_constant_override("shadow_offset_y", 2)
+	b.add_theme_stylebox_override("normal", _make_game_menu_style("normal", muted))
+	b.add_theme_stylebox_override("hover", _make_game_menu_style("hover", muted))
+	b.add_theme_stylebox_override("focus", _make_game_menu_style("focus", muted))
+	b.add_theme_stylebox_override("pressed", _make_game_menu_style("pressed", muted))
+	b.add_theme_stylebox_override("disabled", _make_game_menu_style("normal", muted))
 	b.set_meta("_nav_base_col", base_col)
 
 	if key_hint.is_empty():
@@ -322,22 +356,27 @@ func _make_editorial_nav_button(text: String, font_size: int, key_hint := "", mu
 		b.tooltip_text = text
 		var row := HBoxContainer.new()
 		row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		row.offset_left = 14.0
-		row.offset_right = -14.0
+		row.offset_left = 16.0
+		row.offset_right = -12.0
 		row.alignment = BoxContainer.ALIGNMENT_BEGIN
 		row.add_theme_constant_override("separation", 8)
 		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		b.add_child(row)
 
-		var lbl := CrooksTheme.make_label(text, font_size, base_col, false, false)
+		var lbl := CrooksTheme.make_label(text, font_size, base_col, false, true)
 		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		row.add_child(lbl)
 		b.set_meta("_nav_lbl", lbl)
 
-		var kl := CrooksTheme.make_label(key_hint, 11, Color(CrooksTheme.ASH_MUTED.r, CrooksTheme.ASH_MUTED.g, CrooksTheme.ASH_MUTED.b, 0.70), true, true)
+		var k_pill := PanelContainer.new()
+		k_pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		k_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		k_pill.add_theme_stylebox_override("panel", _make_mini_key_style())
+		var kl := CrooksTheme.make_label(key_hint, 10, CrooksTheme.ASH_MUTED, true, true)
 		kl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		row.add_child(kl)
+		k_pill.add_child(kl)
+		row.add_child(k_pill)
 		b.set_meta("_nav_key_lbl", kl)
 	return b
 
@@ -347,13 +386,13 @@ func _set_nav_highlight(btn: Button, active: bool) -> void:
 		var base_col: Color = btn.get_meta("_nav_base_col")
 		if lbl != null:
 			lbl.add_theme_color_override("font_color", CrooksTheme.BRASS_HOT if active else base_col)
-			lbl.add_theme_font_override("font", CrooksTheme.zh_bold() if active else CrooksTheme.zh_regular())
+			lbl.add_theme_font_override("font", CrooksTheme.zh_black() if active else CrooksTheme.zh_bold())
 	else:
-		btn.add_theme_font_override("font", CrooksTheme.zh_bold() if active else CrooksTheme.zh_regular())
+		btn.add_theme_font_override("font", CrooksTheme.zh_black() if active else CrooksTheme.zh_bold())
 	if btn.has_meta("_nav_key_lbl"):
 		var kl: Label = btn.get_meta("_nav_key_lbl")
 		if kl != null:
-			kl.add_theme_color_override("font_color", CrooksTheme.BRASS_GOLD if active else Color(CrooksTheme.ASH_MUTED.r, CrooksTheme.ASH_MUTED.g, CrooksTheme.ASH_MUTED.b, 0.70))
+			kl.add_theme_color_override("font_color", CrooksTheme.BRASS_HOT if active else CrooksTheme.ASH_MUTED)
 
 func _wrap_menu_button(btn: Button) -> HBoxContainer:
 	var row := HBoxContainer.new()
@@ -375,7 +414,7 @@ func _animate_menu_focus(btn: Button, focused: bool) -> void:
 		var prev: Variant = btn.get_meta("_menu_slide_tw")
 		if prev is Tween and (prev as Tween).is_valid():
 			(prev as Tween).kill()
-	var target_x := 6.0 if focused else 0.0
+	var target_x := 8.0 if focused else 0.0
 	if btn.is_inside_tree():
 		var tw := btn.create_tween()
 		btn.set_meta("_menu_slide_tw", tw)
@@ -391,7 +430,7 @@ func _make_portrait_button(idx: int, cid: String, prof: Dictionary) -> Dictionar
 
 	var btn := Button.new()
 	btn.focus_mode = Control.FOCUS_NONE
-	btn.custom_minimum_size = Vector2(66, 70)
+	btn.custom_minimum_size = Vector2(68, 72)
 	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	btn.tooltip_text = str(prof.get("title", prof.get("name", "")))
 	var empty_sb := StyleBoxEmpty.new()
@@ -400,12 +439,12 @@ func _make_portrait_button(idx: int, cid: String, prof: Dictionary) -> Dictionar
 	btn.add_theme_stylebox_override("focus", empty_sb)
 	btn.add_theme_stylebox_override("pressed", empty_sb)
 
-	var frame := CrooksTheme.make_portrait_frame(cid, Vector2(66, 70), false)
+	var frame := CrooksTheme.make_portrait_frame(cid, Vector2(68, 72), false)
 	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	btn.add_child(frame)
 	wrap.add_child(btn)
 
-	var name_lbl := CrooksTheme.make_label(str(prof["name"]), 11, CrooksTheme.ASH_MUTED, false, false)
+	var name_lbl := CrooksTheme.make_label(str(prof["name"]), 11, Color(0.84, 0.77, 0.68), false, true)
 	name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	wrap.add_child(name_lbl)
 
@@ -421,7 +460,7 @@ func _make_portrait_button(idx: int, cid: String, prof: Dictionary) -> Dictionar
 	)
 	btn.mouse_exited.connect(func() -> void:
 		if _selected_idx != this_idx:
-			name_lbl.add_theme_color_override("font_color", CrooksTheme.ASH_MUTED)
+			name_lbl.add_theme_color_override("font_color", Color(0.84, 0.77, 0.68))
 	)
 
 	return {
@@ -465,8 +504,8 @@ func set_selected_character(idx: int, animate := true) -> void:
 		var name_lbl: Label = entry["name_lbl"]
 		var btn: Button = entry["btn"]
 		CrooksTheme.update_portrait_frame(frame, str(entry["cid"]), sel)
-		name_lbl.add_theme_color_override("font_color", CrooksTheme.BRASS_HOT if sel else CrooksTheme.ASH_MUTED)
-		name_lbl.add_theme_font_override("font", CrooksTheme.zh_bold() if sel else CrooksTheme.zh_regular())
+		name_lbl.add_theme_color_override("font_color", CrooksTheme.BRASS_HOT if sel else Color(0.84, 0.77, 0.68))
+		name_lbl.add_theme_font_override("font", CrooksTheme.zh_black() if sel else CrooksTheme.zh_bold())
 		if sel and animate and prev_idx != _selected_idx and is_inside_tree():
 			CrooksTheme.pop_control(btn, 1.07, 0.14)
 

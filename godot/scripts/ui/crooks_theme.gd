@@ -6,9 +6,13 @@ extends RefCounted
 ## choreography for Crook's Bar.
 ## Targets Godot 4.3+ (Forward+, 1600x900 canvas_items expand).
 
-# --- Locked Palette Tokens (Victorian Speakeasy x Noir Casino) ---
+# --- Locked Palette Tokens (Style C: Dark-Comedy Speakeasy Poker & Bold Graphic UI) ---
 const INK_DEEP := Color(0.055, 0.035, 0.024)      # #0E0906
+const COMIC_INK := Color(0.055, 0.032, 0.036)     # #0E0809
 const WOOD_DARK := Color(0.110, 0.075, 0.051)     # #1C130D
+const CHARCOAL_CARD := Color(0.105, 0.082, 0.092) # #1B1517
+const VELVET_BURGUNDY := Color(0.285, 0.075, 0.115) # #49131D
+const CRIMSON_CTA := Color(0.76, 0.19, 0.14)      # #C23024
 const BRASS_DIM := Color(0.561, 0.420, 0.208)     # #8F6B35
 const BRASS_GOLD := Color(0.878, 0.706, 0.353)    # #E0B45A
 const BRASS_HOT := Color(0.988, 0.886, 0.608)     # #FCE29B
@@ -25,15 +29,25 @@ const TEX_LOGO_SIGN := "res://assets/branding/logo-bilingual-sign.png"
 const TEX_LOGO_CREST := "res://assets/branding/logo-crest-badge.png"
 const TEX_CARD_PEEK := "res://assets/ui/card-peek.jpg"
 const TEX_CARD_SWAP := "res://assets/ui/card-swap.jpg"
+const SHADER_POKER_CTA := "res://shaders/poker_cta.gdshader"
 
 static var _zh_regular: Font = null
 static var _zh_bold: Font = null
+static var _zh_black: Font = null
 static var _display_num: Font = null
 static var _display_tracked: Font = null
 static var _theme_cache: Theme = null
 static var _tex_cache: Dictionary = {}
+static var _cb_tex_cache: Dictionary = {}
+static var _poker_cta_shader: Shader = null
 
-# --- Dual Font Pairing ---
+# --- Dual Font Pairing (Integer OpenType wght Tag Fix for Godot 4.3) ---
+
+static func _wght_tag() -> int:
+	var ts := TextServerManager.get_primary_interface()
+	if ts != null:
+		return ts.name_to_tag("wght")
+	return 2003265652 # "wght" 0x77676874
 
 static func zh_regular() -> Font:
 	if _zh_regular == null:
@@ -41,7 +55,7 @@ static func zh_regular() -> Font:
 		if base != null:
 			var fv := FontVariation.new()
 			fv.base_font = base
-			fv.variation_opentype = {"wght": 600}
+			fv.variation_opentype = { _wght_tag(): 600 }
 			_zh_regular = fv
 		else:
 			_zh_regular = ThemeDB.fallback_font
@@ -53,12 +67,25 @@ static func zh_bold() -> Font:
 		if base != null:
 			var fv := FontVariation.new()
 			fv.base_font = base
-			fv.variation_opentype = {"wght": 700}
+			fv.variation_opentype = { _wght_tag(): 800 }
 			fv.spacing_glyph = 1
 			_zh_bold = fv
 		else:
 			_zh_bold = ThemeDB.fallback_font
 	return _zh_bold
+
+static func zh_black() -> Font:
+	if _zh_black == null:
+		var base := load("res://assets/fonts/NotoSerifSC.ttf") as FontFile
+		if base != null:
+			var fv := FontVariation.new()
+			fv.base_font = base
+			fv.variation_opentype = { _wght_tag(): 900 }
+			fv.spacing_glyph = 1
+			_zh_black = fv
+		else:
+			_zh_black = zh_bold()
+	return _zh_black
 
 static func display_num() -> Font:
 	if _display_num == null:
@@ -66,6 +93,7 @@ static func display_num() -> Font:
 		if base != null:
 			var fv := FontVariation.new()
 			fv.base_font = base
+			fv.variation_opentype = { _wght_tag(): 750 }
 			fv.spacing_glyph = 2
 			_display_num = fv
 		else:
@@ -78,7 +106,8 @@ static func _display_tracked_font() -> Font:
 		if base != null:
 			var fv := FontVariation.new()
 			fv.base_font = base
-			fv.spacing_glyph = 5
+			fv.variation_opentype = { _wght_tag(): 750 }
+			fv.spacing_glyph = 4
 			_display_tracked = fv
 		else:
 			_display_tracked = display_num()
@@ -105,6 +134,75 @@ static func to_roman(n: int) -> String:
 			val -= vals[i]
 	return out
 
+# --- Custom Procedural Style C CheckBox Icons (22x22 RGBA) ---
+
+static func _dist_to_segment(p: Vector2, a: Vector2, b: Vector2) -> float:
+	var ab := b - a
+	var len_sq := ab.length_squared()
+	if len_sq <= 0.0001:
+		return p.distance_to(a)
+	var t := clampf((p - a).dot(ab) / len_sq, 0.0, 1.0)
+	return p.distance_to(a + ab * t)
+
+static func _make_checkbox_tex(checked: bool, disabled := false) -> ImageTexture:
+	var key := "%s_%s" % [str(checked), str(disabled)]
+	if _cb_tex_cache.has(key):
+		return _cb_tex_cache[key]
+
+	const S := 22
+	var img := Image.create(S, S, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0.0, 0.0, 0.0, 0.0))
+
+	var alpha_scale := 0.52 if disabled else 1.0
+	var col_ink := Color(0.051, 0.031, 0.035, alpha_scale)          # #0D0809 thick comic border
+	var col_gold_rim := Color(0.851, 0.655, 0.290, alpha_scale)     # #D9A74A warm gold inner rim
+	var col_fill := Color(0.114, 0.078, 0.090, alpha_scale)         # #1D1417 recessed deep charcoal
+	var col_fill_top := Color(0.075, 0.048, 0.058, alpha_scale)     # top inner recess shadow
+	var col_check_hi := Color(0.988, 0.886, 0.608, alpha_scale)     # #FCE29B ivory-gold check core
+	var col_check_mid := Color(0.910, 0.710, 0.295, alpha_scale)    # burnished gold check edge
+	var col_check_sh := Color(0.045, 0.025, 0.028, 0.92 * alpha_scale)
+
+	# Stylized bold checkmark segments inside 22x22
+	var p0 := Vector2(5.4, 11.4)
+	var p1 := Vector2(9.3, 15.6)
+	var p2 := Vector2(16.9, 6.4)
+
+	for y in range(S):
+		for x in range(S):
+			# Clip 1px outer corners for rounded comic square silhouette
+			var corner_dist := (1 if (x == 0 or x == S - 1) else 0) + (1 if (y == 0 or y == S - 1) else 0)
+			if corner_dist >= 2:
+				continue
+
+			var px: Color
+			if x <= 1 or x >= S - 2 or y <= 1 or y >= S - 2:
+				px = col_ink
+			elif x == 2 or x == S - 3 or y == 2 or y == S - 3:
+				px = col_gold_rim
+			elif y == 3:
+				px = col_fill_top
+			else:
+				px = col_fill
+
+			if checked and x >= 3 and x <= S - 4 and y >= 3 and y <= S - 4:
+				var pf := Vector2(float(x) + 0.5, float(y) + 0.5)
+				var d_sh := minf(_dist_to_segment(pf - Vector2(0.0, 1.3), p0, p1), _dist_to_segment(pf - Vector2(0.0, 1.3), p1, p2))
+				var d := minf(_dist_to_segment(pf, p0, p1), _dist_to_segment(pf, p1, p2))
+				if d <= 1.25:
+					px = col_check_hi
+				elif d <= 1.95:
+					var f := clampf((1.95 - d) / 0.70, 0.0, 1.0)
+					px = px.lerp(col_check_mid, f)
+				elif d_sh <= 1.85:
+					var sf := clampf((1.85 - d_sh) / 0.85, 0.0, 1.0)
+					px = px.lerp(col_check_sh, sf * 0.85)
+
+			img.set_pixel(x, y, px)
+
+	var tex := ImageTexture.create_from_image(img)
+	_cb_tex_cache[key] = tex
+	return tex
+
 # --- Shared Theme ---
 
 static func get_theme() -> Theme:
@@ -114,16 +212,16 @@ static func get_theme() -> Theme:
 	t.default_font = zh_regular()
 	t.default_font_size = 16
 
-	# Label defaults: crisp 1px dark hairline + 1-2px drop shadow (never heavy cartoon outlines)
+	# Label defaults: crisp 1px dark comic contour + drop shadow
 	t.set_font("font", "Label", zh_regular())
 	t.set_color("font_color", "Label", PARCHMENT)
-	t.set_color("font_shadow_color", "Label", Color(INK_DEEP.r, INK_DEEP.g, INK_DEEP.b, 0.90))
+	t.set_color("font_shadow_color", "Label", Color(COMIC_INK.r, COMIC_INK.g, COMIC_INK.b, 0.92))
 	t.set_constant("shadow_offset_x", "Label", 1)
 	t.set_constant("shadow_offset_y", "Label", 2)
-	t.set_color("font_outline_color", "Label", Color(INK_DEEP.r, INK_DEEP.g, INK_DEEP.b, 0.78))
+	t.set_color("font_outline_color", "Label", Color(COMIC_INK.r, COMIC_INK.g, COMIC_INK.b, 0.85))
 	t.set_constant("outline_size", "Label", 1)
 
-	# Button defaults: sleek minimalist 1920s noir button (no chunky golden slabs)
+	# Button defaults: Style C chunky beveled charcoal & brass button
 	t.set_font("font", "Button", zh_bold())
 	t.set_font_size("font_size", "Button", 17)
 	t.set_color("font_color", "Button", PARCHMENT)
@@ -131,14 +229,28 @@ static func get_theme() -> Theme:
 	t.set_color("font_focus_color", "Button", BRASS_HOT)
 	t.set_color("font_pressed_color", "Button", BRASS_HOT)
 	t.set_color("font_disabled_color", "Button", Color(ASH_MUTED.r, ASH_MUTED.g, ASH_MUTED.b, 0.48))
-	t.set_stylebox("normal", "Button", make_noir_button_style("normal"))
-	t.set_stylebox("hover", "Button", make_noir_button_style("hover"))
-	t.set_stylebox("pressed", "Button", make_noir_button_style("pressed"))
-	t.set_stylebox("focus", "Button", make_noir_button_style("focus"))
-	t.set_stylebox("disabled", "Button", make_noir_button_style("disabled"))
+	t.set_stylebox("normal", "Button", make_ghost_button_style("normal"))
+	t.set_stylebox("hover", "Button", make_ghost_button_style("hover"))
+	t.set_stylebox("pressed", "Button", make_ghost_button_style("pressed"))
+	t.set_stylebox("focus", "Button", make_ghost_button_style("focus"))
+	t.set_stylebox("disabled", "Button", make_ghost_button_style("disabled"))
 
-	# PanelContainer default: translucent smoky noir plate with 1px hairline border
-	t.set_stylebox("panel", "PanelContainer", make_noir_panel_style())
+	# CheckBox defaults: Custom Style C 22x22 recessed gold-checked icons (kills default white Godot box!)
+	t.set_icon("checked", "CheckBox", _make_checkbox_tex(true, false))
+	t.set_icon("unchecked", "CheckBox", _make_checkbox_tex(false, false))
+	t.set_icon("checked_disabled", "CheckBox", _make_checkbox_tex(true, true))
+	t.set_icon("unchecked_disabled", "CheckBox", _make_checkbox_tex(false, true))
+	t.set_constant("h_separation", "CheckBox", 8)
+	t.set_font("font", "CheckBox", zh_regular())
+	t.set_color("font_color", "CheckBox", PARCHMENT)
+	t.set_color("font_hover_color", "CheckBox", BRASS_HOT)
+	t.set_color("font_focus_color", "CheckBox", BRASS_HOT)
+	t.set_color("font_pressed_color", "CheckBox", BRASS_HOT)
+	t.set_color("font_hover_pressed_color", "CheckBox", BRASS_HOT)
+	t.set_color("font_disabled_color", "CheckBox", Color(ASH_MUTED.r, ASH_MUTED.g, ASH_MUTED.b, 0.50))
+
+	# PanelContainer default: Style C dark charcoal poker card
+	t.set_stylebox("panel", "PanelContainer", make_poker_velvet_style(22.0, 18.0, false))
 
 	_theme_cache = t
 	return _theme_cache
@@ -301,26 +413,203 @@ static func set_noir_button_text(b: Button, text: String) -> void:
 	else:
 		b.text = text
 
-# --- StyleBox Factories (Modern AAA Noir Editorial — Zero Stretched Raster 9-Slice) ---
+# --- Style C Component & StyleBox Factories (Bold Graphic Poker Card UI — Zero 9-Slice Distortion) ---
 
-## Rich obsidian-mahogany translucent glass card with razor-thin antique brass hairline
-static func make_glass_card_style(pad_h := 24.0, pad_v := 20.0, top_accent := false, bg_alpha := 0.84) -> StyleBoxFlat:
+## Unstretched inner gold pinstripe + 4 fixed-size notched dark-metal corner plates with brass rivets.
+## Automatically compensates for PanelContainer content margins so the hardware always hugs the outer card!
+class PokerFrameOverlay extends Control:
+	var accent_color := CrooksTheme.BRASS_GOLD:
+		set(v):
+			if accent_color != v:
+				accent_color = v
+				queue_redraw()
+	var _connected_host: Control = null
+
+	func _init(p_accent: Color = CrooksTheme.BRASS_GOLD) -> void:
+		accent_color = p_accent
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		z_index = 2
+		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		item_rect_changed.connect(queue_redraw)
+
+	func _enter_tree() -> void:
+		var host := get_parent() as Control
+		if host != null and host != _connected_host:
+			_connected_host = host
+			if not host.resized.is_connected(queue_redraw):
+				host.resized.connect(queue_redraw)
+		queue_redraw()
+
+	func _exit_tree() -> void:
+		if _connected_host != null and is_instance_valid(_connected_host):
+			if _connected_host.resized.is_connected(queue_redraw):
+				_connected_host.resized.disconnect(queue_redraw)
+		_connected_host = null
+
+	func _draw() -> void:
+		var host := get_parent() as Control
+		var r := Rect2(-position, host.size) if host != null else Rect2(Vector2.ZERO, size)
+		if r.size.x < 34.0 or r.size.y < 28.0:
+			return
+
+		var min_dim := minf(r.size.x, r.size.y)
+		var plate := 14.0 if min_dim >= 68.0 else 10.0
+		var inset_x := 5.0
+		var inset_t := 5.0
+		var inset_b := 6.5  # clears 5px chunky bottom bevel lip
+
+		var x0 := r.position.x + inset_x
+		var y0 := r.position.y + inset_t
+		var x1 := r.end.x - inset_x
+		var y1 := r.end.y - inset_b
+		if x1 - x0 < plate * 2.1 or y1 - y0 < plate * 2.1:
+			return
+
+		var line_col := Color(accent_color.r, accent_color.g, accent_color.b, 0.85)
+		var notch := plate + 1.5
+		var step := plate - 3.5
+
+		# Continuous unstretched 1.5px antique-gold pinstripe stepping neatly around the 4 notched corners
+		var outline_pts := PackedVector2Array([
+			Vector2(x0 + notch, y0),
+			Vector2(x1 - notch, y0),
+			Vector2(x1 - notch, y0 + step),
+			Vector2(x1 - step, y0 + notch),
+			Vector2(x1, y0 + notch),
+			Vector2(x1, y1 - notch),
+			Vector2(x1 - step, y1 - notch),
+			Vector2(x1 - notch, y1 - step),
+			Vector2(x1 - notch, y1),
+			Vector2(x0 + notch, y1),
+			Vector2(x0 + notch, y1 - step),
+			Vector2(x0 + step, y1 - notch),
+			Vector2(x0, y1 - notch),
+			Vector2(x0, y0 + notch),
+			Vector2(x0 + step, y0 + notch),
+			Vector2(x0 + notch, y0 + step),
+			Vector2(x0 + notch, y0),
+		])
+		draw_polyline(outline_pts, line_col, 1.5, true)
+
+		# 4 fixed-size notched dark-metal corner plates with gleaming brass rivets
+		var metal_fill := Color(0.145, 0.125, 0.138, 0.98)
+		var metal_rim := Color(0.045, 0.025, 0.030, 1.0)
+		var rivet_col := Color(0.961, 0.808, 0.455, 1.0) # #F5CE74
+		var rivet_hi := Color(1.0, 0.969, 0.840, 0.95)
+		var rivet_r := 2.5 if min_dim >= 68.0 else 2.0
+
+		var px0 := r.position.x + 2.5
+		var py0 := r.position.y + 2.5
+		var px1 := r.end.x - 2.5
+		var py1 := r.end.y - 4.0
+		var chamfer := plate * 0.42
+
+		# Top-Left corner plate
+		var tl := PackedVector2Array([
+			Vector2(px0, py0),
+			Vector2(px0 + plate, py0),
+			Vector2(px0 + plate, py0 + plate - chamfer),
+			Vector2(px0 + plate - chamfer, py0 + plate),
+			Vector2(px0, py0 + plate),
+		])
+		_draw_corner_plate(tl, Vector2(px0 + plate * 0.44, py0 + plate * 0.44), metal_fill, metal_rim, line_col, rivet_col, rivet_hi, rivet_r)
+
+		# Top-Right corner plate
+		var tr := PackedVector2Array([
+			Vector2(px1, py0),
+			Vector2(px1, py0 + plate),
+			Vector2(px1 - plate + chamfer, py0 + plate),
+			Vector2(px1 - plate, py0 + plate - chamfer),
+			Vector2(px1 - plate, py0),
+		])
+		_draw_corner_plate(tr, Vector2(px1 - plate * 0.44, py0 + plate * 0.44), metal_fill, metal_rim, line_col, rivet_col, rivet_hi, rivet_r)
+
+		# Bottom-Right corner plate
+		var br := PackedVector2Array([
+			Vector2(px1, py1),
+			Vector2(px1 - plate, py1),
+			Vector2(px1 - plate, py1 - plate + chamfer),
+			Vector2(px1 - plate + chamfer, py1 - plate),
+			Vector2(px1, py1 - plate),
+		])
+		_draw_corner_plate(br, Vector2(px1 - plate * 0.44, py1 - plate * 0.44), metal_fill, metal_rim, line_col, rivet_col, rivet_hi, rivet_r)
+
+		# Bottom-Left corner plate
+		var bl := PackedVector2Array([
+			Vector2(px0, py1),
+			Vector2(px0, py1 - plate),
+			Vector2(px0 + plate - chamfer, py1 - plate),
+			Vector2(px0 + plate, py1 - plate + chamfer),
+			Vector2(px0 + plate, py1),
+		])
+		_draw_corner_plate(bl, Vector2(px0 + plate * 0.44, py1 - plate * 0.44), metal_fill, metal_rim, line_col, rivet_col, rivet_hi, rivet_r)
+
+	func _draw_corner_plate(poly: PackedVector2Array, rivet_pos: Vector2, fill: Color, rim: Color, gold_edge: Color, rivet_col: Color, rivet_hi: Color, rivet_r: float) -> void:
+		draw_colored_polygon(poly, fill)
+		var closed := PackedVector2Array()
+		for pt in poly:
+			closed.append(pt)
+		closed.append(poly[0])
+		draw_polyline(closed, rim, 1.4, true)
+		# Crisp gold bevel highlight along inner chamfered notch (indices 2..3)
+		draw_line(poly[2], poly[3], gold_edge, 1.3, true)
+		# Gleaming brass corner rivet with 1px dark rim + specular dot
+		draw_circle(rivet_pos + Vector2(0.0, 0.7), rivet_r + 1.0, rim)
+		draw_circle(rivet_pos, rivet_r, rivet_col)
+		draw_circle(rivet_pos + Vector2(-rivet_r * 0.30, -rivet_r * 0.32), rivet_r * 0.38, rivet_hi)
+
+static func attach_poker_frame(panel: Control, accent: Color = BRASS_GOLD) -> Control:
+	if panel == null:
+		return null
+	if panel.has_meta("_poker_frame_overlay"):
+		var existing: Variant = panel.get_meta("_poker_frame_overlay")
+		if existing is PokerFrameOverlay and is_instance_valid(existing):
+			(existing as PokerFrameOverlay).accent_color = accent
+			return existing
+	var overlay := PokerFrameOverlay.new(accent)
+	panel.add_child(overlay)
+	panel.set_meta("_poker_frame_overlay", overlay)
+	return overlay
+
+## Signature Style C wine-burgundy velvet or rich espresso-charcoal poker card with thick comic ink border
+static func make_poker_velvet_style(pad_h := 22.0, pad_v := 18.0, burgundy := false) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.070, 0.047, 0.033, bg_alpha)
+	sb.bg_color = Color(0.285, 0.075, 0.115, 0.96) if burgundy else Color(0.105, 0.082, 0.092, 0.95)
+	sb.border_color = Color(0.06, 0.04, 0.045, 1.0)
+	sb.border_width_left = 3
+	sb.border_width_right = 3
+	sb.border_width_top = 3
+	sb.border_width_bottom = 5
+	sb.set_corner_radius_all(8)
+	sb.shadow_color = Color(0.02, 0.01, 0.015, 0.78)
+	sb.shadow_size = 12
+	sb.shadow_offset = Vector2(0, 6)
+	sb.content_margin_left = pad_h
+	sb.content_margin_right = pad_h
+	sb.content_margin_top = pad_v
+	sb.content_margin_bottom = pad_v
+	return sb
+
+## Style C chunky poker card style (rich dark charcoal, thick 3px dark comic border + 4px bottom bevel)
+static func make_glass_card_style(pad_h := 22.0, pad_v := 18.0, top_accent := false, bg_alpha := 0.94) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.102, 0.078, 0.086, bg_alpha)
 	if top_accent:
-		sb.border_width_top = 2
-		sb.border_width_left = 1
-		sb.border_width_right = 1
-		sb.border_width_bottom = 1
-		sb.border_color = Color(0.878, 0.706, 0.353, 0.68)
-		sb.border_blend = true
+		sb.border_color = Color(0.56, 0.40, 0.18, 0.92)
+		sb.border_width_top = 3
+		sb.border_width_left = 3
+		sb.border_width_right = 3
+		sb.border_width_bottom = 4
 	else:
-		sb.set_border_width_all(1)
-		sb.border_color = Color(0.878, 0.706, 0.353, 0.18)
-	sb.set_corner_radius_all(6)
-	sb.shadow_color = Color(0.025, 0.015, 0.010, 0.55)
-	sb.shadow_size = 18
-	sb.shadow_offset = Vector2(0, 8)
+		sb.border_color = Color(0.06, 0.04, 0.045, 1.0)
+		sb.border_width_top = 3
+		sb.border_width_left = 3
+		sb.border_width_right = 3
+		sb.border_width_bottom = 4
+	sb.set_corner_radius_all(8)
+	sb.shadow_color = Color(0.02, 0.01, 0.015, 0.76)
+	sb.shadow_size = 12
+	sb.shadow_offset = Vector2(0, 5)
 	sb.content_margin_left = pad_h
 	sb.content_margin_right = pad_h
 	sb.content_margin_top = pad_v
@@ -328,92 +617,152 @@ static func make_glass_card_style(pad_h := 24.0, pad_v := 20.0, top_accent := fa
 	return sb
 
 static func make_brass_panel_style(pad_h := 40.0, pad_v := 32.0) -> StyleBox:
-	return make_glass_card_style(pad_h, pad_v, true, 0.88)
+	return make_poker_velvet_style(pad_h, pad_v, false)
 
 ## Clean obsidian-and-brass plaque for HUD decision dock
 static func make_brass_plaque_style(accent: Color = BRASS_GOLD, pad_h := 34.0, pad_v := 14.0) -> StyleBox:
 	return make_hud_stamp_style(accent, pad_h, pad_v)
 
-## Solid burnished antique-gold StyleBoxFlat for primary hero CTAs
-static func make_primary_brass_cta_style(state := "normal", pad_h := 24.0, pad_v := 9.0) -> StyleBoxFlat:
+## Style C Iconic Crimson-Red & Burnished Gold 3D Beveled Poker CTA StyleBox
+static func make_primary_brass_cta_style(state := "normal", pad_h := 28.0, pad_v := 9.0) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
-	sb.set_corner_radius_all(5)
-	sb.border_width_left = 0
-	sb.border_width_right = 0
-	sb.border_width_bottom = 0
-	sb.border_width_top = 1
+	sb.set_corner_radius_all(7)
 	sb.content_margin_left = pad_h
 	sb.content_margin_right = pad_h
 	sb.content_margin_top = pad_v
 	sb.content_margin_bottom = pad_v
 	match state:
 		"hover", "focus":
-			sb.bg_color = Color(0.93, 0.76, 0.40, 1.0)
-			sb.border_color = Color(1.0, 0.96, 0.80, 0.72)
-			sb.shadow_color = Color(0.84, 0.60, 0.20, 0.36)
-			sb.shadow_size = 12
+			sb.bg_color = Color(0.88, 0.25, 0.18, 1.0)
+			sb.border_color = Color(0.99, 0.87, 0.50, 1.0)
+			sb.border_width_left = 2
+			sb.border_width_right = 2
+			sb.border_width_top = 2
+			sb.border_width_bottom = 4
+			sb.shadow_color = Color(0.90, 0.36, 0.14, 0.52)
+			sb.shadow_size = 9
 			sb.shadow_offset = Vector2(0, 4)
 		"pressed":
-			sb.bg_color = Color(0.72, 0.53, 0.20, 1.0)
-			sb.border_color = Color(0.42, 0.28, 0.10, 0.35)
-			sb.content_margin_top = pad_v + 1.0
+			sb.bg_color = Color(0.58, 0.12, 0.10, 1.0)
+			sb.border_color = Color(0.82, 0.62, 0.24, 1.0)
+			sb.border_width_left = 2
+			sb.border_width_right = 2
+			sb.border_width_top = 2
+			sb.border_width_bottom = 1
+			sb.content_margin_top = pad_v + 2.0
 			sb.content_margin_bottom = maxf(2.0, pad_v - 1.0)
-			sb.shadow_color = Color(0.05, 0.03, 0.01, 0.45)
-			sb.shadow_size = 4
+			sb.shadow_color = Color(0.05, 0.02, 0.02, 0.65)
+			sb.shadow_size = 3
 			sb.shadow_offset = Vector2(0, 1)
 		"disabled":
-			sb.bg_color = Color(0.35, 0.28, 0.18, 0.48)
-			sb.border_color = Color(0.65, 0.52, 0.30, 0.18)
-			sb.shadow_size = 0
+			sb.bg_color = Color(0.32, 0.18, 0.17, 0.55)
+			sb.border_color = Color(0.58, 0.46, 0.28, 0.42)
+			sb.border_width_left = 2
+			sb.border_width_right = 2
+			sb.border_width_top = 2
+			sb.border_width_bottom = 3
+			sb.shadow_size = 2
 		_:
-			sb.bg_color = Color(0.84, 0.65, 0.29, 1.0)
-			sb.border_color = Color(1.0, 0.92, 0.70, 0.55)
-			sb.shadow_color = Color(0.055, 0.032, 0.014, 0.52)
-			sb.shadow_size = 10
+			sb.bg_color = Color(0.76, 0.19, 0.14, 1.0)
+			sb.border_color = Color(0.941, 0.769, 0.353, 1.0) # #F0C45A
+			sb.border_width_left = 2
+			sb.border_width_right = 2
+			sb.border_width_top = 2
+			sb.border_width_bottom = 4
+			sb.shadow_color = Color(0.04, 0.015, 0.015, 0.85)
+			sb.shadow_size = 6
 			sb.shadow_offset = Vector2(0, 4)
 	return sb
 
 static func make_brass_button_style(state := "normal", _accent: Color = BRASS_GOLD, pad_h := 26.0, pad_v := 8.0) -> StyleBox:
 	return make_primary_brass_cta_style(state, pad_h, pad_v)
 
-## Clean low-noise translucent glass button style
+## Style C chunky beveled dark-charcoal & brass game button style
 static func make_ghost_button_style(state := "normal", accent: Color = BRASS_GOLD, pad_h := 14.0, pad_v := 6.0) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
-	sb.set_corner_radius_all(5)
-	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(6)
 	sb.content_margin_left = pad_h
 	sb.content_margin_right = pad_h
 	sb.content_margin_top = pad_v
 	sb.content_margin_bottom = pad_v
 	match state:
 		"hover", "focus":
-			sb.bg_color = Color(accent.r, accent.g, accent.b, 0.14)
-			sb.border_color = Color(accent.r, accent.g, accent.b, 0.68)
+			sb.bg_color = Color(
+				lerpf(0.165, accent.r, 0.16),
+				lerpf(0.130, accent.g, 0.14),
+				lerpf(0.138, accent.b, 0.12),
+				0.98
+			)
+			sb.border_color = Color(
+				lerpf(accent.r, BRASS_HOT.r, 0.32),
+				lerpf(accent.g, BRASS_HOT.g, 0.32),
+				lerpf(accent.b, BRASS_HOT.b, 0.32),
+				0.98
+			)
+			sb.border_width_left = 2
+			sb.border_width_right = 2
+			sb.border_width_top = 2
+			sb.border_width_bottom = 3
+			sb.shadow_color = Color(accent.r * 0.45, accent.g * 0.32, accent.b * 0.12, 0.42)
+			sb.shadow_size = 6
+			sb.shadow_offset = Vector2(0, 3)
 		"pressed":
-			sb.bg_color = Color(accent.r, accent.g, accent.b, 0.22)
-			sb.border_color = Color(lerpf(accent.r, BRASS_HOT.r, 0.4), lerpf(accent.g, BRASS_HOT.g, 0.4), lerpf(accent.b, BRASS_HOT.b, 0.4), 0.85)
-			sb.content_margin_top = pad_v + 1.0
+			sb.bg_color = Color(0.10, 0.075, 0.082, 0.98)
+			sb.border_color = Color(accent.r, accent.g, accent.b, 0.92)
+			sb.border_width_left = 2
+			sb.border_width_right = 2
+			sb.border_width_top = 2
+			sb.border_width_bottom = 1
+			sb.content_margin_top = pad_v + 1.5
 			sb.content_margin_bottom = maxf(2.0, pad_v - 1.0)
+			sb.shadow_color = Color(0.03, 0.015, 0.02, 0.65)
+			sb.shadow_size = 2
+			sb.shadow_offset = Vector2(0, 1)
 		"disabled":
-			sb.bg_color = Color(1.0, 0.941, 0.831, 0.02)
-			sb.border_color = Color(ASH_MUTED.r, ASH_MUTED.g, ASH_MUTED.b, 0.14)
+			sb.bg_color = Color(0.11, 0.09, 0.098, 0.48)
+			sb.border_color = Color(0.06, 0.04, 0.045, 0.55)
+			sb.set_border_width_all(2)
 		_:
-			sb.bg_color = Color(1.0, 0.941, 0.831, 0.05)
-			sb.border_color = Color(accent.r, accent.g, accent.b, 0.24)
+			sb.bg_color = Color(0.141, 0.110, 0.118, 0.96) # #241C1E
+			sb.border_color = Color(
+				lerpf(0.05, accent.r, 0.52),
+				lerpf(0.03, accent.g, 0.52),
+				lerpf(0.035, accent.b, 0.52),
+				0.92
+			)
+			sb.border_width_left = 2
+			sb.border_width_right = 2
+			sb.border_width_top = 2
+			sb.border_width_bottom = 3
+			sb.shadow_color = Color(0.035, 0.02, 0.025, 0.72)
+			sb.shadow_size = 4
+			sb.shadow_offset = Vector2(0, 2)
 	return sb
 
-static func _make_underline_tab_style(active: bool, hovered: bool) -> StyleBoxFlat:
+## Style C chunky folder index tab (raised burnished gold active vs recessed dark charcoal inactive)
+static func _make_underline_tab_style(active: bool, hovered: bool, compact := false) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(1.0, 0.941, 0.831, 0.03) if (hovered and not active) else Color(0.0, 0.0, 0.0, 0.0)
-	sb.border_width_left = 0
-	sb.border_width_right = 0
-	sb.border_width_top = 0
-	sb.border_width_bottom = 2 if active else (1 if hovered else 0)
-	sb.border_color = BRASS_GOLD if active else Color(BRASS_GOLD.r, BRASS_GOLD.g, BRASS_GOLD.b, 0.34)
-	sb.content_margin_left = 4.0
-	sb.content_margin_right = 4.0
-	sb.content_margin_top = 6.0
-	sb.content_margin_bottom = 9.0
+	sb.corner_radius_top_left = 7
+	sb.corner_radius_top_right = 7
+	sb.corner_radius_bottom_left = 0
+	sb.corner_radius_bottom_right = 0
+	sb.border_width_left = 2
+	sb.border_width_right = 2
+	sb.border_width_top = 2
+	sb.border_width_bottom = 0
+	sb.content_margin_left = 12.0 if compact else 18.0
+	sb.content_margin_right = 12.0 if compact else 18.0
+	sb.content_margin_top = 6.0 if compact else 8.0
+	sb.content_margin_bottom = 6.0 if compact else 8.0
+	if active:
+		sb.bg_color = Color(0.95, 0.74, 0.34, 1.0) if hovered else Color(0.86, 0.64, 0.24, 1.0)
+		sb.border_color = Color(0.06, 0.04, 0.045, 1.0)
+		sb.shadow_color = Color(0.03, 0.015, 0.02, 0.45)
+		sb.shadow_size = 4
+		sb.shadow_offset = Vector2(0, -1)
+	else:
+		sb.bg_color = Color(0.22, 0.18, 0.20, 0.96) if hovered else Color(0.16, 0.13, 0.14, 0.94)
+		sb.border_color = Color(0.06, 0.04, 0.045, 1.0)
 	return sb
 
 ## Sleek dark-mahogany engraved HUD stamp with a brass left accent pillar
@@ -912,56 +1261,263 @@ static func make_label(text: String, font_size: int, col: Color = PARCHMENT, use
 	l.add_theme_constant_override("outline_size", 1)
 	return l
 
+## Flanking brass spade/club ornaments + outer 1px comic-ink contour for Style C Poker CTAs
+class _PokerCtaOrnament extends Control:
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		item_rect_changed.connect(queue_redraw)
+
+	func _draw() -> void:
+		if size.x < 48.0 or size.y < 24.0:
+			return
+		var ink := Color(0.06, 0.025, 0.025, 0.96)
+		var gold := Color(0.955, 0.805, 0.420, 0.95)
+		var gold_hi := Color(1.0, 0.94, 0.72, 0.90)
+		var dark_pip := Color(0.11, 0.06, 0.06, 0.96)
+
+		# Crisp 1px outer comic-ink contour hugging the rounded CTA silhouette
+		draw_rect(Rect2(Vector2(0.5, 0.5), size - Vector2(1.0, 1.0)), ink, false, 1.2)
+
+		var cy := size.y * 0.5 - 1.0
+		if size.x >= 165.0:
+			# Left spade emblem + Right club/diamond emblem (matching Style C concept!)
+			_draw_spade(Vector2(17.5, cy), 6.2, dark_pip, gold)
+			_draw_club(Vector2(size.x - 17.5, cy), 5.6, dark_pip, gold)
+		elif size.x >= 110.0:
+			# Compact flanking gold diamonds for narrower CTAs
+			_draw_mini_diamond(Vector2(11.0, cy), 3.6, gold, gold_hi)
+			_draw_mini_diamond(Vector2(size.x - 11.0, cy), 3.6, gold, gold_hi)
+
+	func _draw_spade(c: Vector2, r: float, fill: Color, rim: Color) -> void:
+		var pts := PackedVector2Array([
+			c + Vector2(0.0, -r * 1.15),
+			c + Vector2(r * 0.95, r * 0.15),
+			c + Vector2(r * 0.45, r * 0.65),
+			c + Vector2(0.0, r * 0.35),
+			c + Vector2(-r * 0.45, r * 0.65),
+			c + Vector2(-r * 0.95, r * 0.15),
+		])
+		draw_colored_polygon(pts, fill)
+		var closed := PackedVector2Array()
+		for p in pts:
+			closed.append(p)
+		closed.append(pts[0])
+		draw_polyline(closed, rim, 1.3, true)
+		var stem := PackedVector2Array([
+			c + Vector2(0.0, r * 0.25),
+			c + Vector2(r * 0.38, r * 1.05),
+			c + Vector2(-r * 0.38, r * 1.05),
+		])
+		draw_colored_polygon(stem, fill)
+		draw_line(c + Vector2(-r * 0.38, r * 1.05), c + Vector2(r * 0.38, r * 1.05), rim, 1.2, true)
+
+	func _draw_club(c: Vector2, r: float, fill: Color, rim: Color) -> void:
+		var rad := r * 0.50
+		var top_c := c + Vector2(0.0, -r * 0.48)
+		var left_c := c + Vector2(-r * 0.52, r * 0.16)
+		var right_c := c + Vector2(r * 0.52, r * 0.16)
+		for lp in [top_c, left_c, right_c]:
+			draw_circle(lp, rad + 1.0, rim)
+		for lp in [top_c, left_c, right_c]:
+			draw_circle(lp, rad, fill)
+		draw_circle(c + Vector2(0.0, -r * 0.04), rad * 0.62, fill)
+		var stem := PackedVector2Array([
+			c + Vector2(0.0, r * 0.20),
+			c + Vector2(r * 0.36, r * 1.05),
+			c + Vector2(-r * 0.36, r * 1.05),
+		])
+		draw_colored_polygon(stem, fill)
+		draw_line(c + Vector2(-r * 0.36, r * 1.05), c + Vector2(r * 0.36, r * 1.05), rim, 1.2, true)
+
+	func _draw_mini_diamond(c: Vector2, r: float, col: Color, hi: Color) -> void:
+		var pts := PackedVector2Array([
+			c + Vector2(0.0, -r),
+			c + Vector2(r * 0.9, 0.0),
+			c + Vector2(0.0, r),
+			c + Vector2(-r * 0.9, 0.0),
+		])
+		draw_colored_polygon(pts, col)
+		draw_circle(c, r * 0.32, hi)
+
+## Mini custom-drawn gold spade or diamond pip for the Style C title ribbon plaque
+class _MiniSuitPip extends Control:
+	var suit := "diamond"  # "spade" | "diamond"
+	var pip_color := Color(0.955, 0.805, 0.420)
+
+	func _init(p_suit := "diamond", p_size := Vector2(12, 12), p_col := Color(0.955, 0.805, 0.420)) -> void:
+		suit = p_suit
+		pip_color = p_col
+		custom_minimum_size = p_size
+		size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var c := size * 0.5
+		var r := minf(size.x, size.y) * 0.42
+		var ink := Color(0.08, 0.03, 0.03, 0.92)
+		if suit == "spade":
+			var pts := PackedVector2Array([
+				c + Vector2(0.0, -r * 1.05),
+				c + Vector2(r * 0.92, r * 0.12),
+				c + Vector2(r * 0.42, r * 0.58),
+				c + Vector2(0.0, r * 0.30),
+				c + Vector2(-r * 0.42, r * 0.58),
+				c + Vector2(-r * 0.92, r * 0.12),
+			])
+			draw_colored_polygon(pts, pip_color)
+			var stem := PackedVector2Array([
+				c + Vector2(0.0, r * 0.20),
+				c + Vector2(r * 0.35, r * 0.95),
+				c + Vector2(-r * 0.35, r * 0.95),
+			])
+			draw_colored_polygon(stem, pip_color)
+		else:
+			var sh := PackedVector2Array([
+				c + Vector2(0.8, -r + 1.0),
+				c + Vector2(r * 0.95 + 0.8, 1.0),
+				c + Vector2(0.8, r + 1.0),
+				c + Vector2(-r * 0.95 + 0.8, 1.0),
+			])
+			draw_colored_polygon(sh, ink)
+			var pts := PackedVector2Array([
+				c + Vector2(0.0, -r),
+				c + Vector2(r * 0.95, 0.0),
+				c + Vector2(0.0, r),
+				c + Vector2(-r * 0.95, 0.0),
+			])
+			draw_colored_polygon(pts, pip_color)
+			draw_circle(c, r * 0.30, CrooksTheme.BRASS_HOT)
+
+static func _load_poker_cta_shader() -> Shader:
+	if _poker_cta_shader == null and ResourceLoader.exists(SHADER_POKER_CTA):
+		_poker_cta_shader = load(SHADER_POKER_CTA) as Shader
+	return _poker_cta_shader
+
 static func make_brass_button(text: String, font_size := 18, min_size := Vector2(190, 48), _accent: Color = BRASS_GOLD) -> Button:
 	var b := make_primary_brass_cta(text, min_size)
 	b.add_theme_font_size_override("font_size", font_size)
 	return b
 
-## Solid burnished antique-gold primary hero CTA with crisp deep espresso ink text
-static func make_primary_brass_cta(text: String, min_size := Vector2(220, 46)) -> Button:
+## Style C Iconic Crimson-Gold 3D Beveled Poker CTA with gloss shader, flanking suit pips & press bounce
+static func make_primary_brass_cta(text: String, min_size := Vector2(220, 48)) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.focus_mode = Control.FOCUS_ALL
+	b.custom_minimum_size = min_size
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	b.add_theme_font_override("font", zh_black())
+	b.add_theme_font_size_override("font_size", 18 if min_size.y >= 44.0 else 16)
+	var ivory := Color(1.0, 0.96, 0.88)
+	var ivory_hi := Color(1.0, 0.99, 0.92)
+	b.add_theme_color_override("font_color", ivory)
+	b.add_theme_color_override("font_hover_color", ivory_hi)
+	b.add_theme_color_override("font_focus_color", ivory_hi)
+	b.add_theme_color_override("font_pressed_color", Color(0.96, 0.88, 0.72))
+	b.add_theme_color_override("font_disabled_color", Color(ASH_MUTED.r, ASH_MUTED.g, ASH_MUTED.b, 0.58))
+	b.add_theme_color_override("font_outline_color", Color(0.102, 0.031, 0.024, 1.0)) # #1A0806
+	b.add_theme_constant_override("outline_size", 2)
+	b.add_theme_color_override("font_shadow_color", Color(0.08, 0.02, 0.02, 0.94))
+	b.add_theme_constant_override("shadow_offset_x", 0)
+	b.add_theme_constant_override("shadow_offset_y", 2)
+	var pad_h := 32.0 if min_size.x >= 165.0 else 22.0
+	var pad_v := 8.0 if min_size.y >= 44.0 else 5.0
+	b.add_theme_stylebox_override("normal", make_primary_brass_cta_style("normal", pad_h, pad_v))
+	b.add_theme_stylebox_override("hover", make_primary_brass_cta_style("hover", pad_h, pad_v))
+	b.add_theme_stylebox_override("focus", make_primary_brass_cta_style("focus", pad_h, pad_v))
+	b.add_theme_stylebox_override("pressed", make_primary_brass_cta_style("pressed", pad_h, pad_v))
+	b.add_theme_stylebox_override("disabled", make_primary_brass_cta_style("disabled", pad_h, pad_v))
+
+	# Glossy bevel & diagonal sheen shader overlay (inset inside gold border, leaves text crystal clear)
+	var sh := _load_poker_cta_shader()
+	var smat: ShaderMaterial = null
+	if sh != null:
+		smat = ShaderMaterial.new()
+		smat.shader = sh
+		var gloss := ColorRect.new()
+		gloss.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		gloss.color = Color(1.0, 1.0, 1.0, 1.0)
+		gloss.material = smat
+		gloss.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		gloss.offset_left = 3.0
+		gloss.offset_top = 3.0
+		gloss.offset_right = -3.0
+		gloss.offset_bottom = -5.0
+		b.add_child(gloss)
+
+	# Flanking brass suit pips + outer 1px black comic contour
+	var orn := _PokerCtaOrnament.new()
+	b.add_child(orn)
+
+	# Interactive hover sheen & physical press bounce
+	b.mouse_entered.connect(func() -> void:
+		if smat != null:
+			smat.set_shader_parameter("hover_amount", 1.0)
+	)
+	b.mouse_exited.connect(func() -> void:
+		if smat != null:
+			smat.set_shader_parameter("hover_amount", 0.0)
+			smat.set_shader_parameter("pressed_amount", 0.0)
+	)
+	b.focus_entered.connect(func() -> void:
+		if smat != null:
+			smat.set_shader_parameter("hover_amount", 1.0)
+	)
+	b.focus_exited.connect(func() -> void:
+		if smat != null:
+			smat.set_shader_parameter("hover_amount", 0.0)
+	)
+	b.button_down.connect(func() -> void:
+		if smat != null:
+			smat.set_shader_parameter("pressed_amount", 1.0)
+		if b.is_inside_tree():
+			b.pivot_offset = b.size * 0.5
+			if b.has_meta("_cta_bounce_tw"):
+				var prev: Variant = b.get_meta("_cta_bounce_tw")
+				if prev is Tween and (prev as Tween).is_valid():
+					(prev as Tween).kill()
+			var tw := b.create_tween()
+			b.set_meta("_cta_bounce_tw", tw)
+			tw.tween_property(b, "scale", Vector2(0.975, 0.96), 0.06).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	)
+	b.button_up.connect(func() -> void:
+		if smat != null:
+			smat.set_shader_parameter("pressed_amount", 0.0)
+		if b.is_inside_tree():
+			b.pivot_offset = b.size * 0.5
+			if b.has_meta("_cta_bounce_tw"):
+				var prev: Variant = b.get_meta("_cta_bounce_tw")
+				if prev is Tween and (prev as Tween).is_valid():
+					(prev as Tween).kill()
+			var tw := b.create_tween()
+			b.set_meta("_cta_bounce_tw", tw)
+			tw.tween_property(b, "scale", Vector2.ONE, 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	)
+	return b
+
+## Style C dark charcoal poker ledger panel
+static func make_ledger_panel_style(pad_x := 22.0, pad_y := 18.0) -> StyleBoxFlat:
+	return make_glass_card_style(pad_x, pad_y, true, 0.95)
+
+## Style C chunky beveled dark-charcoal/brass game button for secondary & utility actions
+static func make_ghost_button(text: String, font_size := 14, min_size := Vector2(84, 36), accent: Color = BRASS_GOLD) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.focus_mode = Control.FOCUS_ALL
 	b.custom_minimum_size = min_size
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	b.add_theme_font_override("font", zh_bold())
-	b.add_theme_font_size_override("font_size", 17 if min_size.y >= 46.0 else 16)
-	var ink := Color(0.08, 0.05, 0.03)
-	b.add_theme_color_override("font_color", ink)
-	b.add_theme_color_override("font_hover_color", ink)
-	b.add_theme_color_override("font_focus_color", ink)
-	b.add_theme_color_override("font_pressed_color", Color(0.06, 0.03, 0.02))
-	b.add_theme_color_override("font_disabled_color", Color(ASH_MUTED.r, ASH_MUTED.g, ASH_MUTED.b, 0.55))
-	b.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.0))
-	b.add_theme_constant_override("shadow_offset_x", 0)
-	b.add_theme_constant_override("shadow_offset_y", 0)
-	b.add_theme_constant_override("outline_size", 0)
-	var pad_v := 8.0 if min_size.y >= 44.0 else 5.0
-	b.add_theme_stylebox_override("normal", make_primary_brass_cta_style("normal", 24.0, pad_v))
-	b.add_theme_stylebox_override("hover", make_primary_brass_cta_style("hover", 24.0, pad_v))
-	b.add_theme_stylebox_override("focus", make_primary_brass_cta_style("focus", 24.0, pad_v))
-	b.add_theme_stylebox_override("pressed", make_primary_brass_cta_style("pressed", 24.0, pad_v))
-	b.add_theme_stylebox_override("disabled", make_primary_brass_cta_style("disabled", 24.0, pad_v))
-	return b
-
-## Clean obsidian-glass ledger card (zero stretched panel-ledger.png)
-static func make_ledger_panel_style(pad_x := 24.0, pad_y := 20.0) -> StyleBoxFlat:
-	return make_glass_card_style(pad_x, pad_y, true, 0.86)
-
-## Clean low-noise translucent glass button for secondary/utility actions
-static func make_ghost_button(text: String, font_size := 14, min_size := Vector2(80, 34), accent: Color = BRASS_GOLD) -> Button:
-	var b := Button.new()
-	b.text = text
-	b.focus_mode = Control.FOCUS_ALL
-	b.custom_minimum_size = min_size
-	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	b.add_theme_font_override("font", zh_regular())
 	b.add_theme_font_size_override("font_size", font_size)
 	b.add_theme_color_override("font_color", PARCHMENT)
 	b.add_theme_color_override("font_hover_color", BRASS_HOT)
 	b.add_theme_color_override("font_focus_color", BRASS_HOT)
 	b.add_theme_color_override("font_pressed_color", BRASS_HOT)
 	b.add_theme_color_override("font_disabled_color", Color(ASH_MUTED.r, ASH_MUTED.g, ASH_MUTED.b, 0.45))
+	b.add_theme_color_override("font_outline_color", Color(COMIC_INK.r, COMIC_INK.g, COMIC_INK.b, 0.88))
+	b.add_theme_constant_override("outline_size", 1)
+	b.add_theme_color_override("font_shadow_color", Color(COMIC_INK.r, COMIC_INK.g, COMIC_INK.b, 0.82))
+	b.add_theme_constant_override("shadow_offset_x", 0)
+	b.add_theme_constant_override("shadow_offset_y", 1)
 	var pad_h := 10.0 if min_size.x <= 72.0 else 14.0
 	var pad_v := 3.0 if min_size.y <= 30.0 else 6.0
 	b.add_theme_stylebox_override("normal", make_ghost_button_style("normal", accent, pad_h, pad_v))
@@ -971,73 +1527,175 @@ static func make_ghost_button(text: String, font_size := 14, min_size := Vector2
 	b.add_theme_stylebox_override("disabled", make_ghost_button_style("disabled", accent, pad_h, pad_v))
 	return b
 
-## Borderless flat editorial underline tab with crisp 2px bottom gold bar when active
-static func make_underline_tab(text: String, active := false, font_size := 16) -> Button:
+## Style C Chunky Folder Index Tab (raised burnished gold active vs recessed dark charcoal inactive)
+static func make_underline_tab(text: String, active := false, font_size := 15) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.focus_mode = Control.FOCUS_ALL
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	b.add_theme_font_size_override("font_size", font_size)
 	b.add_theme_color_override("font_disabled_color", Color(ASH_MUTED.r, ASH_MUTED.g, ASH_MUTED.b, 0.42))
+	b.set_meta("_tab_compact", font_size <= 14)
+
+	# Crisp top specular gold bevel strip shown only when tab is active
+	var top_hi := ColorRect.new()
+	top_hi.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_hi.color = Color(1.0, 0.91, 0.62, 0.82)
+	top_hi.anchor_left = 0.0
+	top_hi.anchor_right = 1.0
+	top_hi.anchor_top = 0.0
+	top_hi.anchor_bottom = 0.0
+	top_hi.offset_left = 5.0
+	top_hi.offset_right = -5.0
+	top_hi.offset_top = 2.0
+	top_hi.offset_bottom = 4.0
+	b.add_child(top_hi)
+	b.set_meta("_tab_top_hi", top_hi)
+
 	set_underline_tab_active(b, active)
 	return b
 
 static func set_underline_tab_active(btn: Button, active: bool) -> void:
 	if btn == null:
 		return
+	var compact: bool = btn.get_meta("_tab_compact") if btn.has_meta("_tab_compact") else false
 	btn.set_meta("_underline_active", active)
-	btn.add_theme_font_override("font", zh_bold() if active else zh_regular())
-	btn.add_theme_color_override("font_color", BRASS_HOT if active else ASH_MUTED)
-	btn.add_theme_color_override("font_hover_color", BRASS_HOT if active else PARCHMENT)
-	btn.add_theme_color_override("font_focus_color", BRASS_HOT if active else PARCHMENT)
-	btn.add_theme_color_override("font_pressed_color", BRASS_HOT)
-	btn.add_theme_stylebox_override("normal", _make_underline_tab_style(active, false))
-	btn.add_theme_stylebox_override("hover", _make_underline_tab_style(active, true))
-	btn.add_theme_stylebox_override("focus", _make_underline_tab_style(active, true))
-	btn.add_theme_stylebox_override("pressed", _make_underline_tab_style(true, true))
-	btn.add_theme_stylebox_override("disabled", _make_underline_tab_style(active, false))
+	if active:
+		var dark_ink := Color(0.086, 0.043, 0.020) # #160B05
+		btn.add_theme_font_override("font", zh_black())
+		btn.add_theme_color_override("font_color", dark_ink)
+		btn.add_theme_color_override("font_hover_color", dark_ink)
+		btn.add_theme_color_override("font_focus_color", dark_ink)
+		btn.add_theme_color_override("font_pressed_color", dark_ink)
+		btn.add_theme_constant_override("outline_size", 0)
+		btn.add_theme_color_override("font_shadow_color", Color(1.0, 0.90, 0.58, 0.42))
+		btn.add_theme_constant_override("shadow_offset_x", 0)
+		btn.add_theme_constant_override("shadow_offset_y", 1)
+	else:
+		btn.add_theme_font_override("font", zh_bold())
+		btn.add_theme_color_override("font_color", Color(0.749, 0.682, 0.627)) # #BFAEA0
+		btn.add_theme_color_override("font_hover_color", Color(1.0, 0.949, 0.839)) # #FFF2D6
+		btn.add_theme_color_override("font_focus_color", Color(1.0, 0.949, 0.839))
+		btn.add_theme_color_override("font_pressed_color", Color(1.0, 0.949, 0.839))
+		btn.add_theme_color_override("font_outline_color", Color(COMIC_INK.r, COMIC_INK.g, COMIC_INK.b, 0.85))
+		btn.add_theme_constant_override("outline_size", 1)
+		btn.add_theme_color_override("font_shadow_color", Color(COMIC_INK.r, COMIC_INK.g, COMIC_INK.b, 0.85))
+		btn.add_theme_constant_override("shadow_offset_x", 0)
+		btn.add_theme_constant_override("shadow_offset_y", 1)
+	btn.add_theme_stylebox_override("normal", _make_underline_tab_style(active, false, compact))
+	btn.add_theme_stylebox_override("hover", _make_underline_tab_style(active, true, compact))
+	btn.add_theme_stylebox_override("focus", _make_underline_tab_style(active, true, compact))
+	btn.add_theme_stylebox_override("pressed", _make_underline_tab_style(true, true, compact))
+	btn.add_theme_stylebox_override("disabled", _make_underline_tab_style(active, false, compact))
+	if btn.has_meta("_tab_top_hi"):
+		var top_hi: Control = btn.get_meta("_tab_top_hi")
+		if top_hi != null:
+			top_hi.visible = active
 
-## Pure high-craft typographic title block (replaces cartoon hanging chain-sign)
+## Style C Bold Graphic Game Logo Block (Heavy comic-outlined ZH + Crimson-Gold Ribbon Plaque)
 static func make_editorial_title(title_zh := "奸商酒馆", subtitle_en := "CROOK'S BAR", compact := false) -> VBoxContainer:
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 3 if compact else 5)
+	v.add_theme_constant_override("separation", 4 if compact else 6)
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	var zh := Label.new()
 	zh.text = title_zh
 	zh.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	zh.add_theme_font_override("font", zh_bold())
-	zh.add_theme_font_size_override("font_size", 32 if compact else 38)
-	zh.add_theme_color_override("font_color", Color(0.96, 0.92, 0.84))
-	zh.add_theme_color_override("font_shadow_color", Color(INK_DEEP.r, INK_DEEP.g, INK_DEEP.b, 0.82))
-	zh.add_theme_constant_override("shadow_offset_x", 1)
-	zh.add_theme_constant_override("shadow_offset_y", 2)
-	zh.add_theme_constant_override("outline_size", 0)
+	zh.add_theme_font_override("font", zh_black())
+	zh.add_theme_font_size_override("font_size", 38 if compact else 46)
+	zh.add_theme_color_override("font_color", Color(0.988, 0.878, 0.545)) # #FCE08B
+	zh.add_theme_color_override("font_outline_color", Color(0.078, 0.043, 0.027, 1.0)) # #140B07
+	zh.add_theme_constant_override("outline_size", 5)
+	zh.add_theme_color_override("font_shadow_color", Color(0.045, 0.020, 0.015, 0.96))
+	zh.add_theme_constant_override("shadow_offset_x", 2)
+	zh.add_theme_constant_override("shadow_offset_y", 4)
 	v.add_child(zh)
+
+	# Crimson-burgundy poker ribbon plaque flanking bold Cinzel subtitle with mini gold suit pips
+	var ribbon := PanelContainer.new()
+	ribbon.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	ribbon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var rsb := StyleBoxFlat.new()
+	rsb.bg_color = Color(0.541, 0.110, 0.141, 0.98) # #8A1C24
+	rsb.border_color = Color(0.922, 0.749, 0.345, 1.0) # #EBBF58
+	rsb.border_width_left = 2
+	rsb.border_width_right = 2
+	rsb.border_width_top = 2
+	rsb.border_width_bottom = 3
+	rsb.set_corner_radius_all(4)
+	rsb.shadow_color = Color(0.04, 0.015, 0.018, 0.88)
+	rsb.shadow_size = 5
+	rsb.shadow_offset = Vector2(0, 3)
+	rsb.content_margin_left = 10.0 if compact else 14.0
+	rsb.content_margin_right = 10.0 if compact else 14.0
+	rsb.content_margin_top = 3.0 if compact else 4.0
+	rsb.content_margin_bottom = 3.0 if compact else 4.0
+	ribbon.add_theme_stylebox_override("panel", rsb)
+	v.add_child(ribbon)
+
+	var r_row := HBoxContainer.new()
+	r_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	r_row.add_theme_constant_override("separation", 8 if compact else 10)
+	r_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ribbon.add_child(r_row)
+
+	var pip_sz := Vector2(10, 10) if compact else Vector2(12, 12)
+	r_row.add_child(_MiniSuitPip.new("spade", pip_sz, Color(0.945, 0.785, 0.390)))
 
 	var en := Label.new()
 	en.text = subtitle_en
 	en.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	en.add_theme_font_override("font", _display_tracked_font())
-	en.add_theme_font_size_override("font_size", 12 if compact else 13)
-	en.add_theme_color_override("font_color", BRASS_GOLD)
-	en.add_theme_color_override("font_shadow_color", Color(INK_DEEP.r, INK_DEEP.g, INK_DEEP.b, 0.78))
-	en.add_theme_constant_override("shadow_offset_x", 1)
+	en.add_theme_font_size_override("font_size", 12 if compact else 14)
+	en.add_theme_color_override("font_color", Color(1.0, 0.957, 0.863)) # #FFF4DC
+	en.add_theme_color_override("font_outline_color", Color(0.10, 0.03, 0.03, 0.95))
+	en.add_theme_constant_override("outline_size", 1)
+	en.add_theme_color_override("font_shadow_color", Color(0.06, 0.02, 0.02, 0.88))
+	en.add_theme_constant_override("shadow_offset_x", 0)
 	en.add_theme_constant_override("shadow_offset_y", 1)
-	en.add_theme_constant_override("outline_size", 0)
-	v.add_child(en)
+	r_row.add_child(en)
 
-	var bar_wrap := MarginContainer.new()
-	bar_wrap.add_theme_constant_override("margin_top", 5 if compact else 7)
-	bar_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var bar := ColorRect.new()
-	bar.custom_minimum_size = Vector2(48.0, 2.0)
-	bar.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	bar.color = BRASS_GOLD
-	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bar_wrap.add_child(bar)
-	v.add_child(bar_wrap)
+	r_row.add_child(_MiniSuitPip.new("diamond", pip_sz, Color(0.945, 0.785, 0.390)))
 	return v
+
+## Chunky comic-outlined game badge pill for rule stats, presets, and tags
+static func make_gold_pill_badge(text: String, accent: Color = BRASS_GOLD, use_num_font := false) -> PanelContainer:
+	var pill := PanelContainer.new()
+	pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(
+		lerpf(0.105, accent.r, 0.24),
+		lerpf(0.075, accent.g, 0.20),
+		lerpf(0.085, accent.b, 0.18),
+		0.96
+	)
+	sb.border_color = Color(
+		lerpf(accent.r, BRASS_HOT.r, 0.18),
+		lerpf(accent.g, BRASS_HOT.g, 0.18),
+		lerpf(accent.b, BRASS_HOT.b, 0.18),
+		0.94
+	)
+	sb.border_width_left = 2
+	sb.border_width_right = 2
+	sb.border_width_top = 1
+	sb.border_width_bottom = 3
+	sb.set_corner_radius_all(5)
+	sb.shadow_color = Color(0.04, 0.02, 0.025, 0.72)
+	sb.shadow_size = 4
+	sb.shadow_offset = Vector2(0, 2)
+	sb.content_margin_left = 9.0
+	sb.content_margin_right = 9.0
+	sb.content_margin_top = 3.0
+	sb.content_margin_bottom = 3.0
+	pill.add_theme_stylebox_override("panel", sb)
+
+	var lbl := make_label(text, 12, Color(1.0, 0.955, 0.855), use_num_font, true)
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	pill.add_child(lbl)
+	pill.set_meta("_badge_lbl", lbl)
+	return pill
 
 ## Framed character portrait card mounting res://assets/characters/<char_id>.jpg
 static func make_portrait_frame(char_id: String, size := Vector2(64, 68), selected := false) -> Control:
@@ -1066,18 +1724,21 @@ static func make_portrait_frame(char_id: String, size := Vector2(64, 68), select
 
 static func _make_portrait_frame_style(selected := false) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = WOOD_DARK
-	sb.border_color = BRASS_HOT if selected else Color(BRASS_DIM.r, BRASS_DIM.g, BRASS_DIM.b, 0.85)
-	sb.set_border_width_all(2 if selected else 1)
-	sb.set_corner_radius_all(4)
+	sb.bg_color = COMIC_INK
+	sb.border_color = Color(0.961, 0.808, 0.455, 1.0) if selected else Color(0.06, 0.04, 0.045, 1.0)
+	sb.border_width_left = 3 if selected else 2
+	sb.border_width_right = 3 if selected else 2
+	sb.border_width_top = 3 if selected else 2
+	sb.border_width_bottom = 4 if selected else 3
+	sb.set_corner_radius_all(6)
 	sb.set_content_margin_all(2.0)
 	if selected:
-		sb.shadow_color = Color(BRASS_GOLD.r * 0.55, BRASS_GOLD.g * 0.42, BRASS_GOLD.b * 0.16, 0.65)
-		sb.shadow_size = 8
-		sb.shadow_offset = Vector2(0, 2)
+		sb.shadow_color = Color(BRASS_GOLD.r * 0.65, BRASS_GOLD.g * 0.46, BRASS_GOLD.b * 0.16, 0.72)
+		sb.shadow_size = 9
+		sb.shadow_offset = Vector2(0, 3)
 	else:
-		sb.shadow_color = Color(INK_DEEP.r, INK_DEEP.g, INK_DEEP.b, 0.55)
-		sb.shadow_size = 4
+		sb.shadow_color = Color(COMIC_INK.r, COMIC_INK.g, COMIC_INK.b, 0.75)
+		sb.shadow_size = 5
 		sb.shadow_offset = Vector2(0, 2)
 	return sb
 
@@ -1103,21 +1764,25 @@ static func format_room_code(code: String) -> String:
 		return cleaned.substr(0, 3) + "-" + cleaned.substr(3, 3)
 	return cleaned
 
-## Sleek recessed dark-obsidian input field style for Login / LobbyHub / LAN dialog
+## Style C recessed dark-charcoal input slot with thick 2px comic-ink border / glowing gold focus
 static func make_input_style(focused := false) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.038, 0.025, 0.018, 0.82)
-	sb.border_color = BRASS_GOLD if focused else Color(0.878, 0.706, 0.353, 0.20)
-	sb.set_border_width_all(1)
-	sb.border_width_bottom = 2 if focused else 1
-	sb.set_corner_radius_all(5)
+	sb.bg_color = Color(0.11, 0.085, 0.095, 0.96)
+	sb.border_color = Color(0.949, 0.773, 0.357, 1.0) if focused else Color(0.05, 0.03, 0.035, 1.0) # #F2C55B focus
+	sb.set_border_width_all(2)
+	sb.border_width_top = 3 if not focused else 2
+	sb.set_corner_radius_all(6)
+	if focused:
+		sb.shadow_color = Color(0.95, 0.76, 0.32, 0.34)
+		sb.shadow_size = 7
+		sb.shadow_offset = Vector2(0, 0)
 	sb.content_margin_left = 13.0
 	sb.content_margin_right = 13.0
 	sb.content_margin_top = 7.0
 	sb.content_margin_bottom = 7.0
 	return sb
 
-static func make_input_field(placeholder: String, min_size := Vector2(200, 36), use_num_font := false, secret := false) -> LineEdit:
+static func make_input_field(placeholder: String, min_size := Vector2(200, 38), use_num_font := false, secret := false) -> LineEdit:
 	var le := LineEdit.new()
 	le.placeholder_text = placeholder
 	le.custom_minimum_size = min_size
@@ -1125,10 +1790,10 @@ static func make_input_field(placeholder: String, min_size := Vector2(200, 36), 
 	le.focus_mode = Control.FOCUS_ALL
 	le.add_theme_font_override("font", display_num() if use_num_font else zh_regular())
 	le.add_theme_font_size_override("font_size", 15 if use_num_font else 14)
-	le.add_theme_color_override("font_color", PARCHMENT)
-	le.add_theme_color_override("font_placeholder_color", Color(ASH_MUTED.r, ASH_MUTED.g, ASH_MUTED.b, 0.50))
+	le.add_theme_color_override("font_color", Color(0.97, 0.94, 0.88))
+	le.add_theme_color_override("font_placeholder_color", Color(ASH_MUTED.r, ASH_MUTED.g, ASH_MUTED.b, 0.58))
 	le.add_theme_color_override("caret_color", BRASS_HOT)
-	le.add_theme_color_override("selection_color", Color(BRASS_GOLD.r, BRASS_GOLD.g, BRASS_GOLD.b, 0.32))
+	le.add_theme_color_override("selection_color", Color(BRASS_GOLD.r, BRASS_GOLD.g, BRASS_GOLD.b, 0.36))
 	le.add_theme_stylebox_override("normal", make_input_style(false))
 	le.add_theme_stylebox_override("focus", make_input_style(true))
 	le.add_theme_stylebox_override("read_only", make_input_style(false))
