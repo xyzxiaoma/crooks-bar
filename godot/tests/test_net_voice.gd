@@ -60,11 +60,13 @@ func _initialize() -> void:
 	await process_frame
 	_test_mulaw_and_rms()
 	_test_user_settings_and_log_db()
+	_test_session_store()
+	_test_relay_binary_framing()
 	await _test_voice_chat_headless_and_3d()
 	await _test_enet_loopback()
 
-	if _assertions < 55:
-		_fail("Too few assertions executed (%d < 55); test aborted early" % _assertions)
+	if _assertions < 115:
+		_fail("Too few assertions executed (%d < 115); test aborted early" % _assertions)
 
 	if _failed > 0:
 		printerr("GODOT_NET_VOICE_TESTS_FAILED failures=%d assertions=%d" % [_failed, _assertions])
@@ -146,6 +148,103 @@ func _test_user_settings_and_log_db() -> void:
 	_expect(is_equal_approx(UserSettings.linear_to_log_db(0.0), -80.0), "linear_to_log_db(0.0) must be -80 dB")
 	_expect(is_equal_approx(UserSettings.linear_to_log_db(1.0), 0.0), "linear_to_log_db(1.0) must be 0 dB")
 	_expect(UserSettings.linear_to_log_db(0.5) < -5.5 and UserSettings.linear_to_log_db(0.5) > -6.5, "linear_to_log_db(0.5) must be ~-6.02 dB")
+
+
+# --- 2B. SessionStore Persistence, URL Normalization & WS Conversion ---
+
+func _test_session_store() -> void:
+	var test_path: String = "user://test_session_store_unit.cfg"
+	var abs_path: String = ProjectSettings.globalize_path(test_path)
+	if FileAccess.file_exists(test_path):
+		DirAccess.remove_absolute(abs_path)
+
+	# URL normalization
+	_expect(SessionStore.normalize_server_url("127.0.0.1:8080/") == "http://127.0.0.1:8080", "normalize_server_url must prepend http:// and trim trailing slash")
+	_expect(SessionStore.normalize_server_url("HTTPS://bar.example.com///") == "https://bar.example.com", "normalize_server_url must preserve https:// and strip slashes")
+	_expect(SessionStore.normalize_server_url("wss://relay.example.com/") == "https://relay.example.com", "normalize_server_url must normalize wss:// to https://")
+	_expect(SessionStore.normalize_server_url("") == SessionStore.DEFAULT_SERVER_URL, "normalize_server_url empty input must fall back to default")
+
+	# http_to_ws_url conversion
+	_expect(
+		SessionStore.http_to_ws_url("http://127.0.0.1:8080/", "/ws/rooms/A7K9P2?token=abc") == "ws://127.0.0.1:8080/ws/rooms/A7K9P2?token=abc",
+		"http_to_ws_url http->ws failed"
+	)
+	_expect(
+		SessionStore.http_to_ws_url("https://bar.example.com/", "ws/rooms/B3M8Q5?token=xyz") == "wss://bar.example.com/ws/rooms/B3M8Q5?token=xyz",
+		"http_to_ws_url https->wss failed"
+	)
+	_expect(
+		SessionStore.http_to_ws_url("http://127.0.0.1:8080", "wss://custom.host/ws/rooms/X") == "wss://custom.host/ws/rooms/X",
+		"http_to_ws_url absolute wss passthrough failed"
+	)
+
+	# Save & load roundtrip
+	var save_err: int = SessionStore.save_session({
+		"server_url": "https://tavern.example.com/",
+		"access_token": "tok_secret_123",
+		"remember_me": true,
+		"user_id": "u_42",
+		"username": "shiba_boss",
+		"nickname": "柴探长",
+		"tag": "4821",
+		"preferred_char_id": "madame-foxy",
+	}, test_path)
+	_expect(save_err == OK, "SessionStore.save_session must return OK")
+
+	var loaded: Dictionary = SessionStore.load_session(test_path)
+	_expect(str(loaded["server_url"]) == "https://tavern.example.com", "SessionStore loaded server_url mismatch")
+	_expect(str(loaded["access_token"]) == "tok_secret_123", "SessionStore loaded access_token mismatch")
+	_expect(bool(loaded["remember_me"]) == true, "SessionStore loaded remember_me mismatch")
+	_expect(str(loaded["username"]) == "shiba_boss" and str(loaded["nickname"]) == "柴探长" and str(loaded["tag"]) == "4821", "SessionStore loaded user fields mismatch")
+	_expect(str(loaded["preferred_char_id"]) == "madame-foxy", "SessionStore loaded preferred_char_id mismatch")
+
+	# clear_auth must wipe credentials while preserving server_url & preferred_char_id
+	var cleared: Dictionary = SessionStore.clear_auth(test_path)
+	_expect(str(cleared["access_token"]).is_empty() and str(cleared["user_id"]).is_empty() and str(cleared["username"]).is_empty(), "SessionStore.clear_auth must wipe auth fields")
+	_expect(str(cleared["server_url"]) == "https://tavern.example.com", "SessionStore.clear_auth must preserve server_url")
+	_expect(str(cleared["preferred_char_id"]) == "madame-foxy", "SessionStore.clear_auth must preserve preferred_char_id")
+
+	# Invalid char_id sanitization
+	var sanitized: Dictionary = SessionStore.sanitize({"preferred_char_id": "nonexistent-char"})
+	_expect(str(sanitized["preferred_char_id"]) == SessionStore.DEFAULT_CHAR_ID, "SessionStore.sanitize must fall back invalid preferred_char_id to default")
+
+	if FileAccess.file_exists(test_path):
+		DirAccess.remove_absolute(abs_path)
+
+
+# --- 2C. RelayTransport Static Binary Wire Codecs (Voice 0x01 & Look 0x02) ---
+
+func _test_relay_binary_framing() -> void:
+	# Voice 0x01 framing roundtrip
+	var payload := PackedByteArray([0x10, 0x22, 0x7F, 0x80, 0xFE, 0x01])
+	var vframe: PackedByteArray = RelayTransport.encode_voice_frame(2, 0.75, payload)
+	_expect(vframe.size() == RelayTransport.VOICE_HEADER_SIZE + payload.size(), "RelayTransport voice frame byte length mismatch")
+	_expect(int(vframe[0]) == RelayTransport.FRAME_VOICE and int(vframe[1]) == 2, "RelayTransport voice frame header bytes mismatch")
+
+	var vdec: Dictionary = RelayTransport.decode_voice_frame(vframe)
+	_expect(bool(vdec.get("ok", false)), "RelayTransport.decode_voice_frame must decode valid frame")
+	_expect(int(vdec.get("seat_idx", -1)) == 2, "RelayTransport decoded voice seat_idx mismatch")
+	_expect(absf(float(vdec.get("rms", 0.0)) - 0.75) < 0.0002, "RelayTransport decoded voice rms drifted: %.5f" % float(vdec.get("rms", 0.0)))
+	_expect((vdec.get("mulaw", PackedByteArray()) as PackedByteArray) == payload, "RelayTransport decoded voice mulaw payload mismatch")
+
+	# Reject truncated & wrong-type voice frames
+	_expect(RelayTransport.decode_voice_frame(PackedByteArray([0x01, 0x00, 0x00])).is_empty(), "Truncated voice frame must be rejected")
+	_expect(RelayTransport.decode_voice_frame(PackedByteArray([0x02, 0x00, 0x00, 0x00, 0xAA])).is_empty(), "Wrong-type voice frame must be rejected")
+
+	# Head-look 0x02 framing roundtrip (10 bytes exact)
+	var lframe: PackedByteArray = RelayTransport.encode_look_frame(3, -0.45, 0.22)
+	_expect(lframe.size() == RelayTransport.LOOK_FRAME_SIZE, "RelayTransport look frame must be exactly 10 bytes")
+	_expect(int(lframe[0]) == RelayTransport.FRAME_LOOK and int(lframe[1]) == 3, "RelayTransport look frame header mismatch")
+
+	var ldec: Dictionary = RelayTransport.decode_look_frame(lframe)
+	_expect(bool(ldec.get("ok", false)), "RelayTransport.decode_look_frame must decode valid frame")
+	_expect(int(ldec.get("seat_idx", -1)) == 3, "RelayTransport decoded look seat_idx mismatch")
+	_expect(absf(float(ldec.get("yaw", 0.0)) + 0.45) < 0.0002, "RelayTransport decoded look yaw mismatch")
+	_expect(absf(float(ldec.get("pitch", 0.0)) - 0.22) < 0.0002, "RelayTransport decoded look pitch mismatch")
+
+	# Reject wrong-length & wrong-type look frames
+	_expect(RelayTransport.decode_look_frame(PackedByteArray([0x02, 0x00, 0x00, 0x00])).is_empty(), "Short look frame must be rejected")
+	_expect(RelayTransport.decode_look_frame(vframe).is_empty(), "Voice frame must be rejected by decode_look_frame")
 
 
 # --- 3. VoiceChat Headless Safety, Spatial Binding, Per-Peer Mute/Volume & RMS Decay ---

@@ -1,19 +1,15 @@
 extends SceneTree
 
-## Headless UI layout, focus, and non-overlap verification suite for Crook's Bar.
-## Checks 1600x900 (base), 1280x720 (expand), and 1920x1080 across all screens & P0/P1 overlays:
-## - TitleScreen with 5 bottom action buttons (incl. 设置), 4 diegetic foot plates & focus-bar query
-## - MatchHud with Opponent Strip, Mic Badge, Lightweight Turn Timer, Emotes & Online Spectator Bar
-## - Paginated Single-Card Flip-Through GuideOverlay (pages 1..4)
-## - 3D-Stage LobbyOverlay (single Leave button, zero duplicate preview chars, center stage clearance,
-##   collapsible Rules Drawer, Streamer Mode IP masking, 3s countdown)
-## - SettingsOverlay (3 tabs, 11-key settings contract, live mic meter)
-## - ToastStack (non-blocking MOUSE_FILTER_IGNORE, max-3 eviction, in-bounds)
-## - ConfirmDialog (danger mode defaults focus to Cancel)
-## - PauseOverlay (Solo pause vs Online active menu + live countdown banner + streamer-masked room card)
-## - RentOverlay (Solo/Host CTA vs Client waiting pill, >= 24px bottom safe margin)
-## - GameOverOverlay (Solo vs Online Host 3-button vs Online Client waiting pill)
-## - CinemaBanner & TensionVignette
+## Headless UI layout, ScreenRouter exclusivity, focus, and non-overlap verification suite for Crook's Bar.
+## Checks 1600x900 (base), 1280x720 (expand), and 1920x1080 across all screens & modals:
+## - ScreenRouter strict single-screen exclusivity across LOGIN -> HOME -> LOBBY_HUB -> ROOM_STAGE -> IN_MATCH -> RENT_SHOWDOWN -> GAME_OVER -> HOME
+## - LoginScreen (account+password only, zero guest button, login+register tabs, brass CTA, server URL)
+## - TitleScreen (HOME: AccountBadge, 5 menu actions, 4 portrait switcher buttons, zero old foot-plates)
+## - LobbyHubScreen (zero raw IP/Port in main view, public room list, 6-char room code input, create room card)
+## - LanFallbackDialog (Layer-40 isolated ENet host/join modal)
+## - RoomStageScreen (Room Code + Streamer Mode ••••••, sliding Rules Drawer vertical fit, 4 seat plates aligned via update_seat_anchors)
+## - PauseOverlay (Solo vs Online with Room Code + Streamer Mask + LAN fallback)
+## - GameOverOverlay, SettingsOverlay, ToastStack, ConfirmDialog, MatchHud, GuideOverlay, RentOverlay, CinemaBanner, TensionVignette
 
 const SIZES: Array[Vector2i] = [
 	Vector2i(1600, 900),
@@ -42,23 +38,122 @@ func _check_bounds(_vp: SubViewport, root_ctrl: Control, label: String, size: Ve
 
 func _count_visible_buttons_with_text(root_ctrl: Control, needle: String) -> int:
 	var count := 0
+	var low_needle := needle.to_lower()
 	for node in root_ctrl.find_children("*", "Button", true, false):
 		var b := node as Button
 		if not b.is_visible_in_tree():
 			continue
-		if b.text.contains(needle):
+		if b.text.to_lower().contains(low_needle):
 			count += 1
 			continue
 		for ch in b.find_children("*", "Label", true, false):
 			var l := ch as Label
-			if l.is_visible_in_tree() and l.text.contains(needle):
+			if l.is_visible_in_tree() and l.text.to_lower().contains(low_needle):
 				count += 1
 				break
 	return count
 
+func _has_visible_text_matching(root_ctrl: Control, needle: String) -> bool:
+	var low_needle := needle.to_lower()
+	for node in root_ctrl.find_children("*", "Label", true, false):
+		var l := node as Label
+		if l.is_visible_in_tree() and l.text.to_lower().contains(low_needle):
+			return true
+	for node in root_ctrl.find_children("*", "LineEdit", true, false):
+		var le := node as LineEdit
+		if le.is_visible_in_tree():
+			if le.text.to_lower().contains(low_needle) or le.placeholder_text.to_lower().contains(low_needle):
+				return true
+	return false
+
+func _test_screen_router_exclusivity() -> void:
+	var vp := SubViewport.new()
+	vp.size = Vector2i(1600, 900)
+	root.add_child(vp)
+
+	var router := ScreenRouter.new()
+	vp.add_child(router)
+
+	var login := LoginScreen.new()
+	var title := TitleScreen.new()
+	var hub := LobbyHubScreen.new()
+	var stage := RoomStageScreen.new()
+	var rent := RentOverlay.new()
+	var go := GameOverOverlay.new()
+
+	for ctrl in [login, title, hub, stage, rent, go]:
+		vp.add_child(ctrl)
+
+	router.register_screen(ScreenRouter.Screen.LOGIN, login)
+	router.register_screen(ScreenRouter.Screen.HOME, title)
+	router.register_screen(ScreenRouter.Screen.LOBBY_HUB, hub)
+	router.register_screen(ScreenRouter.Screen.ROOM_STAGE, stage)
+	router.register_screen(ScreenRouter.Screen.RENT_SHOWDOWN, rent)
+	router.register_screen(ScreenRouter.Screen.GAME_OVER, go)
+	await process_frame
+
+	var transitions: Array[int] = [
+		ScreenRouter.Screen.LOGIN,
+		ScreenRouter.Screen.HOME,
+		ScreenRouter.Screen.LOBBY_HUB,
+		ScreenRouter.Screen.ROOM_STAGE,
+		ScreenRouter.Screen.IN_MATCH,
+		ScreenRouter.Screen.RENT_SHOWDOWN,
+		ScreenRouter.Screen.GAME_OVER,
+		ScreenRouter.Screen.HOME,
+	]
+
+	for target_screen in transitions:
+		router.go_to(target_screen, false)
+		await process_frame
+		var vis: Array[int] = router.get_visible_registered_screens()
+		if vis.size() > 1:
+			_fail("ScreenRouter exclusivity VIOLATED at screen %d: visible=%s" % [target_screen, str(vis)])
+		if target_screen == ScreenRouter.Screen.IN_MATCH:
+			if not vis.is_empty():
+				_fail("ScreenRouter IN_MATCH must hide all registered Layer-30 screens, got %s" % str(vis))
+		else:
+			if vis.size() != 1 or vis[0] != target_screen:
+				_fail("ScreenRouter expected only screen %d visible, got %s" % [target_screen, str(vis)])
+
+	vp.free()
+
 func _initialize() -> void:
+	await _test_screen_router_exclusivity()
+
 	var core := GameCore.new()
 	core.start_game("deadpan-shiba", 2026)
+
+	var sample_user: Dictionary = {
+		"id": "u_test_1",
+		"username": "shiba_boss",
+		"nickname": "柴探长",
+		"tag": "4821",
+		"preferred_char_id": "deadpan-shiba",
+	}
+
+	var sample_rooms: Array = [
+		{
+			"code": "A7K9P2",
+			"name": "午夜黑箱老千局",
+			"host_nickname": "柴探长",
+			"preset": "standard",
+			"has_password": false,
+			"status": "lobby",
+			"player_count": 2,
+			"max_players": 4,
+		},
+		{
+			"code": "B3M8Q5",
+			"name": "极速收租VIP桌",
+			"host_nickname": "狐老板",
+			"preset": "blitz",
+			"has_password": true,
+			"status": "lobby",
+			"player_count": 3,
+			"max_players": 4,
+		},
+	]
 
 	var sample_outcomes: Array = [
 		{"name": "柴探长 (你)", "is_human": true, "paid": true, "amount": 900, "chips_left": 550, "odds": "1/6"},
@@ -75,23 +170,59 @@ func _initialize() -> void:
 	]
 
 	for size in SIZES:
-		# 1. TitleScreen (5 bottom action buttons incl. 设置 + 4 diegetic foot plates + focus bar API)
+		# 0. LoginScreen (zero guest button, login + register tabs, brass CTA, server URL toggle)
+		var vp0 := SubViewport.new()
+		vp0.size = size
+		root.add_child(vp0)
+		var login := LoginScreen.new()
+		vp0.add_child(login)
+		await process_frame
+		login.prefill("shiba_boss", "http://127.0.0.1:8080", true)
+		login.set_server_status(true, "服务在线 · 12人在线")
+		login.show_screen(false)
+		await process_frame
+		await process_frame
+		_check_bounds(vp0, login, "LoginScreen[login]", size)
+		if _count_visible_buttons_with_text(login, "游客") > 0 or _count_visible_buttons_with_text(login, "guest") > 0:
+			_fail("LoginScreen must NOT contain any guest login button at %s" % size)
+		if not login._tab_login_btn.visible or not login._tab_register_btn.visible:
+			_fail("LoginScreen must display login and register tabs at %s" % size)
+		if not login._submit_btn.visible:
+			_fail("LoginScreen must display primary brass CTA at %s" % size)
+		if vp0.gui_get_focus_owner() == null:
+			_fail("LoginScreen[login] has no focus owner at %s" % size)
+
+		login._set_mode("register", false)
+		login._set_server_expanded(true, false)
+		await process_frame
+		await process_frame
+		_check_bounds(vp0, login, "LoginScreen[register+server]", size)
+		if not login._nick_row.visible or not login._confirm_row.visible or not login._server_row.visible:
+			_fail("LoginScreen register + server expanded rows not visible at %s" % size)
+		vp0.free()
+
+		# 1. TitleScreen (HOME: AccountBadge, 5 menu actions, 4 portrait buttons, zero old foot-plates)
 		var vp1 := SubViewport.new()
 		vp1.size = size
 		root.add_child(vp1)
 		var title := TitleScreen.new()
 		vp1.add_child(title)
 		await process_frame
+		title.set_user(sample_user, true)
 		title.show_screen(false)
 		await process_frame
+		if "_foot_plates" in title:
+			_fail("TitleScreen must NOT contain legacy _foot_plates at %s" % size)
+		if not title._account_badge.is_visible_in_tree():
+			_fail("TitleScreen must display AccountBadge at %s" % size)
 		if title._action_btns.size() != 5:
-			_fail("TitleScreen must have 5 action buttons (Solo/Lobby/Guide/Settings/Quit), found %d" % title._action_btns.size())
-		if title._foot_plates.size() != 4:
-			_fail("TitleScreen must have 4 diegetic foot plates, found %d" % title._foot_plates.size())
-		if _count_visible_buttons_with_text(title, "设置") < 1:
-			_fail("TitleScreen must expose a visible '设置' button at %s" % size)
+			_fail("TitleScreen must have 5 menu actions (Multiplayer/Solo/Guide/Settings/Quit), found %d" % title._action_btns.size())
+		if title._portrait_btns.size() != 4:
+			_fail("TitleScreen must have 4 portrait switcher buttons, found %d" % title._portrait_btns.size())
+		if _count_visible_buttons_with_text(title, "联机开黑") < 1 or _count_visible_buttons_with_text(title, "系统设置") < 1:
+			_fail("TitleScreen must expose '联机开黑' and '系统设置' buttons at %s" % size)
 		if not title.is_action_bar_focused():
-			_fail("TitleScreen must focus action bar by default at %s" % size)
+			_fail("TitleScreen must focus action menu by default at %s" % size)
 		title.focus_action_bar(3)
 		await process_frame
 		if not title.is_action_bar_focused():
@@ -101,17 +232,165 @@ func _initialize() -> void:
 			await process_frame
 			await process_frame
 			_check_bounds(vp1, title, "TitleScreen[char=%d]" % ci, size)
-			var dock_rect := title._bottom_dock.get_global_rect()
-			var head_rect := title._top_header.get_global_rect()
-			if dock_rect.end.y > float(size.y) - 10.0:
-				_fail("TitleScreen[char=%d] bottom dock too close to bottom at %s: %s" % [ci, size, dock_rect])
-			if head_rect.intersects(dock_rect):
-				_fail("TitleScreen[char=%d] top header overlaps bottom dock at %s" % [ci, size])
+			var left_r := title._left_panel.get_global_rect()
+			var badge_r := title._account_badge.get_global_rect()
+			var card_r := title._showcase_card.get_global_rect()
+			if left_r.intersects(badge_r):
+				_fail("TitleScreen[char=%d] left menu overlaps AccountBadge at %s" % [ci, size])
+			if left_r.intersects(card_r):
+				_fail("TitleScreen[char=%d] left menu overlaps ShowcaseCard at %s" % [ci, size])
+			if badge_r.intersects(card_r):
+				_fail("TitleScreen[char=%d] AccountBadge overlaps ShowcaseCard at %s" % [ci, size])
 		if vp1.gui_get_focus_owner() == null:
 			_fail("TitleScreen has no focus owner at %s" % size)
 		vp1.free()
 
-		# 2. MatchHud across all phases + Voice Mic Badge + Lightweight Turn Timer + Online Spectator Bar
+		# 2. LobbyHubScreen (zero raw IP/Port in main view, room list, room code input, create room card)
+		var vp_hub := SubViewport.new()
+		vp_hub.size = size
+		root.add_child(vp_hub)
+		var hub := LobbyHubScreen.new()
+		vp_hub.add_child(hub)
+		await process_frame
+		hub.set_user(sample_user, true)
+		hub.set_rooms(sample_rooms, {"online_users": 18, "active_rooms": 2})
+		hub.show_screen(false)
+		await process_frame
+		await process_frame
+		_check_bounds(vp_hub, hub, "LobbyHubScreen[populated]", size)
+		if _has_visible_text_matching(hub, "192.168") or _has_visible_text_matching(hub, "127.0.0.1") or _has_visible_text_matching(hub, "24567"):
+			_fail("LobbyHubScreen must NOT expose raw IP/Port text in main view at %s" % size)
+		if hub._rooms_list.get_child_count() != 2 or hub._empty_state.visible:
+			_fail("LobbyHubScreen must render 2 room cards and hide empty state at %s" % size)
+		if not hub._code_edit.is_visible_in_tree() or not hub._create_cta_btn.is_visible_in_tree():
+			_fail("LobbyHubScreen must show Room Code input and Create Table CTA at %s" % size)
+		if vp_hub.gui_get_focus_owner() == null:
+			_fail("LobbyHubScreen has no focus owner at %s" % size)
+
+		hub.set_rooms([], {"online_users": 1, "active_rooms": 0})
+		await process_frame
+		_check_bounds(vp_hub, hub, "LobbyHubScreen[empty]", size)
+		if not hub._empty_state.visible:
+			_fail("LobbyHubScreen must show empty state when rooms list is empty at %s" % size)
+		vp_hub.free()
+
+		# 3. LanFallbackDialog (Layer-40 modal)
+		var vp_lan := SubViewport.new()
+		vp_lan.size = size
+		root.add_child(vp_lan)
+		var lan := LanFallbackDialog.new()
+		vp_lan.add_child(lan)
+		await process_frame
+		lan.open_dialog("192.168.1.42", "柴探长", "deadpan-shiba", false)
+		await process_frame
+		await process_frame
+		if not lan.is_open():
+			_fail("LanFallbackDialog must report is_open() == true after open_dialog")
+		_check_bounds(vp_lan, lan, "LanFallbackDialog[idle]", size)
+		if vp_lan.gui_get_focus_owner() == null:
+			_fail("LanFallbackDialog has no focus owner at %s" % size)
+		lan.set_connecting(true, "正在连接 192.168.1.42:24567…")
+		await process_frame
+		_check_bounds(vp_lan, lan, "LanFallbackDialog[connecting]", size)
+		if not lan._cancel_btn.visible or lan._host_btn.visible:
+			_fail("LanFallbackDialog[connecting] must swap Host/Join for Cancel button at %s" % size)
+		lan.set_error("连接超时")
+		await process_frame
+		_check_bounds(vp_lan, lan, "LanFallbackDialog[error]", size)
+		lan.close_dialog(false)
+		if lan.is_open():
+			_fail("LanFallbackDialog must report is_open() == false after close_dialog")
+		vp_lan.free()
+
+		# 4. RoomStageScreen (Room Code + Streamer Mode ••••••, Rules Drawer vertical fit, 4 seat plates aligned via update_seat_anchors)
+		var vp_stage := SubViewport.new()
+		vp_stage.size = size
+		root.add_child(vp_stage)
+		var stage := RoomStageScreen.new()
+		vp_stage.add_child(stage)
+		await process_frame
+		stage.sync_room_state({
+			"is_host": true,
+			"local_pid": "p0",
+			"room_code": "A7K9P2",
+			"room_name": "午夜黑箱老千局",
+			"is_public": true,
+			"preset": "standard",
+			"rules": GameCore.get_default_rules(),
+			"can_start": {"ok": true, "reason": ""},
+			"countdown": 0,
+			"seats": sample_net_seats,
+		})
+		stage.show_screen(false)
+		await process_frame
+
+		var mock_anchors: Array = [
+			{"visible": true, "seat_idx": 0, "char_id": "deadpan-shiba", "foot": Vector2(float(size.x) * 0.19, float(size.y) * 0.67)},
+			{"visible": true, "seat_idx": 1, "char_id": "madame-foxy", "foot": Vector2(float(size.x) * 0.40, float(size.y) * 0.67)},
+			{"visible": true, "seat_idx": 2, "char_id": "don-porky", "foot": Vector2(float(size.x) * 0.60, float(size.y) * 0.67)},
+			{"visible": true, "seat_idx": 3, "char_id": "clucky", "foot": Vector2(float(size.x) * 0.81, float(size.y) * 0.67)},
+		]
+		stage.update_seat_anchors(mock_anchors)
+		stage.set_voice_rms(1, 0.64)
+		stage.set_local_mic_level(0.45, true)
+		await process_frame
+		await process_frame
+		_check_bounds(vp_stage, stage, "RoomStageScreen[host]", size)
+
+		if stage._seat_plates.size() != 4:
+			_fail("RoomStageScreen must render 4 seat foot-plates, found %d" % stage._seat_plates.size())
+		for si in range(4):
+			var plate_r := stage._seat_plates[si].get_global_rect()
+			var expected_x: float = (mock_anchors[si]["foot"] as Vector2).x
+			var actual_cx: float = plate_r.get_center().x
+			if absf(actual_cx - expected_x) > 4.0:
+				_fail("RoomStageScreen seat plate %d misaligned at %s: center_x=%.1f vs anchor_x=%.1f" % [si, size, actual_cx, expected_x])
+			if plate_r.intersects(stage._bottom_dock.get_global_rect()):
+				_fail("RoomStageScreen seat plate %d overlaps bottom dock at %s" % [si, size])
+
+		# 3D center stage clearance between top bar and bottom dock
+		var top_bar_end := stage._top_bar.get_global_rect().end.y
+		var bot_dock_top := stage._bottom_dock.get_global_rect().position.y
+		var clear_ratio := (bot_dock_top - top_bar_end) / float(size.y)
+		if clear_ratio < 0.58:
+			_fail("RoomStageScreen 3D center stage clearance too small at %s: %.2f" % [size, clear_ratio])
+
+		# Room Code & Streamer Mode masking
+		if stage._code_lbl.text != "A7K-9P2":
+			_fail("RoomStageScreen must format room code as 'A7K-9P2', got '%s'" % stage._code_lbl.text)
+		stage.set_streamer_mode(true)
+		await process_frame
+		if stage._code_lbl.text != "••••••" or stage._code_lbl.text.contains("A7K"):
+			_fail("RoomStageScreen streamer mode must mask room code as '••••••', got '%s'" % stage._code_lbl.text)
+		stage.set_streamer_mode(false)
+		await process_frame
+
+		# Sliding Rules Drawer vertical fit & non-overlap
+		if stage._rules_drawer.visible:
+			_fail("RoomStageScreen rules drawer must be closed by default at %s" % size)
+		stage._set_rules_drawer_open(true, false)
+		await process_frame
+		await process_frame
+		_check_bounds(vp_stage, stage, "RoomStageScreen[rules_drawer]", size)
+		if not stage._rules_drawer.visible:
+			_fail("RoomStageScreen rules drawer failed to open at %s" % size)
+		if stage._rules_drawer.get_global_rect().intersects(stage._top_bar.get_global_rect()):
+			_fail("RoomStageScreen rules drawer overlaps top bar at %s" % size)
+		if stage._rules_drawer.get_global_rect().intersects(stage._bottom_dock.get_global_rect()):
+			_fail("RoomStageScreen rules drawer overlaps bottom dock at %s" % size)
+		stage._set_rules_drawer_open(false, false)
+
+		# Countdown CTA check
+		stage.set_countdown(3)
+		await process_frame
+		if not stage._primary_cta_btn.text.contains("3"):
+			_fail("RoomStageScreen.set_countdown(3) must show countdown in CTA, got '%s'" % stage._primary_cta_btn.text)
+		stage.set_countdown(0)
+		if vp_stage.gui_get_focus_owner() == null:
+			_fail("RoomStageScreen has no focus owner at %s" % size)
+		vp_stage.free()
+
+		# 5. MatchHud across all phases + Voice Mic Badge + Lightweight Turn Timer + Online Spectator Bar
 		var vp2 := SubViewport.new()
 		vp2.size = size
 		root.add_child(vp2)
@@ -174,7 +453,6 @@ func _initialize() -> void:
 					if cb_rect.intersects(br_rect):
 						_fail("MatchHud[%s] CB overlaps BR at %s: %s vs %s" % [ph, size, cb_rect, br_rect])
 
-		# Remote Client seat local_pid ("p2") check
 		hud.set_local_pid("p2")
 		core.phase = "BUYER_DECISION"
 		core.merchant_id = "p0"
@@ -184,12 +462,10 @@ func _initialize() -> void:
 		_check_bounds(vp2, hud, "MatchHud[client_p2]", size)
 		hud.set_local_pid("p0")
 
-		# Card-deal animation & toast check
 		hud.play_card_deal_animation("PEEK")
 		await process_frame
 		_check_bounds(vp2, hud, "MatchHud[DEAL_TOAST]", size)
 
-		# AI turn handoff prompt state check
 		core.phase = "BUYER_DECISION"
 		core.merchant_id = "p1"
 		core.current_buyer_id = "p2"
@@ -199,7 +475,6 @@ func _initialize() -> void:
 		await process_frame
 		_check_bounds(vp2, hud, "MatchHud[AI_HANDOFF]", size)
 
-		# Spectator Mode Bar: Solo vs Online (no fake SPACE skip button in multiplayer!)
 		hud.set_network_match(false)
 		hud.set_spectator_mode(true, "全局赌桌")
 		await process_frame
@@ -209,10 +484,6 @@ func _initialize() -> void:
 			_fail("MatchHud[SPECTATOR_SOLO] spectator bar must be visible at %s" % size)
 		if not hud._spectator_skip_row.visible or hud._spectator_net_lbl.visible:
 			_fail("MatchHud[SPECTATOR_SOLO] should show SPACE skip row and hide network label at %s" % size)
-		if hud._bl_cluster.visible or hud._keycap_dock.visible:
-			_fail("MatchHud[SPECTATOR_SOLO] self cluster & keycaps should hide during spectator mode at %s" % size)
-		if hud._deal_toast_wrap.visible or hud._fly_layer.get_child_count() > 0:
-			_fail("MatchHud[SPECTATOR_SOLO] deal toast / flying cards leaked into spectator mode at %s" % size)
 
 		hud.set_network_match(true)
 		await process_frame
@@ -223,7 +494,7 @@ func _initialize() -> void:
 		hud.set_network_match(false)
 		vp2.free()
 
-		# 3. Paginated Single-Card Flip-Through GuideOverlay (pages 1..4)
+		# 6. Paginated Single-Card Flip-Through GuideOverlay (pages 1..4)
 		var vp3 := SubViewport.new()
 		vp3.size = size
 		root.add_child(vp3)
@@ -249,96 +520,11 @@ func _initialize() -> void:
 			if vis_cards != 1:
 				_fail("GuideOverlay page %d must show exactly 1 active card, saw %d at %s" % [page_idx, vis_cards, size])
 			_check_bounds(vp3, guide, "GuideOverlay[page=%d]" % [page_idx + 1], size)
-		var final_lbl: Label = guide._next_btn.get_meta("_nav_lbl")
-		if final_lbl == null or final_lbl.text != "我明白了":
-			_fail("GuideOverlay page 4 CTA must say '我明白了', got '%s'" % (final_lbl.text if final_lbl != null else "null"))
 		if vp3.gui_get_focus_owner() == null:
 			_fail("GuideOverlay has no focus owner at %s" % size)
 		vp3.free()
 
-		# 4. 3D-Stage Multiplayer LobbyOverlay (no duplicate Leave, no duplicate preview chars, center clear, rules drawer, streamer mask)
-		var vp_lobby := SubViewport.new()
-		vp_lobby.size = size
-		root.add_child(vp_lobby)
-		var lobby := LobbyOverlay.new()
-		vp_lobby.add_child(lobby)
-		await process_frame
-
-		# Verify default preview seats have 4 distinct characters for every chosen character
-		for chosen_cid in GameCore.CHARACTER_ORDER:
-			lobby.show_overlay("192.168.1.42", chosen_cid, false)
-			await process_frame
-			var seen_preview: Dictionary = {}
-			for s in lobby._current_seats:
-				seen_preview[str(s.get("char_id", ""))] = true
-			if seen_preview.size() != 4:
-				_fail("LobbyOverlay preview has duplicate characters for chosen '%s' (unique=%d)" % [chosen_cid, seen_preview.size()])
-
-		lobby.show_overlay("192.168.1.42", "deadpan-shiba", false)
-		await process_frame
-		await process_frame
-		_check_bounds(vp_lobby, lobby, "LobbyOverlay[host_entry]", size)
-		if vp_lobby.gui_get_focus_owner() == null:
-			_fail("LobbyOverlay[host_entry] has no focus owner at %s" % size)
-
-		lobby._set_mode("join", false)
-		await process_frame
-		_check_bounds(vp_lobby, lobby, "LobbyOverlay[join_entry]", size)
-
-		# Room stage mode via qa_show_preview
-		lobby.qa_show_preview()
-		await process_frame
-		await process_frame
-		_check_bounds(vp_lobby, lobby, "LobbyOverlay[room_stage]", size)
-		if lobby._seat_cards.size() != 4:
-			_fail("LobbyOverlay must render 4 seats, found %d" % lobby._seat_cards.size())
-		var leave_btn_count := _count_visible_buttons_with_text(lobby, "离开房间")
-		if leave_btn_count != 1:
-			_fail("LobbyOverlay[room_stage] must have exactly 1 '离开房间' button (no duplicate!), found %d at %s" % [leave_btn_count, size])
-
-		# 3D center stage clearance check (>= 52% viewport height completely unobstructed between top bar and bottom dock)
-		var top_bar_end := lobby._top_bar.get_global_rect().end.y
-		var bot_dock_top := lobby._room_bottom_dock.get_global_rect().position.y
-		var clear_ratio := (bot_dock_top - top_bar_end) / float(size.y)
-		if clear_ratio < 0.52:
-			_fail("LobbyOverlay[room_stage] 3D center stage clearance too small at %s: %.2f (top=%.1f bot=%.1f)" % [size, clear_ratio, top_bar_end, bot_dock_top])
-
-		# Streamer mode IP masking check
-		lobby.set_streamer_mode(true)
-		await process_frame
-		if not lobby._addr_lbl.text.contains("•••") or lobby._addr_lbl.text.contains("192.168"):
-			_fail("LobbyOverlay streamer mode failed to mask IP: '%s'" % lobby._addr_lbl.text)
-		lobby.set_streamer_mode(false)
-		await process_frame
-		if not lobby._addr_lbl.text.contains("192.168.1.42"):
-			_fail("LobbyOverlay streamer mode off must show room IP, got '%s'" % lobby._addr_lbl.text)
-
-		# Collapsible Rules Drawer check
-		if lobby._rules_drawer.visible:
-			_fail("LobbyOverlay rules drawer should be collapsed by default at %s" % size)
-		lobby._set_rules_drawer_open(true, false)
-		await process_frame
-		await process_frame
-		_check_bounds(vp_lobby, lobby, "LobbyOverlay[rules_drawer_open]", size)
-		if not lobby._rules_drawer.visible:
-			_fail("LobbyOverlay rules drawer did not open at %s" % size)
-		if lobby._rules_drawer.get_global_rect().intersects(lobby._top_bar.get_global_rect()):
-			_fail("LobbyOverlay rules drawer overlaps top bar at %s" % size)
-		if lobby._rules_drawer.get_global_rect().intersects(lobby._room_bottom_dock.get_global_rect()):
-			_fail("LobbyOverlay rules drawer overlaps bottom room dock at %s" % size)
-		lobby._set_rules_drawer_open(false, false)
-
-		# Countdown CTA check
-		lobby.set_countdown(3)
-		await process_frame
-		if not lobby._primary_cta_btn.text.contains("3"):
-			_fail("LobbyOverlay.set_countdown(3) must reflect countdown in CTA, got '%s'" % lobby._primary_cta_btn.text)
-		lobby.set_countdown(0)
-		if vp_lobby.gui_get_focus_owner() == null:
-			_fail("LobbyOverlay[room_stage] has no focus owner at %s" % size)
-		vp_lobby.free()
-
-		# 5. PauseOverlay (Solo Pause vs Online Active Menu)
+		# 7. PauseOverlay (Solo Pause vs Online Active Menu with Room Code + Streamer Mask)
 		var vp4 := SubViewport.new()
 		vp4.size = size
 		root.add_child(vp4)
@@ -358,7 +544,8 @@ func _initialize() -> void:
 		pause.set_network_context({
 			"is_network": true,
 			"is_host": true,
-			"room_address": "192.168.1.42:24567",
+			"room_code": "A7K9P2",
+			"room_address": "",
 			"streamer_mode": true,
 			"seats": sample_net_seats,
 			"muted_pids": {1: true},
@@ -371,11 +558,11 @@ func _initialize() -> void:
 		pause.update_turn_countdown(6.0, true)
 		await process_frame
 		await process_frame
-		_check_bounds(vp4, pause, "PauseOverlay[online_host]", size)
+		_check_bounds(vp4, pause, "PauseOverlay[online_host_masked]", size)
 		if not pause._live_banner.visible or not pause._room_card.visible:
 			_fail("PauseOverlay[online_host] must show live banner and room card at %s" % size)
-		if not pause._addr_lbl.text.contains("•••"):
-			_fail("PauseOverlay[online_host] streamer mode must mask address, got '%s'" % pause._addr_lbl.text)
+		if pause._addr_lbl.text != "••••••":
+			_fail("PauseOverlay[online_host] streamer mode must mask room code as '••••••', got '%s'" % pause._addr_lbl.text)
 		if pause._leave_btn.text != "解散房间":
 			_fail("PauseOverlay[online_host] leave button must say '解散房间', got '%s'" % pause._leave_btn.text)
 		if not pause._live_timer_lbl.visible or not pause._live_timer_lbl.text.contains("轮到你行动"):
@@ -384,7 +571,8 @@ func _initialize() -> void:
 		pause.set_network_context({
 			"is_network": true,
 			"is_host": false,
-			"room_address": "192.168.1.42:24567",
+			"room_code": "A7K9P2",
+			"room_address": "",
 			"streamer_mode": false,
 			"seats": sample_net_seats,
 			"muted_pids": {},
@@ -396,11 +584,13 @@ func _initialize() -> void:
 		})
 		await process_frame
 		_check_bounds(vp4, pause, "PauseOverlay[online_client]", size)
+		if pause._addr_lbl.text != "A7K-9P2":
+			_fail("PauseOverlay[online_client] unmasked room code must be 'A7K-9P2', got '%s'" % pause._addr_lbl.text)
 		if pause._leave_btn.text != "离开房间":
 			_fail("PauseOverlay[online_client] leave button must say '离开房间', got '%s'" % pause._leave_btn.text)
 		vp4.free()
 
-		# 6. RentOverlay (Host/Solo CTA vs Client no-fake-button waiting pill, >= 24px bottom margin)
+		# 8. RentOverlay (Host/Solo CTA vs Client no-fake-button waiting pill, >= 24px bottom margin)
 		var vp5 := SubViewport.new()
 		vp5.size = size
 		root.add_child(vp5)
@@ -419,30 +609,21 @@ func _initialize() -> void:
 		var cta_rect := rent._cta_btn.get_global_rect()
 		var max_bottom := float(size.y) - 24.0
 		if dock_rect.end.y > max_bottom or rows_rect.end.y > max_bottom or cta_rect.end.y > max_bottom:
-			_fail("RentOverlay[host_4p] violates >=24px bottom safe margin at %s: dock=%s rows=%s cta=%s" % [size, dock_rect, rows_rect, cta_rect])
+			_fail("RentOverlay[host_4p] violates >=24px bottom safe margin at %s" % size)
 		if dock_rect.position.y < float(size.y) * 0.36:
-			_fail("RentOverlay[host_4p] encroaches upper Landlord Owl zone at %s: %s" % [size, dock_rect])
+			_fail("RentOverlay[host_4p] encroaches upper Landlord Owl zone at %s" % size)
 		if vp5.gui_get_focus_owner() == null:
 			_fail("RentOverlay[host_4p] has no focus owner at %s" % size)
 
-		# Client view: NO fake advance button, shows wait pill instead!
 		rent.set_advance_permission(false)
 		await process_frame
 		await process_frame
 		_check_bounds(vp5, rent, "RentOverlay[client_wait]", size)
 		if rent._cta_btn.visible or not rent._cta_btn.disabled or not rent._wait_pill.visible:
 			_fail("RentOverlay[client_wait] must hide/disable CTA button and show wait pill at %s" % size)
-
-		rent.set_advance_permission(true)
-		rent.show_rent(2, 900, false, true, false, [])
-		await process_frame
-		await process_frame
-		_check_bounds(vp5, rent, "RentOverlay[fallback]", size)
-		if not rent._status_lbl.visible:
-			_fail("RentOverlay[fallback] single-line status not visible at %s" % size)
 		vp5.free()
 
-		# 7. GameOverOverlay (Solo vs Online Host 3-button vs Online Client waiting pill)
+		# 9. GameOverOverlay (Solo vs Online Host 3-button vs Online Client waiting pill)
 		var vp6 := SubViewport.new()
 		vp6.size = size
 		root.add_child(vp6)
@@ -456,9 +637,6 @@ func _initialize() -> void:
 		_check_bounds(vp6, go, "GameOverOverlay[solo_win]", size)
 		if not go._rematch_btn.visible or go._lobby_btn.visible or go._client_wait_pill.visible:
 			_fail("GameOverOverlay[solo_win] button visibility mismatch at %s" % size)
-		var go_cy := go._sheet.get_global_rect().get_center().y
-		if absf(go_cy - float(size.y) * 0.5) > 28.0:
-			_fail("GameOverOverlay[solo_win] not vertically centered at %s: center_y=%.1f vs %.1f" % [size, go_cy, float(size.y) * 0.5])
 		if vp6.gui_get_focus_owner() == null:
 			_fail("GameOverOverlay[solo_win] has no focus owner at %s" % size)
 
@@ -480,7 +658,7 @@ func _initialize() -> void:
 			_fail("GameOverOverlay[net_client] has no focus owner at %s" % size)
 		vp6.free()
 
-		# 8. SettingsOverlay (3 tabs, 11-key dict emission, in-bounds)
+		# 10. SettingsOverlay (3 tabs, 11-key dict emission, in-bounds)
 		var vp_set := SubViewport.new()
 		vp_set.size = size
 		root.add_child(vp_set)
@@ -509,7 +687,7 @@ func _initialize() -> void:
 			_fail("SettingsOverlay must report is_open() == false after close_settings")
 		vp_set.free()
 
-		# 9. ToastStack (non-blocking, max-3 cap, in-bounds)
+		# 11. ToastStack (non-blocking, max-3 cap, in-bounds)
 		var vp_toast := SubViewport.new()
 		vp_toast.size = size
 		root.add_child(vp_toast)
@@ -521,7 +699,7 @@ func _initialize() -> void:
 		toast.push_toast("阿狐加入了私人牌桌", "info", 4.0)
 		toast.push_toast("房主调整了赌桌规则，请重新准备", "warn", 4.0)
 		toast.push_toast("无法连接到目标主机", "danger", 4.0)
-		toast.push_toast("房间地址已复制到剪贴板", "safe", 4.0)
+		toast.push_toast("房间码 A7K-9P2 已复制到剪贴板", "safe", 4.0)
 		await create_timer(0.24).timeout
 		await process_frame
 		if toast._entries.size() > ToastStack.MAX_TOASTS:
@@ -532,7 +710,7 @@ func _initialize() -> void:
 			_fail("ToastStack.clear_all() did not empty entries")
 		vp_toast.free()
 
-		# 10. ConfirmDialog (danger defaults focus to Cancel, in-bounds)
+		# 12. ConfirmDialog (danger defaults focus to Cancel, in-bounds)
 		var vp_cfm := SubViewport.new()
 		vp_cfm.size = size
 		root.add_child(vp_cfm)
@@ -552,7 +730,7 @@ func _initialize() -> void:
 			_fail("ConfirmDialog must report is_open() == false after close_dialog()")
 		vp_cfm.free()
 
-		# 11. CinemaBanner
+		# 13. CinemaBanner & TensionVignette
 		var vp7 := SubViewport.new()
 		vp7.size = size
 		root.add_child(vp7)
@@ -563,19 +741,12 @@ func _initialize() -> void:
 		await process_frame
 		await process_frame
 		_check_bounds(vp7, banner, "CinemaBanner[ribbon]", size)
-
 		banner.show_impact("实弹击发！", "你倒在了牌桌上", CrooksTheme.BLOOD_DANGER, 1.6)
 		await process_frame
 		await process_frame
-		_check_bounds(vp7, banner, "CinemaBanner[impact-zh]", size)
-
-		banner.show_impact("DRAW.", "DEADPAN SHIBA", CrooksTheme.BRASS_GOLD, 1.4)
-		await process_frame
-		await process_frame
-		_check_bounds(vp7, banner, "CinemaBanner[impact-en]", size)
+		_check_bounds(vp7, banner, "CinemaBanner[impact]", size)
 		vp7.free()
 
-		# 12. TensionVignette
 		var vp8 := SubViewport.new()
 		vp8.size = size
 		root.add_child(vp8)

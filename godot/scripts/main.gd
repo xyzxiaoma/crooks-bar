@@ -3,10 +3,12 @@ extends Node
 ## Main game-state & orchestration controller for Crook's Bar (Godot 4.3+).
 ## - Layer 10: TensionVignette (1.2 Hz roulette heartbeat + gunshot flash)
 ## - Layer 20: MatchHud + CinemaBanner
-## - Layer 30: TitleScreen + LobbyOverlay + RentOverlay + GameOverOverlay
-## - Layer 40: PauseOverlay + GuideOverlay + SettingsOverlay + ConfirmDialog
+## - Layer 30: ScreenRouter-managed exclusive full-screen views
+##   (LoginScreen, TitleScreen [HOME], LobbyHubScreen, RoomStageScreen, RentOverlay, GameOverOverlay)
+## - Layer 40: LanFallbackDialog + PauseOverlay + GuideOverlay + SettingsOverlay + ConfirmDialog
 ## - Layer 50: ToastStack (non-blocking top-right notifications)
-## - Seamless Single-Player + Host-Authoritative LAN/Direct-IP Multiplayer (`NetManager`)
+## - Standalone Account & Room Directory Backend (`BackendClient` + `SessionStore`)
+## - Seamless Single-Player + Relay Online / LAN Fallback Multiplayer (`NetManager`)
 ## - Live Spatial 3D Microphone Voice Chat (`VoiceChat` [V] PTT / [M] Mute) + Jaw Lip-Sync + Remote Head-Look
 ## - Viral Social Emotes (`[1]`–`[5]`: Drink, Ecstatic Cigar Smoke, Table Slam Point, Laugh, Coin Flip)
 
@@ -27,6 +29,8 @@ var world := TavernWorld.new()
 var sfx := SfxSynth.new()
 var net := NetManager.new()
 var voice := VoiceChat.new()
+var backend := BackendClient.new()
+var router := ScreenRouter.new()
 
 var fx_layer := CanvasLayer.new()
 var hud_layer := CanvasLayer.new()
@@ -37,10 +41,13 @@ var toast_layer := CanvasLayer.new()
 var tension_vignette := TensionVignette.new()
 var match_hud := MatchHud.new()
 var cinema_banner := CinemaBanner.new()
+var login_screen := LoginScreen.new()
 var title_screen := TitleScreen.new()
-var lobby_overlay := LobbyOverlay.new()
+var lobby_hub_screen := LobbyHubScreen.new()
+var room_stage_screen := RoomStageScreen.new()
 var rent_overlay := RentOverlay.new()
 var gameover_overlay := GameOverOverlay.new()
+var lan_fallback_dialog := LanFallbackDialog.new()
 var pause_overlay := PauseOverlay.new()
 var guide_overlay := GuideOverlay.new()
 var settings_overlay := SettingsOverlay.new()
@@ -48,6 +55,10 @@ var confirm_dialog := ConfirmDialog.new()
 var toast_stack := ToastStack.new()
 
 var user_cfg: Dictionary = {}
+var session_cfg: Dictionary = {}
+var _server_online := false
+var _last_lobby_filters: Dictionary = {"status": "all", "preset": "all", "q": ""}
+var _pending_lan_join := false
 var selected_char_idx := 3  # Deadpan Shiba
 var draft_price := 450
 var draft_use_swap := false
@@ -104,7 +115,6 @@ var spectator_rent_timer := 0.0
 
 var is_paused := false
 var show_rules := false
-var show_lobby := false
 var show_settings := false
 var _settings_return_to_pause := false
 var _tab_held := false
@@ -113,16 +123,42 @@ var _last_phase := ""
 
 func _ready() -> void:
 	user_cfg = UserSettings.load_settings()
+	session_cfg = SessionStore.load_session()
+	var pref_cid: String = str(session_cfg.get("preferred_char_id", SessionStore.DEFAULT_CHAR_ID))
+	var pref_idx: int = GameCore.CHARACTER_ORDER.find(pref_cid)
+	if pref_idx >= 0:
+		selected_char_idx = pref_idx
+
 	add_child(world)
 	add_child(sfx)
 	add_child(net)
 	add_child(voice)
+	add_child(backend)
+	add_child(router)
 	voice.bind_network(net)
 	_setup_ui_layers()
 	_connect_ui_signals()
 	_connect_net_and_voice_signals()
 	_apply_user_settings(user_cfg, false)
-	_enter_title_screen(false)
+
+	var saved_url: String = str(session_cfg.get("server_url", SessionStore.DEFAULT_SERVER_URL))
+	var saved_token: String = str(session_cfg.get("access_token", ""))
+	var saved_remember: bool = bool(session_cfg.get("remember_me", true))
+	var saved_user: Dictionary = {
+		"id": str(session_cfg.get("user_id", "")),
+		"username": str(session_cfg.get("username", "")),
+		"nickname": str(session_cfg.get("nickname", "")),
+		"tag": str(session_cfg.get("tag", "")),
+		"preferred_char_id": GameCore.CHARACTER_ORDER[selected_char_idx],
+	}
+	backend.configure(saved_url, saved_token if saved_remember else "", saved_user if saved_remember else {})
+	login_screen.prefill(str(session_cfg.get("username", "")), backend.server_url, saved_remember)
+	login_screen.set_server_status(false, "连接中…")
+
+	match_hud.visible = false
+	world.set_stage_preset(TavernWorld.StagePreset.AMBIENT, [], true)
+	router.go_to(ScreenRouter.Screen.LOGIN, false)
+	_boot_session_and_health()
 
 func _setup_ui_layers() -> void:
 	fx_layer.layer = 10
@@ -142,11 +178,22 @@ func _setup_ui_layers() -> void:
 	hud_layer.add_child(match_hud)
 	hud_layer.add_child(cinema_banner)
 
+	screen_layer.add_child(login_screen)
 	screen_layer.add_child(title_screen)
-	screen_layer.add_child(lobby_overlay)
+	screen_layer.add_child(lobby_hub_screen)
+	screen_layer.add_child(room_stage_screen)
 	screen_layer.add_child(rent_overlay)
 	screen_layer.add_child(gameover_overlay)
 
+	router.register_screen(ScreenRouter.Screen.LOGIN, login_screen)
+	router.register_screen(ScreenRouter.Screen.HOME, title_screen)
+	router.register_screen(ScreenRouter.Screen.LOBBY_HUB, lobby_hub_screen)
+	router.register_screen(ScreenRouter.Screen.ROOM_STAGE, room_stage_screen)
+	router.register_screen(ScreenRouter.Screen.RENT_SHOWDOWN, rent_overlay)
+	router.register_screen(ScreenRouter.Screen.GAME_OVER, gameover_overlay)
+	router.screen_changed.connect(_on_router_screen_changed)
+
+	modal_layer.add_child(lan_fallback_dialog)
 	modal_layer.add_child(pause_overlay)
 	modal_layer.add_child(guide_overlay)
 	modal_layer.add_child(settings_overlay)
@@ -155,55 +202,81 @@ func _setup_ui_layers() -> void:
 	toast_layer.add_child(toast_stack)
 
 func _connect_ui_signals() -> void:
+	# Login Screen
+	login_screen.login_submitted.connect(_on_login_submitted)
+	login_screen.register_submitted.connect(_on_register_submitted)
+	login_screen.server_health_retry_requested.connect(_on_server_health_retry)
+	login_screen.settings_requested.connect(_open_settings_overlay)
+	login_screen.quit_requested.connect(func() -> void: get_tree().quit())
+	login_screen.ui_sfx.connect(func(key: String) -> void: sfx.play("tick" if key == "click" else key))
+
+	# Home / Title Screen
 	title_screen.play_requested.connect(_start_new_match)
-	title_screen.multiplayer_requested.connect(func() -> void: _set_lobby_visible(true))
+	title_screen.multiplayer_requested.connect(_enter_lobby_hub)
 	title_screen.guide_requested.connect(func() -> void: _set_guide_visible(not show_rules))
 	title_screen.settings_requested.connect(_open_settings_overlay)
+	title_screen.logout_requested.connect(_request_logout_confirm)
 	title_screen.quit_requested.connect(func() -> void: get_tree().quit())
-	title_screen.character_selected.connect(func(idx: int) -> void:
-		selected_char_idx = idx
-		sfx.play("slide")
-		_preview_selected_character()
-	)
+	title_screen.character_selected.connect(_on_home_character_selected)
 	title_screen.ui_sfx.connect(func(key: String) -> void: sfx.play("tick" if key == "click" else key))
 
-	lobby_overlay.close_requested.connect(func() -> void: _set_lobby_visible(false))
-	lobby_overlay.host_room_requested.connect(_on_lobby_host_room)
-	lobby_overlay.join_room_requested.connect(_on_lobby_join_room)
-	lobby_overlay.leave_room_requested.connect(_on_lobby_leave_room)
-	lobby_overlay.character_change_requested.connect(_on_lobby_char_changed)
-	lobby_overlay.toggle_ready_requested.connect(func() -> void: net.request_toggle_ready())
-	lobby_overlay.start_match_requested.connect(_on_lobby_start_match)
-	lobby_overlay.cancel_connect_requested.connect(func() -> void: net.cancel_connect())
-	lobby_overlay.start_countdown_requested.connect(func() -> void:
+	# Online Lobby Hub Screen
+	lobby_hub_screen.back_requested.connect(func() -> void:
+		router.go_to(ScreenRouter.Screen.HOME, true)
+	)
+	lobby_hub_screen.refresh_rooms_requested.connect(_fetch_lobby_rooms)
+	lobby_hub_screen.create_room_requested.connect(_on_hub_create_room)
+	lobby_hub_screen.join_by_code_requested.connect(_on_hub_join_by_code)
+	lobby_hub_screen.lan_fallback_requested.connect(_open_lan_fallback_dialog)
+	lobby_hub_screen.logout_requested.connect(_request_logout_confirm)
+	lobby_hub_screen.ui_sfx.connect(func(key: String) -> void: sfx.play("tick" if key == "click" else key))
+
+	# Layer-40 LAN Fallback Dialog
+	lan_fallback_dialog.host_lan_requested.connect(_on_lan_host_room)
+	lan_fallback_dialog.join_lan_requested.connect(_on_lan_join_room)
+	lan_fallback_dialog.cancel_connect_requested.connect(func() -> void:
+		_pending_lan_join = false
+		net.cancel_connect()
+	)
+	lan_fallback_dialog.closed.connect(func() -> void:
+		_pending_lan_join = false
+		_update_mouse_capture()
+	)
+	lan_fallback_dialog.ui_sfx.connect(func(key: String) -> void: sfx.play("tick" if key == "click" else key))
+
+	# 3D Room Waiting Stage Screen
+	room_stage_screen.leave_room_requested.connect(_on_room_stage_leave_requested)
+	room_stage_screen.character_change_requested.connect(_on_room_stage_char_changed)
+	room_stage_screen.toggle_ready_requested.connect(func() -> void: net.request_toggle_ready())
+	room_stage_screen.start_countdown_requested.connect(func() -> void:
 		net.bind_host_core(core)
 		net.request_start_countdown()
 	)
-	lobby_overlay.cancel_countdown_requested.connect(func() -> void:
+	room_stage_screen.cancel_countdown_requested.connect(func() -> void:
 		net.cancel_start_countdown("房主已取消开局倒计时")
 	)
-	lobby_overlay.rule_preset_selected.connect(func(preset_id: String) -> void:
+	room_stage_screen.rule_preset_selected.connect(func(preset_id: String) -> void:
 		net.apply_rule_preset(preset_id)
 		toast_stack.push_toast("已切换房间规则预设", "info", 2.2)
 	)
-	lobby_overlay.room_rules_updated.connect(func(rules: Dictionary) -> void:
+	room_stage_screen.room_rules_updated.connect(func(rules: Dictionary) -> void:
 		net.set_room_rules(rules)
 	)
-	lobby_overlay.kick_peer_requested.connect(_request_kick_peer_confirm)
-	lobby_overlay.peer_mute_toggled.connect(_on_peer_mute_toggled)
-	lobby_overlay.copy_address_requested.connect(_on_copy_address_toast)
-	lobby_overlay.streamer_mode_toggled.connect(_on_streamer_mode_toggled)
-	lobby_overlay.mic_mode_changed.connect(func(mode: String) -> void:
+	room_stage_screen.kick_peer_requested.connect(_request_kick_peer_confirm)
+	room_stage_screen.peer_mute_toggled.connect(_on_peer_mute_toggled)
+	room_stage_screen.copy_code_requested.connect(_on_copy_room_code_toast)
+	room_stage_screen.streamer_mode_toggled.connect(_on_streamer_mode_toggled)
+	room_stage_screen.mic_mode_changed.connect(func(mode: String) -> void:
 		voice.set_mic_mode(mode)
 		user_cfg["voice_mode"] = "vad" if (mode == "open" or mode == "vad") else "ptt"
 		UserSettings.set_value("voice_mode", user_cfg["voice_mode"])
 		_sync_mic_ui_state()
 	)
-	lobby_overlay.mic_mute_toggled.connect(func(muted: bool) -> void:
+	room_stage_screen.mic_mute_toggled.connect(func(muted: bool) -> void:
 		voice.set_muted(muted)
 		_sync_mic_ui_state()
 	)
-	lobby_overlay.ui_sfx.connect(func(key: String) -> void: sfx.play("tick" if key == "click" else key))
+	room_stage_screen.ui_sfx.connect(func(key: String) -> void: sfx.play("tick" if key == "click" else key))
 
 	pause_overlay.resume_requested.connect(func() -> void: _set_paused(false))
 	pause_overlay.guide_requested.connect(func() -> void: _set_guide_visible(true))
@@ -217,7 +290,7 @@ func _connect_ui_signals() -> void:
 	pause_overlay.return_title_requested.connect(_request_leave_from_pause)
 	pause_overlay.peer_mute_toggled.connect(_on_peer_mute_toggled)
 	pause_overlay.peer_kick_requested.connect(_request_kick_peer_confirm)
-	pause_overlay.copy_address_requested.connect(_on_copy_address_toast)
+	pause_overlay.copy_address_requested.connect(_on_copy_room_code_toast)
 	pause_overlay.streamer_mode_toggled.connect(_on_streamer_mode_toggled)
 	pause_overlay.ui_sfx.connect(func(key: String) -> void: sfx.play("tick" if key == "click" else key))
 
@@ -265,16 +338,342 @@ func _connect_net_and_voice_signals() -> void:
 		var wpid := _net_to_world_pid(pid)
 		world.set_player_voice_level(wpid, rms)
 		match_hud.set_speaker_voice_level(pid, rms)
-		if show_lobby:
-			lobby_overlay.set_speaker_rms(pid, rms)
+		if _is_in_room_stage():
 			var seat_i := _pid_str_to_int(pid)
 			if seat_i >= 0:
+				room_stage_screen.set_voice_rms(seat_i, rms)
 				world.set_lobby_speaker_rms(seat_i, rms)
 	)
 	voice.local_rms_changed.connect(func(rms: float) -> void:
 		if show_settings and settings_overlay.is_open():
 			settings_overlay.set_mic_rms(rms)
 	)
+
+# --- ScreenRouter Helpers & Boot Auth Flow ---
+
+func _is_in_login() -> bool:
+	return router.current_screen == ScreenRouter.Screen.LOGIN
+
+func _is_in_home() -> bool:
+	return router.current_screen == ScreenRouter.Screen.HOME
+
+func _is_in_lobby_hub() -> bool:
+	return router.current_screen == ScreenRouter.Screen.LOBBY_HUB
+
+func _is_in_room_stage() -> bool:
+	return router.current_screen == ScreenRouter.Screen.ROOM_STAGE
+
+func _is_in_pre_match_screen() -> bool:
+	return (
+		router.current_screen == ScreenRouter.Screen.LOGIN
+		or router.current_screen == ScreenRouter.Screen.HOME
+		or router.current_screen == ScreenRouter.Screen.LOBBY_HUB
+		or router.current_screen == ScreenRouter.Screen.ROOM_STAGE
+	)
+
+func _on_router_screen_changed(prev_screen: int, next_screen: int) -> void:
+	var instant_cam: bool = (prev_screen < 0)
+	match next_screen:
+		ScreenRouter.Screen.LOGIN:
+			voice.set_lobby_mic_test(false)
+			world.set_stage_preset(TavernWorld.StagePreset.AMBIENT, [], instant_cam)
+		ScreenRouter.Screen.HOME:
+			voice.set_lobby_mic_test(false)
+			var cid: String = GameCore.CHARACTER_ORDER[selected_char_idx]
+			world.set_title_selected_character(cid, false)
+			world.set_stage_preset(TavernWorld.StagePreset.HOME_HERO, [], instant_cam)
+			title_screen.set_selected_character(selected_char_idx, false)
+			core.phase = "TITLE"
+		ScreenRouter.Screen.LOBBY_HUB:
+			voice.set_lobby_mic_test(false)
+			world.set_stage_preset(TavernWorld.StagePreset.TABLE_WIDE, [], false)
+			core.phase = "TITLE"
+		ScreenRouter.Screen.ROOM_STAGE:
+			var snap: Dictionary = net.get_room_snapshot()
+			var seats: Array = snap.get("seats", []) if bool(snap.get("in_room", false)) else []
+			world.set_stage_preset(TavernWorld.StagePreset.ROOM_STAGE, seats, false)
+			voice.set_lobby_mic_test(true)
+			room_stage_screen.set_streamer_mode(bool(user_cfg.get("streamer_mode", false)))
+			room_stage_screen.set_muted_pids(voice.get_muted_peers())
+			room_stage_screen.set_mic_state(voice.get_mic_mode(), voice.is_muted())
+			room_stage_screen.sync_room_state(snap)
+			room_stage_screen.update_seat_anchors(world.get_lobby_slot_screen_anchors())
+			core.phase = "TITLE"
+		ScreenRouter.Screen.IN_MATCH, ScreenRouter.Screen.RENT_SHOWDOWN, ScreenRouter.Screen.GAME_OVER:
+			voice.set_lobby_mic_test(false)
+	_sync_hud_visibility()
+	_update_mouse_capture()
+
+func _boot_session_and_health() -> void:
+	var health: Dictionary = await backend.check_health()
+	if bool(health.get("ok", false)):
+		_server_online = true
+		var hdata: Dictionary = health.get("data", {}) if health.get("data") is Dictionary else {}
+		var online_n: int = int(hdata.get("online_users", 0))
+		login_screen.set_server_status(true, "服务在线 · %d人在线" % online_n)
+	else:
+		_server_online = false
+		login_screen.set_server_status(false, "服务离线")
+
+	var saved_token: String = str(session_cfg.get("access_token", "")).strip_edges()
+	var saved_remember: bool = bool(session_cfg.get("remember_me", true))
+	if not saved_token.is_empty() and saved_remember:
+		login_screen.set_busy(true, "正在校验通行证…")
+		var me_res: Dictionary = await backend.fetch_me()
+		login_screen.set_busy(false)
+		if bool(me_res.get("ok", false)):
+			var user: Dictionary = backend.current_user
+			_apply_authenticated_user(user, true, backend.server_url, false)
+			if _is_in_login():
+				router.go_to(ScreenRouter.Screen.HOME, true)
+				var nick: String = str(user.get("nickname", user.get("username", "贵客")))
+				toast_stack.push_toast("欢迎回到奸商酒馆，%s" % nick, "safe", 2.8)
+		else:
+			var status_code: int = int(me_res.get("status", 0))
+			if status_code == 401:
+				backend.clear_auth()
+				session_cfg = SessionStore.clear_auth()
+				login_screen.set_error("通行证已过期，请重新登录")
+			else:
+				login_screen.set_error(str(me_res.get("message", "无法连接至酒馆服务器")))
+			if not _is_in_login():
+				router.go_to(ScreenRouter.Screen.LOGIN, false)
+
+func _apply_authenticated_user(user: Dictionary, remember: bool, server_url: String, save_token: bool = true) -> void:
+	var cid: String = str(user.get("preferred_char_id", "")).strip_edges()
+	var idx: int = GameCore.CHARACTER_ORDER.find(cid)
+	if idx >= 0:
+		selected_char_idx = idx
+	var chosen_cid: String = GameCore.CHARACTER_ORDER[selected_char_idx]
+	var user_copy: Dictionary = user.duplicate(true)
+	user_copy["preferred_char_id"] = chosen_cid
+
+	title_screen.set_user(user_copy, true)
+	lobby_hub_screen.set_user(user_copy, true)
+
+	var to_save: Dictionary = {
+		"server_url": SessionStore.normalize_server_url(server_url),
+		"remember_me": remember,
+		"username": str(user_copy.get("username", "")),
+		"preferred_char_id": chosen_cid,
+	}
+	if save_token:
+		if remember:
+			to_save["access_token"] = backend.access_token
+			to_save["user_id"] = str(user_copy.get("id", ""))
+			to_save["nickname"] = str(user_copy.get("nickname", ""))
+			to_save["tag"] = str(user_copy.get("tag", ""))
+		else:
+			to_save["access_token"] = ""
+			to_save["user_id"] = ""
+			to_save["nickname"] = ""
+			to_save["tag"] = ""
+	else:
+		to_save["user_id"] = str(user_copy.get("id", ""))
+		to_save["nickname"] = str(user_copy.get("nickname", ""))
+		to_save["tag"] = str(user_copy.get("tag", ""))
+	SessionStore.save_session(to_save)
+	session_cfg = SessionStore.load_session()
+
+func _on_login_submitted(username: String, password: String, remember: bool, server_url: String) -> void:
+	backend.set_server_url(server_url)
+	login_screen.set_busy(true, "验证通行证…")
+	var res: Dictionary = await backend.login_account(username, password)
+	login_screen.set_busy(false)
+	if bool(res.get("ok", false)):
+		_server_online = true
+		login_screen.set_server_status(true, "服务在线")
+		_apply_authenticated_user(backend.current_user, remember, server_url, true)
+		sfx.play("bell", -6.0)
+		router.go_to(ScreenRouter.Screen.HOME, true)
+		var nick: String = str(backend.current_user.get("nickname", backend.current_user.get("username", "贵客")))
+		toast_stack.push_toast("欢迎回到奸商酒馆，%s" % nick, "safe", 3.0)
+	else:
+		login_screen.set_error(str(res.get("message", "登录失败，请检查账号或密码")))
+
+func _on_register_submitted(username: String, nickname: String, password: String, remember: bool, server_url: String) -> void:
+	backend.set_server_url(server_url)
+	login_screen.set_busy(true, "正在办理通行证…")
+	var res: Dictionary = await backend.register_account(username, password, nickname)
+	login_screen.set_busy(false)
+	if bool(res.get("ok", false)):
+		_server_online = true
+		login_screen.set_server_status(true, "服务在线")
+		_apply_authenticated_user(backend.current_user, remember, server_url, true)
+		sfx.play("bell", -6.0)
+		router.go_to(ScreenRouter.Screen.HOME, true)
+		var nick: String = str(backend.current_user.get("nickname", backend.current_user.get("username", "贵客")))
+		toast_stack.push_toast("欢迎入馆，%s！" % nick, "safe", 3.0)
+	else:
+		login_screen.set_error(str(res.get("message", "注册失败，请检查输入信息")))
+
+func _on_server_health_retry(server_url: String) -> void:
+	backend.set_server_url(server_url)
+	SessionStore.save_session({"server_url": backend.server_url})
+	session_cfg = SessionStore.load_session()
+	login_screen.set_server_status(false, "检查连接…")
+	var res: Dictionary = await backend.check_health()
+	if bool(res.get("ok", false)):
+		_server_online = true
+		var hdata: Dictionary = res.get("data", {}) if res.get("data") is Dictionary else {}
+		login_screen.set_server_status(true, "服务在线 · %d人在线" % int(hdata.get("online_users", 0)))
+		login_screen.set_error("")
+		toast_stack.push_toast("已连接到酒馆服务器", "safe", 2.2)
+	else:
+		_server_online = false
+		login_screen.set_server_status(false, "服务离线")
+		login_screen.set_error(str(res.get("message", "无法连接至酒馆服务器")))
+
+func _handle_auth_expired() -> void:
+	backend.clear_auth()
+	session_cfg = SessionStore.clear_auth()
+	title_screen.set_user({}, false)
+	lobby_hub_screen.set_user({}, false)
+	login_screen.prefill(str(session_cfg.get("username", "")), backend.server_url, bool(session_cfg.get("remember_me", true)))
+	login_screen.set_error("通行证已失效，请重新登录")
+	router.go_to(ScreenRouter.Screen.LOGIN, true)
+	toast_stack.push_toast("登录状态已失效，请重新登录", "warn", 3.0)
+
+func _request_logout_confirm() -> void:
+	confirm_dialog.ask(
+		"logout_account",
+		"切换酒馆账号？",
+		"确定退出当前账号并返回登录界面吗？",
+		"退出登录",
+		"取消",
+		false
+	)
+	_update_mouse_capture()
+
+func _perform_logout() -> void:
+	if net.is_online():
+		if net.is_room_host() and net.is_relay_mode():
+			var code: String = net.get_room_code()
+			if not code.is_empty() and backend.is_authenticated():
+				await backend.delete_room(code)
+		net.leave_room()
+	await backend.logout()
+	session_cfg = SessionStore.clear_auth()
+	title_screen.set_user({}, false)
+	lobby_hub_screen.set_user({}, false)
+	login_screen.prefill("", backend.server_url, bool(session_cfg.get("remember_me", true)))
+	login_screen.set_error("")
+	router.go_to(ScreenRouter.Screen.LOGIN, true)
+	toast_stack.push_toast("已退出当前账号", "info", 2.4)
+
+func _on_home_character_selected(idx: int) -> void:
+	selected_char_idx = clampi(idx, 0, GameCore.CHARACTER_ORDER.size() - 1)
+	sfx.play("slide")
+	_preview_selected_character(true)
+
+func _sync_preferred_char_to_server(cid: String) -> void:
+	if not backend.is_authenticated():
+		return
+	await backend.update_profile("", cid)
+
+# --- Lobby Hub & LAN Fallback Flow ---
+
+func _enter_lobby_hub() -> void:
+	lobby_hub_screen.set_user(backend.current_user, backend.is_authenticated())
+	lobby_hub_screen.set_error("")
+	router.go_to(ScreenRouter.Screen.LOBBY_HUB, true)
+	_fetch_lobby_rooms(_last_lobby_filters)
+
+func _fetch_lobby_rooms(filters: Dictionary = {}) -> void:
+	_last_lobby_filters = filters.duplicate(true)
+	if not backend.is_authenticated():
+		lobby_hub_screen.set_rooms([], {"online_users": 0, "active_rooms": 0})
+		return
+	lobby_hub_screen.set_busy(true, "刷新公开牌桌…")
+	var res: Dictionary = await backend.list_rooms(filters)
+	lobby_hub_screen.set_busy(false)
+	if bool(res.get("ok", false)):
+		var data: Dictionary = res.get("data", {}) if res.get("data") is Dictionary else {}
+		var rooms: Array = data.get("rooms", []) if data.get("rooms") is Array else []
+		var stats: Dictionary = data.get("stats", {}) if data.get("stats") is Dictionary else {}
+		lobby_hub_screen.set_rooms(rooms, stats)
+	elif int(res.get("status", 0)) == 401:
+		_handle_auth_expired()
+	else:
+		lobby_hub_screen.set_error(str(res.get("message", "获取牌桌列表失败")))
+
+func _on_hub_create_room(opts: Dictionary) -> void:
+	if not backend.is_authenticated():
+		_handle_auth_expired()
+		return
+	var cid: String = GameCore.CHARACTER_ORDER[selected_char_idx]
+	var req_opts: Dictionary = opts.duplicate(true)
+	req_opts["host_char_id"] = cid
+	req_opts["protocol_version"] = NetManager.PROTOCOL_VERSION
+
+	lobby_hub_screen.set_busy(true, "正在开设牌桌…")
+	var res: Dictionary = await backend.create_room(req_opts)
+	lobby_hub_screen.set_busy(false)
+	if bool(res.get("ok", false)):
+		var data: Dictionary = res.get("data", {}) if res.get("data") is Dictionary else {}
+		var room_info: Dictionary = data.get("room", {}) if data.get("room") is Dictionary else {}
+		var ws_full_url: String = str(data.get("ws_full_url", "")).strip_edges()
+		if ws_full_url.is_empty():
+			ws_full_url = backend.build_ws_url(str(data.get("ws_url", "")))
+		var err: Error = net.host_online_room(room_info, ws_full_url, backend.current_user, cid)
+		if err == OK:
+			sfx.play("bell", -6.0)
+			router.go_to(ScreenRouter.Screen.ROOM_STAGE, true)
+			toast_stack.push_toast("牌桌已开设 · 房间码 %s" % net.get_room_display_code(), "safe", 3.0)
+		else:
+			lobby_hub_screen.set_error("无法建立实时房间连接 (err=%d)" % err)
+	elif int(res.get("status", 0)) == 401:
+		_handle_auth_expired()
+	else:
+		lobby_hub_screen.set_error(str(res.get("message", "创建牌桌失败")))
+
+func _on_hub_join_by_code(code: String, password: String) -> void:
+	if not backend.is_authenticated():
+		_handle_auth_expired()
+		return
+	var cid: String = GameCore.CHARACTER_ORDER[selected_char_idx]
+	lobby_hub_screen.set_busy(true, "正在加入牌桌…")
+	var res: Dictionary = await backend.join_room_by_code(code, password, cid, NetManager.PROTOCOL_VERSION)
+	lobby_hub_screen.set_busy(false)
+	if bool(res.get("ok", false)):
+		var data: Dictionary = res.get("data", {}) if res.get("data") is Dictionary else {}
+		var room_info: Dictionary = data.get("room", {}) if data.get("room") is Dictionary else {}
+		var ws_full_url: String = str(data.get("ws_full_url", "")).strip_edges()
+		if ws_full_url.is_empty():
+			ws_full_url = backend.build_ws_url(str(data.get("ws_url", "")))
+		var err: Error = net.join_online_room(room_info, ws_full_url, backend.current_user, cid)
+		if err == OK:
+			router.go_to(ScreenRouter.Screen.ROOM_STAGE, true)
+		else:
+			lobby_hub_screen.set_error("无法建立实时房间连接 (err=%d)" % err)
+	elif int(res.get("status", 0)) == 401:
+		_handle_auth_expired()
+	else:
+		lobby_hub_screen.set_error(str(res.get("message", "加入房间失败")))
+
+func _open_lan_fallback_dialog() -> void:
+	var cid: String = GameCore.CHARACTER_ORDER[selected_char_idx]
+	var default_nick: String = str(backend.current_user.get("nickname", backend.current_user.get("username", ""))).strip_edges()
+	lan_fallback_dialog.open_dialog(net.get_local_ip(), default_nick, cid, true)
+	_update_mouse_capture()
+
+func _on_lan_host_room(player_name: String, port: int, char_id: String) -> void:
+	var err: int = net.host_room(player_name, char_id, port)
+	if err == OK:
+		_pending_lan_join = false
+		lan_fallback_dialog.set_connecting(false, "")
+		lan_fallback_dialog.close_dialog(false)
+		sfx.play("bell", -6.0)
+		router.go_to(ScreenRouter.Screen.ROOM_STAGE, true)
+	else:
+		lan_fallback_dialog.set_error("创建局域网房间失败（端口 %d 可能被占用）" % port)
+
+func _on_lan_join_room(host_ip: String, port: int, player_name: String, char_id: String) -> void:
+	_pending_lan_join = true
+	var err: int = net.join_room(host_ip, port, player_name, char_id)
+	if err != OK:
+		_pending_lan_join = false
+		lan_fallback_dialog.set_error("无法发起连接：%s:%d" % [host_ip, port])
 
 # --- UserSettings, Confirmation & Helper Utilities ---
 
@@ -290,7 +689,7 @@ func _pid_str_to_int(pid: String) -> int:
 	return -1
 
 func _is_any_modal_open() -> bool:
-	return is_paused or show_rules or show_settings or confirm_dialog.is_open()
+	return is_paused or show_rules or show_settings or confirm_dialog.is_open() or lan_fallback_dialog.is_open()
 
 func _count_other_human_peers() -> int:
 	if not net.is_online():
@@ -330,7 +729,7 @@ func _apply_user_settings(cfg: Dictionary, save_to_disk := true) -> void:
 	world.set_mouse_sensitivity(float(user_cfg.get("mouse_sensitivity", 1.0)))
 
 	var sm := bool(user_cfg.get("streamer_mode", false))
-	lobby_overlay.set_streamer_mode(sm)
+	room_stage_screen.set_streamer_mode(sm)
 	if is_paused and is_online_match:
 		_sync_pause_network_context()
 	_sync_mic_ui_state()
@@ -342,7 +741,7 @@ func _open_settings_overlay() -> void:
 	_settings_return_to_pause = is_paused
 	if is_paused:
 		pause_overlay.visible = false
-	if world.is_title_mode:
+	if _is_in_home():
 		world.set_lineup_hovered("")
 		title_screen.set_hovered_character("")
 	voice.set_lobby_mic_test(true)
@@ -352,34 +751,38 @@ func _open_settings_overlay() -> void:
 
 func _on_settings_closed() -> void:
 	show_settings = false
-	if not show_lobby:
+	if not _is_in_room_stage():
 		voice.set_lobby_mic_test(false)
 	if _settings_return_to_pause and is_paused:
 		pause_overlay.visible = true
 		pause_overlay.modulate.a = 1.0
 		_sync_pause_network_context()
 		pause_overlay.focus_default()
-	elif world.is_title_mode and not show_lobby and not show_rules:
+	elif _is_in_home() and not show_rules:
 		title_screen.focus_default()
 	_settings_return_to_pause = false
 	_sync_hud_visibility()
 	_update_mouse_capture()
 
-func _on_copy_address_toast() -> void:
-	toast_stack.push_toast("房间地址已复制到剪贴板", "safe", 2.2)
+func _on_copy_room_code_toast() -> void:
+	var code: String = net.get_room_display_code()
+	if not code.is_empty():
+		toast_stack.push_toast("房间码 %s 已复制到剪贴板" % code, "safe", 2.2)
+	else:
+		toast_stack.push_toast("房间地址已复制到剪贴板", "safe", 2.2)
 
 func _on_streamer_mode_toggled(enabled: bool) -> void:
 	user_cfg["streamer_mode"] = enabled
 	UserSettings.set_value("streamer_mode", enabled)
-	lobby_overlay.set_streamer_mode(enabled)
+	room_stage_screen.set_streamer_mode(enabled)
 	if is_paused and is_online_match:
 		_sync_pause_network_context()
-	toast_stack.push_toast("已开启主播模式（隐藏房间地址）" if enabled else "已关闭主播模式", "info", 2.0)
+	toast_stack.push_toast("已开启主播模式（隐藏房间码）" if enabled else "已关闭主播模式", "info", 2.0)
 
 func _on_peer_mute_toggled(pid: int, muted: bool) -> void:
 	voice.set_peer_muted(pid, muted)
 	var muted_map := voice.get_muted_peers()
-	lobby_overlay.set_muted_pids(muted_map)
+	room_stage_screen.set_muted_pids(muted_map)
 	if is_paused and is_online_match:
 		_sync_pause_network_context()
 	var pname := "玩家 %d" % [pid + 1]
@@ -437,29 +840,34 @@ func _request_leave_from_pause() -> void:
 		_enter_title_screen(true)
 
 func _request_return_title_from_gameover() -> void:
-	if is_online_match and net.is_room_host():
-		var others := _count_other_human_peers()
-		if others > 0:
-			confirm_dialog.ask(
-				"leave_online_gameover",
-				"解散房间并返回标题？",
-				"房内还有 %d 位牌友，解散将断开全员连接；你也可选择「返回房间候场」保留语聊。" % others,
-				"解散房间",
-				"取消",
-				true
-			)
-			_update_mouse_capture()
-			return
+	if is_online_match:
+		if net.is_room_host():
+			var others := _count_other_human_peers()
+			if others > 0:
+				confirm_dialog.ask(
+					"leave_online_gameover",
+					"解散房间并返回广场？",
+					"房内还有 %d 位牌友，解散将断开全员连接；你也可选择「返回房间候场」保留语聊。" % others,
+					"解散房间",
+					"取消",
+					true
+				)
+				_update_mouse_capture()
+				return
+		_exit_online_match_to_hub()
+		return
 	_enter_title_screen(true)
 
 func _on_confirm_dialog_confirmed(action_id: String) -> void:
 	var payload := _pending_confirm_payload.duplicate(true)
 	_pending_confirm_payload.clear()
 	match action_id:
-		"disband_lobby_room":
-			_perform_lobby_leave_room()
+		"logout_account":
+			_perform_logout()
+		"disband_room_stage", "leave_room_stage":
+			_perform_leave_room_to_hub()
 		"leave_online_match", "leave_online_gameover":
-			_enter_title_screen(true)
+			_exit_online_match_to_hub()
 		"kick_peer":
 			var pid_to_kick := int(payload.get("peer_id", 0))
 			if pid_to_kick > 1:
@@ -489,6 +897,7 @@ func _build_pause_network_context() -> Dictionary:
 	return {
 		"is_network": is_online_match,
 		"is_host": net.is_room_host(),
+		"room_code": net.get_room_code(),
 		"room_address": str(snap.get("address", "")),
 		"streamer_mode": bool(user_cfg.get("streamer_mode", false)),
 		"seats": seats_out,
@@ -575,91 +984,97 @@ func _bind_voice_spatial_heads() -> void:
 			head_map[pid] = head
 	voice.bind_remote_speakers(head_map)
 
-# --- Lobby & Network Callbacks ---
+# --- Room Stage & Network Callbacks ---
 
-func _set_lobby_visible(open: bool) -> void:
-	if not world.is_title_mode and open:
-		return
-	show_lobby = open
-	if show_lobby:
-		world.set_lineup_hovered("")
-		title_screen.set_hovered_character("")
-		var cid: String = GameCore.CHARACTER_ORDER[selected_char_idx]
-		voice.set_lobby_mic_test(true)
-		lobby_overlay.set_streamer_mode(bool(user_cfg.get("streamer_mode", false)))
-		lobby_overlay.set_muted_pids(voice.get_muted_peers())
-		lobby_overlay.set_mic_state(voice.get_mic_mode(), voice.is_muted(), voice.is_speaking(), voice.get_local_rms(), voice.is_capture_available())
-		lobby_overlay.show_overlay(net.get_local_ip(), cid, true)
-		if net.is_online():
-			var snap := net.get_room_snapshot()
-			lobby_overlay.sync_room_state(snap)
-			world.set_lobby_stage_mode(true, snap.get("seats", []))
-		else:
-			world.set_lobby_stage_mode(true, [])
-	else:
-		if net.is_online() and not is_online_match:
-			net.leave_room()
-			lobby_overlay.set_room_info(false, false, "")
-		voice.set_lobby_mic_test(false)
-		world.set_lobby_stage_mode(false)
-		lobby_overlay.hide_overlay(true)
-		if world.is_title_mode:
-			title_screen.focus_default()
-	_update_mouse_capture()
-
-func _on_lobby_host_room(player_name: String, port: int, char_id: String) -> void:
-	var err := net.host_room(player_name, char_id, port)
-	if err == OK:
-		sfx.play("bell", -6.0)
-		var snap := net.get_room_snapshot()
-		lobby_overlay.sync_room_state(snap)
-		world.set_lobby_stage_mode(true, snap.get("seats", []))
-	else:
-		toast_stack.push_toast("创建房间失败（端口 %d 可能被占用）" % port, "danger", 3.2)
-
-func _on_lobby_join_room(host_ip: String, port: int, player_name: String, char_id: String) -> void:
-	var err := net.join_room(host_ip, port, player_name, char_id)
-	if err != OK:
-		toast_stack.push_toast("无法发起连接：%s:%d" % [host_ip, port], "danger", 3.2)
-
-func _on_lobby_leave_room() -> void:
+func _on_room_stage_leave_requested() -> void:
 	if net.is_room_host():
 		var others := _count_other_human_peers()
-		if others > 0:
-			confirm_dialog.ask(
-				"disband_lobby_room",
-				"解散私人牌桌？",
-				"房内还有 %d 位牌友，解散将关闭房间并断开全员连接。" % others,
-				"解散房间",
-				"留下",
-				true
-			)
-			_update_mouse_capture()
-			return
-	_perform_lobby_leave_room()
+		var body_txt := ("房内还有 %d 位牌友，解散将关闭房间并断开全员连接。" % others) if others > 0 else "确定解散当前牌桌并返回联机酒馆广场吗？"
+		confirm_dialog.ask(
+			"disband_room_stage",
+			"解散当前牌桌？",
+			body_txt,
+			"解散离开",
+			"留下",
+			others > 0
+		)
+		_update_mouse_capture()
+		return
+	if net.is_online():
+		confirm_dialog.ask(
+			"leave_room_stage",
+			"离开当前房间？",
+			"确定离开当前候场房间并返回联机酒馆广场吗？",
+			"离开房间",
+			"留下",
+			false
+		)
+		_update_mouse_capture()
+		return
+	_perform_leave_room_to_hub()
 
-func _perform_lobby_leave_room() -> void:
+func _perform_leave_room_to_hub() -> void:
+	if net.is_room_host() and net.is_relay_mode():
+		var code: String = net.get_room_code()
+		if not code.is_empty() and backend.is_authenticated():
+			await backend.delete_room(code)
 	net.leave_room()
-	lobby_overlay.set_room_info(false, false, "")
-	lobby_overlay.set_connection_state("offline", "已离开房间")
-	if show_lobby:
-		world.set_lobby_stage_mode(true, [])
+	voice.set_lobby_mic_test(false)
+	if backend.is_authenticated():
+		_enter_lobby_hub()
+	else:
+		router.go_to(ScreenRouter.Screen.HOME, true)
 
-func _on_lobby_char_changed(char_id: String) -> void:
+func _exit_online_match_to_hub() -> void:
+	if net.is_room_host() and net.is_relay_mode():
+		var code: String = net.get_room_code()
+		if not code.is_empty() and backend.is_authenticated():
+			await backend.delete_room(code)
+	net.leave_room()
+	voice.unbind_remote_speakers()
+	voice.set_lobby_mic_test(false)
+	is_online_match = false
+	_seat_transition_busy = false
+	local_pid = "p0"
+	local_seat = 0
+	show_settings = false
+	_settings_return_to_pause = false
+	world.hold_roulette_visuals = false
+	_reset_match_runtime_state()
+	_last_phase = "TITLE"
+
+	match_hud.visible = false
+	match_hud.reset_state()
+	match_hud.set_network_match(false)
+	match_hud.set_local_pid("p0")
+	rent_overlay.set_advance_permission(true)
+	gameover_overlay.set_network_mode(false, false)
+	tension_vignette.reset_effects()
+	cinema_banner.clear_immediately()
+	pause_overlay.hide_overlay(false)
+	guide_overlay.hide_overlay(false)
+	settings_overlay.close_settings()
+	confirm_dialog.close_dialog()
+	lan_fallback_dialog.set_connecting(false, "")
+	lan_fallback_dialog.visible = false
+
+	if backend.is_authenticated():
+		_enter_lobby_hub()
+	else:
+		router.go_to(ScreenRouter.Screen.HOME, true)
+
+func _on_room_stage_char_changed(char_id: String) -> void:
 	var idx := GameCore.CHARACTER_ORDER.find(char_id)
 	if idx >= 0:
 		selected_char_idx = idx
-		_preview_selected_character()
+		SessionStore.save_session({"preferred_char_id": char_id})
+		if backend.is_authenticated():
+			backend.current_user["preferred_char_id"] = char_id
+			title_screen.set_user(backend.current_user, true)
+			lobby_hub_screen.set_user(backend.current_user, true)
+			_sync_preferred_char_to_server(char_id)
 	if net.is_online():
 		net.request_change_character(char_id)
-	elif show_lobby:
-		world.set_lobby_stage_mode(true, [])
-
-func _on_lobby_start_match() -> void:
-	if not net.is_room_host():
-		return
-	net.bind_host_core(core)
-	net.request_start_countdown()
 
 func _on_net_lobby_updated(_seats: Array) -> void:
 	# Room snapshot handler (_on_net_room_state_changed) keeps seats, rules, countdown & 3D stage in sync.
@@ -667,31 +1082,49 @@ func _on_net_lobby_updated(_seats: Array) -> void:
 
 func _on_net_room_state_changed(snapshot: Dictionary) -> void:
 	if not is_online_match:
-		lobby_overlay.sync_room_state(snapshot)
-		if show_lobby:
-			world.set_lobby_stage_mode(true, snapshot.get("seats", []) if bool(snapshot.get("in_room", false)) else [])
+		var in_room: bool = bool(snapshot.get("in_room", false))
+		if _pending_lan_join and in_room:
+			_pending_lan_join = false
+			if lan_fallback_dialog.is_open():
+				lan_fallback_dialog.set_connecting(false, "")
+				lan_fallback_dialog.close_dialog(false)
+			if not _is_in_room_stage():
+				router.go_to(ScreenRouter.Screen.ROOM_STAGE, true)
+		if _is_in_room_stage():
+			room_stage_screen.sync_room_state(snapshot)
+			var seats: Array = snapshot.get("seats", []) if in_room else []
+			world.set_stage_preset(TavernWorld.StagePreset.ROOM_STAGE, seats, false)
+			room_stage_screen.update_seat_anchors(world.get_lobby_slot_screen_anchors())
 	elif is_paused:
 		_sync_pause_network_context()
 
 func _on_net_countdown_changed(seconds_left: int) -> void:
-	lobby_overlay.set_countdown(seconds_left)
+	room_stage_screen.set_countdown(seconds_left)
 	if seconds_left > 0:
 		sfx.play("tick", -2.0)
 
 func _on_net_connection_state_changed(state: String, detail: String) -> void:
-	lobby_overlay.set_connection_state(state, detail)
 	if state == "connected" and not net.is_room_host():
-		lobby_overlay.sync_room_state(net.get_room_snapshot())
+		if _pending_lan_join and lan_fallback_dialog.is_open():
+			lan_fallback_dialog.set_connecting(true, detail if not detail.is_empty() else "已连接房主，正在入座…")
+		if _is_in_room_stage():
+			room_stage_screen.sync_room_state(net.get_room_snapshot())
 	elif state == "peer_left":
 		if is_online_match and is_paused:
 			_sync_pause_network_context()
 	elif state == "disconnected" or state == "error":
-		if is_online_match:
+		if _pending_lan_join or lan_fallback_dialog.is_open():
+			_pending_lan_join = false
+			lan_fallback_dialog.set_error(detail if not detail.is_empty() else "连接已断开")
+		elif is_online_match:
 			is_online_match = false
-			_enter_title_screen(false)
-		elif show_lobby:
-			lobby_overlay.set_room_info(false, false, "")
-			world.set_lobby_stage_mode(true, [])
+			_exit_online_match_to_hub()
+		elif _is_in_room_stage():
+			voice.set_lobby_mic_test(false)
+			if backend.is_authenticated():
+				_enter_lobby_hub()
+			else:
+				router.go_to(ScreenRouter.Screen.HOME, true)
 
 func _on_net_returned_to_lobby() -> void:
 	is_online_match = false
@@ -706,28 +1139,13 @@ func _on_net_returned_to_lobby() -> void:
 	match_hud.set_network_match(false)
 	tension_vignette.reset_effects()
 	cinema_banner.clear_immediately()
-	rent_overlay.hide_overlay(false)
-	gameover_overlay.hide_overlay(false)
 	pause_overlay.hide_overlay(false)
 	guide_overlay.hide_overlay(false)
 	settings_overlay.close_settings()
 	confirm_dialog.close_dialog()
 	show_settings = false
 
-	var cid: String = GameCore.CHARACTER_ORDER[selected_char_idx]
-	world.set_lineup_selected(cid, false)
-	world.set_title_lineup_mode(true, false)
-	title_screen.hide_screen(false)
-
-	var snap := net.get_room_snapshot()
-	world.set_lobby_stage_mode(true, snap.get("seats", []))
-	show_lobby = true
-	voice.set_lobby_mic_test(true)
-	lobby_overlay.set_streamer_mode(bool(user_cfg.get("streamer_mode", false)))
-	lobby_overlay.set_muted_pids(voice.get_muted_peers())
-	lobby_overlay.set_mic_state(voice.get_mic_mode(), voice.is_muted(), voice.is_speaking(), voice.get_local_rms(), voice.is_capture_available())
-	lobby_overlay.show_overlay(net.get_local_ip(), cid, false)
-	lobby_overlay.sync_room_state(snap)
+	router.go_to(ScreenRouter.Screen.ROOM_STAGE, false)
 	_sync_mic_ui_state()
 	_update_mouse_capture()
 
@@ -741,17 +1159,14 @@ func _on_net_match_started(init_payload: Dictionary) -> void:
 			core.apply_network_snapshot(snap)
 
 	_reset_match_runtime_state()
-	show_lobby = false
 	show_settings = false
 	voice.set_lobby_mic_test(false)
-	lobby_overlay.hide_overlay(false)
-	title_screen.hide_screen(true)
 	pause_overlay.hide_overlay(false)
 	guide_overlay.hide_overlay(false)
 	settings_overlay.close_settings()
 	confirm_dialog.close_dialog()
-	rent_overlay.hide_overlay(false)
-	gameover_overlay.hide_overlay(false)
+	lan_fallback_dialog.set_connecting(false, "")
+	lan_fallback_dialog.visible = false
 	tension_vignette.reset_effects()
 	cinema_banner.clear_immediately()
 	match_hud.reset_state()
@@ -760,10 +1175,12 @@ func _on_net_match_started(init_payload: Dictionary) -> void:
 	rent_overlay.set_advance_permission(net.is_room_host())
 	gameover_overlay.set_network_mode(true, net.is_room_host())
 
+	var was_pre_match: bool = _is_in_pre_match_screen()
+	router.go_to(ScreenRouter.Screen.IN_MATCH, false)
+
 	var finish_enter := func() -> void:
 		_seat_transition_busy = false
-		world.set_lobby_stage_mode(false)
-		world.set_title_lineup_mode(false)
+		world.set_stage_preset(TavernWorld.StagePreset.SEATED_FPS, [], true)
 		world.hold_roulette_visuals = false
 		world.setup_players(_get_world_core().players)
 		_bind_voice_spatial_heads()
@@ -773,7 +1190,7 @@ func _on_net_match_started(init_payload: Dictionary) -> void:
 		_update_mouse_capture()
 		_sync_all()
 
-	if world.is_title_mode:
+	if was_pre_match:
 		_seat_transition_busy = true
 		match_hud.visible = false
 		world.begin_seat_transition(finish_enter)
@@ -846,14 +1263,14 @@ func _on_net_ai_cue_received(kind: String, pid_int: int, payload: String) -> voi
 				match_hud.set_handoff_prompt(payload, CrooksTheme.BRASS_GOLD)
 
 func _on_net_remote_emote(pid: String, emote_id: String, target_yaw: float) -> void:
-	if world.is_title_mode or pid == local_pid:
+	if _is_in_pre_match_screen() or pid == local_pid:
 		return
 	var wpid := _net_to_world_pid(pid)
 	world.play_social_emote(wpid, emote_id, target_yaw)
 	_play_emote_sfx(emote_id, -5.0)
 
 func _on_net_remote_look(pid: String, yaw: float, pitch: float) -> void:
-	if world.is_title_mode or pid == local_pid:
+	if _is_in_pre_match_screen() or pid == local_pid:
 		return
 	world.set_remote_look(_net_to_world_pid(pid), yaw, pitch)
 
@@ -863,8 +1280,9 @@ func _sync_mic_ui_state() -> void:
 	var speaking := voice.is_speaking()
 	var rms := voice.get_local_rms()
 	match_hud.set_mic_status(mode, muted, speaking, rms)
-	if show_lobby:
-		lobby_overlay.set_mic_state(mode, muted, speaking, rms, voice.is_capture_available())
+	if _is_in_room_stage():
+		room_stage_screen.set_mic_state(mode, muted)
+		room_stage_screen.set_local_mic_level(rms, speaking)
 
 func _make_turn_timer_dict() -> Dictionary:
 	return {
@@ -902,7 +1320,7 @@ func _is_editing_text() -> bool:
 	return fo is LineEdit or fo is TextEdit
 
 func _update_mouse_capture() -> void:
-	var need_cursor := world.is_title_mode or show_lobby or _is_any_modal_open() or core.phase == "GAME_OVER" or (core.phase == "RENT_COLLECTION" and not is_spectating)
+	var need_cursor := _is_in_pre_match_screen() or _is_any_modal_open() or core.phase == "GAME_OVER" or (core.phase == "RENT_COLLECTION" and not is_spectating)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if need_cursor else Input.MOUSE_MODE_CAPTURED
 
 func _get_alive_pids() -> Array:
@@ -931,7 +1349,7 @@ func _exit_spectator_mode() -> void:
 	match_hud.set_spectator_mode(false)
 
 func _set_paused(paused: bool) -> void:
-	if world.is_title_mode:
+	if _is_in_pre_match_screen():
 		return
 	is_paused = paused
 	if is_paused:
@@ -945,14 +1363,15 @@ func _set_paused(paused: bool) -> void:
 func _set_guide_visible(open: bool) -> void:
 	show_rules = open
 	if show_rules:
-		world.set_lineup_hovered("")
-		title_screen.set_hovered_character("")
+		if _is_in_home():
+			world.set_lineup_hovered("")
+			title_screen.set_hovered_character("")
 		if is_paused:
 			pause_overlay.visible = false
 		guide_overlay.show_overlay(true)
 	else:
 		guide_overlay.hide_overlay(true)
-		if world.is_title_mode and not show_lobby and not show_settings:
+		if _is_in_home() and not show_settings:
 			title_screen.focus_default()
 		elif is_paused:
 			pause_overlay.visible = true
@@ -963,7 +1382,7 @@ func _set_guide_visible(open: bool) -> void:
 	_update_mouse_capture()
 
 func _sync_hud_visibility() -> void:
-	var hide_hud := world.is_title_mode or show_lobby or show_rules or is_paused or show_settings or _seat_transition_busy or core.phase == "RENT_COLLECTION" or core.phase == "GAME_OVER"
+	var hide_hud := _is_in_pre_match_screen() or show_rules or is_paused or show_settings or _seat_transition_busy or core.phase == "RENT_COLLECTION" or core.phase == "GAME_OVER"
 	match_hud.visible = not hide_hud
 	if hide_hud and _tab_held:
 		_tab_held = false
@@ -1007,11 +1426,9 @@ func _enter_title_screen(animate := true) -> void:
 	_seat_transition_busy = false
 	local_pid = "p0"
 	local_seat = 0
-	show_lobby = false
 	show_settings = false
 	_settings_return_to_pause = false
 	world.hold_roulette_visuals = false
-	world.set_lobby_stage_mode(false)
 	_reset_match_runtime_state()
 	_last_phase = "TITLE"
 
@@ -1023,28 +1440,28 @@ func _enter_title_screen(animate := true) -> void:
 	gameover_overlay.set_network_mode(false, false)
 	tension_vignette.reset_effects()
 	cinema_banner.clear_immediately()
-	lobby_overlay.set_room_info(false, false, "")
-	lobby_overlay.hide_overlay(false)
-	rent_overlay.hide_overlay(false)
-	gameover_overlay.hide_overlay(false)
 	pause_overlay.hide_overlay(false)
 	guide_overlay.hide_overlay(false)
 	settings_overlay.close_settings()
 	confirm_dialog.close_dialog()
+	lan_fallback_dialog.set_connecting(false, "")
+	lan_fallback_dialog.visible = false
 
-	var cid: String = GameCore.CHARACTER_ORDER[selected_char_idx]
-	world.set_lineup_selected(cid, false)
-	world.set_title_lineup_mode(true, not animate)
-	title_screen.show_screen(animate)
-
-	_update_mouse_capture()
+	router.go_to(ScreenRouter.Screen.HOME, animate)
 	_preview_selected_character(false)
 
 func _preview_selected_character(trigger_reaction := true) -> void:
 	var cid: String = GameCore.CHARACTER_ORDER[selected_char_idx]
 	title_screen.set_selected_character(selected_char_idx, trigger_reaction)
 	core.phase = "TITLE"
-	world.set_lineup_selected(cid, trigger_reaction)
+	world.set_title_selected_character(cid, trigger_reaction)
+	if trigger_reaction:
+		SessionStore.save_session({"preferred_char_id": cid})
+		if backend.is_authenticated():
+			backend.current_user["preferred_char_id"] = cid
+			title_screen.set_user(backend.current_user, true)
+			lobby_hub_screen.set_user(backend.current_user, true)
+			_sync_preferred_char_to_server(cid)
 
 func _on_rematch_requested() -> void:
 	if is_online_match:
@@ -1070,7 +1487,6 @@ func _start_new_match() -> void:
 	is_online_match = false
 	local_pid = "p0"
 	local_seat = 0
-	show_lobby = false
 	show_settings = false
 	_settings_return_to_pause = false
 
@@ -1079,14 +1495,12 @@ func _start_new_match() -> void:
 	core.reset_with_rules(GameCore.get_default_rules())
 	core.start_game(cid)
 
-	lobby_overlay.hide_overlay(false)
-	title_screen.hide_screen(true)
 	pause_overlay.hide_overlay(false)
 	guide_overlay.hide_overlay(false)
 	settings_overlay.close_settings()
 	confirm_dialog.close_dialog()
-	rent_overlay.hide_overlay(false)
-	gameover_overlay.hide_overlay(false)
+	lan_fallback_dialog.set_connecting(false, "")
+	lan_fallback_dialog.visible = false
 	tension_vignette.reset_effects()
 	cinema_banner.clear_immediately()
 	match_hud.reset_state()
@@ -1096,10 +1510,12 @@ func _start_new_match() -> void:
 	rent_overlay.set_advance_permission(true)
 	gameover_overlay.set_network_mode(false, false)
 
+	var was_pre_match: bool = _is_in_pre_match_screen()
+	router.go_to(ScreenRouter.Screen.IN_MATCH, false)
+
 	var finish_start := func() -> void:
 		_seat_transition_busy = false
-		world.set_lobby_stage_mode(false)
-		world.set_title_lineup_mode(false)
+		world.set_stage_preset(TavernWorld.StagePreset.SEATED_FPS, [], true)
 		world.hold_roulette_visuals = false
 		world.setup_players(core.players)
 		match_hud.visible = true
@@ -1108,7 +1524,7 @@ func _start_new_match() -> void:
 		_update_mouse_capture()
 		_sync_all()
 
-	if world.is_title_mode:
+	if was_pre_match:
 		_seat_transition_busy = true
 		match_hud.visible = false
 		world.begin_seat_transition(finish_start)
@@ -1334,10 +1750,12 @@ func _sync_phase_overlays() -> void:
 		if phase_changed:
 			sfx.play("bell", -2.0)
 			sfx.play("tension_drone", -2.0)
+		if router.current_screen != ScreenRouter.Screen.RENT_SHOWDOWN:
+			router.go_to(ScreenRouter.Screen.RENT_SHOWDOWN, false)
 		rent_overlay.set_advance_permission(not is_online_match or net.is_room_host())
 		rent_overlay.show_rent(core.night, core.rent_amount, human_paid, not core.rent_queue.is_empty(), phase_changed, outcomes)
-	elif rent_overlay.visible:
-		rent_overlay.hide_overlay(true)
+	elif router.current_screen == ScreenRouter.Screen.RENT_SHOWDOWN and core.phase != "GAME_OVER":
+		router.go_to(ScreenRouter.Screen.IN_MATCH, false)
 
 	if core.phase == "GAME_OVER":
 		if is_spectating:
@@ -1346,6 +1764,8 @@ func _sync_phase_overlays() -> void:
 			match_hud.set_spectator_mode(false)
 		if is_online_match and phase_changed and net.is_room_host():
 			net.mark_match_ended()
+		if router.current_screen != ScreenRouter.Screen.GAME_OVER:
+			router.go_to(ScreenRouter.Screen.GAME_OVER, false)
 		gameover_overlay.set_network_mode(is_online_match, is_online_match and net.is_room_host())
 		var w := core.get_player(core.winner_id)
 		var won: bool = (not w.is_empty()) and (str(w.get("id", "")) == local_pid)
@@ -1359,10 +1779,10 @@ func _sync_phase_overlays() -> void:
 					world.set_mood(_net_to_world_pid(core.winner_id), "smug", 6.0)
 		gameover_overlay.show_result(won, wname, core.night, core.get_player(local_pid), phase_changed)
 	else:
-		if gameover_overlay.visible:
-			gameover_overlay.hide_overlay(false)
+		if router.current_screen == ScreenRouter.Screen.GAME_OVER:
+			router.go_to(ScreenRouter.Screen.IN_MATCH, false)
 		var human_p := core.get_player(local_pid)
-		if not world.is_title_mode and not human_p.is_empty() and not bool(human_p.get("alive", true)) and core.get_alive_players().size() >= 2:
+		if not _is_in_pre_match_screen() and not human_p.is_empty() and not bool(human_p.get("alive", true)) and core.get_alive_players().size() >= 2:
 			if not is_spectating:
 				_enter_spectator_mode()
 			elif not spectator_target_pid.is_empty():
@@ -1624,7 +2044,7 @@ func _do_advance_rent() -> void:
 	_sync_all()
 
 func _input(event: InputEvent) -> void:
-	if not world.is_title_mode or show_lobby or show_rules or show_settings or confirm_dialog.is_open() or _is_editing_text():
+	if not _is_in_home() or _is_any_modal_open() or _is_editing_text():
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		var k: int = (event as InputEventKey).keycode
@@ -1642,52 +2062,12 @@ func _input(event: InputEvent) -> void:
 			_preview_selected_character(true)
 			get_viewport().set_input_as_handled()
 			return
-		elif k == KEY_DOWN or k == KEY_TAB:
-			if not title_screen.is_action_bar_focused():
-				title_screen.focus_action_bar(0)
-				title_screen.flash_keycap("NAV")
-				get_viewport().set_input_as_handled()
-				return
-		# Respect bottom 5-button action bar focus: let LEFT / RIGHT navigate buttons freely!
-		if title_screen.is_action_bar_focused():
-			return
-		if k == KEY_A or k == KEY_LEFT:
-			selected_char_idx = (selected_char_idx - 1 + 4) % 4
-			sfx.play("slide")
-			title_screen.flash_keycap("CHAR")
-			_preview_selected_character(true)
-			get_viewport().set_input_as_handled()
-		elif k == KEY_D or k == KEY_RIGHT:
-			selected_char_idx = (selected_char_idx + 1) % 4
-			sfx.play("slide")
-			title_screen.flash_keycap("CHAR")
-			_preview_selected_character(true)
-			get_viewport().set_input_as_handled()
 
 func _unhandled_input(event: InputEvent) -> void:
-	if world.is_title_mode and not show_lobby and not show_rules and not show_settings and not confirm_dialog.is_open():
-		if event is InputEventMouseMotion:
-			var mm := event as InputEventMouseMotion
-			var hovered := world.pick_lineup_character(mm.position)
-			world.set_lineup_hovered(hovered)
-			title_screen.set_hovered_character(hovered)
-		elif event is InputEventMouseButton:
-			var mb := event as InputEventMouseButton
-			if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
-				var picked := world.pick_lineup_character(mb.position)
-				if picked != "":
-					var idx := GameCore.CHARACTER_ORDER.find(picked)
-					if idx >= 0:
-						selected_char_idx = idx
-						sfx.play("slide")
-						_preview_selected_character(true)
-						get_viewport().set_input_as_handled()
-		return
-
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
-			if not world.is_title_mode and not show_lobby and not _is_any_modal_open() and core.phase != "GAME_OVER" and core.phase != "RENT_COLLECTION":
+			if router.current_screen == ScreenRouter.Screen.IN_MATCH and not _is_any_modal_open() and core.phase != "GAME_OVER" and core.phase != "RENT_COLLECTION":
 				if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 					Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
@@ -1696,32 +2076,41 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	var k: int = event.keycode
 
-	# Never hijack keys while user is typing IP / Port / Nickname in LobbyOverlay!
+	# Never hijack keys while user is typing in Login / LobbyHub / LAN / Settings inputs!
 	if _is_editing_text():
 		if k == KEY_ESCAPE:
 			get_viewport().gui_release_focus()
 		return
 
-	# Topmost modals (ConfirmDialog / SettingsOverlay) suppress gameplay & background shortcuts
+	# Topmost modals (ConfirmDialog / SettingsOverlay / LanFallbackDialog) suppress background shortcuts
 	if confirm_dialog.is_open() or show_settings:
 		return
+	if lan_fallback_dialog.is_open():
+		if k == KEY_ESCAPE:
+			lan_fallback_dialog.close_dialog(true)
+		return
 
-	# Global Microphone Mute toggle [M] (works in both Lobby and Match!)
-	if k == KEY_M and (show_lobby or not world.is_title_mode):
+	# Global Microphone Mute toggle [M] (active in Room Stage and Match!)
+	if k == KEY_M and (_is_in_room_stage() or not _is_in_pre_match_screen()):
 		voice.set_muted(not voice.is_muted())
 		sfx.play("tick", -4.0)
 		_sync_mic_ui_state()
 		return
 
-	if show_lobby:
-		if k == KEY_ESCAPE:
-			if net.is_online():
-				_on_lobby_leave_room()
-			else:
-				_set_lobby_visible(false)
+	if _is_in_login():
 		return
 
-	if world.is_title_mode:
+	if _is_in_lobby_hub():
+		if k == KEY_ESCAPE:
+			router.go_to(ScreenRouter.Screen.HOME, true)
+		return
+
+	if _is_in_room_stage():
+		if k == KEY_ESCAPE:
+			_on_room_stage_leave_requested()
+		return
+
+	if _is_in_home():
 		if show_rules:
 			if k == KEY_ESCAPE or k == KEY_F1:
 				_set_guide_visible(false)
@@ -1735,11 +2124,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			elif k == KEY_D or k == KEY_RIGHT:
 				guide_overlay.flip_page(1)
 			return
-		if k == KEY_ENTER or k == KEY_SPACE:
-			title_screen.flash_keycap("START")
+		if k == KEY_SPACE:
 			_start_new_match()
 		elif k == KEY_F1:
-			title_screen.flash_keycap("GUIDE")
 			_set_guide_visible(not show_rules)
 		return
 
@@ -1884,26 +2271,28 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			_begin_human_pull()
 
 func _process(dt: float) -> void:
-	# [V] Push-to-Talk hold handling (active in both Lobby and Match; skipped while typing!)
-	var allow_ptt := (show_lobby or show_settings or not world.is_title_mode) and not _is_editing_text()
+	# [V] Push-to-Talk hold handling (active in Room Stage, Settings mic test, and Match; skipped while typing!)
+	var allow_ptt := (_is_in_room_stage() or show_settings or not _is_in_pre_match_screen()) and not _is_editing_text()
 	var ptt_now := allow_ptt and Input.is_key_pressed(KEY_V)
 	if ptt_now != _ptt_held:
 		_ptt_held = ptt_now
 		voice.set_ptt_active(_ptt_held)
 
-	# Keep live mic meters & HUD badge responsive
+	# Keep live mic meters, 3D seat foot-plates & HUD badge responsive
 	if show_settings and settings_overlay.is_open():
 		settings_overlay.set_mic_rms(voice.get_local_rms())
-	if show_lobby:
+	if _is_in_room_stage():
+		# Glue all 4 seat foot-plates 1:1 to projected 3D seat feet every frame with ZERO drift!
+		room_stage_screen.update_seat_anchors(world.get_lobby_slot_screen_anchors())
 		var local_rms := voice.get_local_rms()
-		lobby_overlay.set_mic_level(local_rms, voice.is_speaking())
+		room_stage_screen.set_local_mic_level(local_rms, voice.is_speaking())
 		var local_stage_seat := net.get_local_seat() if net.is_online() else 0
 		if local_stage_seat >= 0:
 			world.set_lobby_speaker_rms(local_stage_seat, 0.0 if voice.is_muted() else local_rms)
-	elif not world.is_title_mode and match_hud.visible:
+	elif not _is_in_pre_match_screen() and match_hud.visible:
 		match_hud.set_mic_status(voice.get_mic_mode(), voice.is_muted(), voice.is_speaking(), voice.get_local_rms())
 
-	var in_self_roulette := (not world.is_title_mode) and ((core.phase == "ROULETTE" and core.roulette_target_id == local_pid) or human_shot_stage > 0)
+	var in_self_roulette := (not _is_in_pre_match_screen()) and ((core.phase == "ROULETTE" and core.roulette_target_id == local_pid) or human_shot_stage > 0)
 	tension_vignette.step_effect(dt, in_self_roulette)
 
 	# Audible heartbeat during human Roulette waiting beat
@@ -1923,12 +2312,7 @@ func _process(dt: float) -> void:
 				match_hud.update_ledger(core)
 			match_hud.set_tab_held(_tab_held)
 
-	if world.is_title_mode:
-		if not show_lobby and not show_rules and not show_settings and not confirm_dialog.is_open() and title_screen.visible:
-			title_screen.update_lineup_anchors(world.get_lineup_screen_anchors())
-		return
-
-	if show_lobby or _seat_transition_busy:
+	if _is_in_pre_match_screen() or _seat_transition_busy:
 		return
 
 	# P0 Fix: ONLY single-player freezes on Pause / Rules / Settings / Confirm!
@@ -2221,7 +2605,7 @@ func _sync_player_chips_visual(pid: String) -> void:
 			tag.text = "%s%s   $%d   %s" % [prefix, p["name"], int(p["chips"]), odds]
 
 func _try_human_social_action(kind: String) -> void:
-	if world.is_title_mode or show_lobby or _is_any_modal_open():
+	if _is_in_pre_match_screen() or _is_any_modal_open():
 		return
 	if human_shot_stage > 0 or post_shot_hold > 0.0:
 		return
