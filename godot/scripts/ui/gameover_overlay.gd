@@ -4,10 +4,25 @@ extends Control
 ## Minimalist 1920s Noir Cinema Victory / Defeat Overlay for Crook's Bar.
 ## Lightweight smoky translucent scrim, crisp NotoSerifSC + Cinzel typography,
 ## delicate 1px brass hairline rules, vertical-hairline stat strip, and sleek
-## minimalist buttons with inline keycap hints (no heavy baroque frame or duplicate shortcut row).
+## minimalist buttons with inline keycap hints.
+## Supports Single-Player, Multiplayer Host (Rematch / Return to Lobby / Disband),
+## and Multiplayer Client (Wait for Host / Leave Room) flows.
 
 signal rematch_requested
+signal return_to_lobby_requested()
 signal return_title_requested
+
+## Subtle emerald voice-connected indicator dot for multiplayer post-match screen (zero emojis!)
+class _VoiceActiveDot extends Control:
+	func _init() -> void:
+		custom_minimum_size = Vector2(10, 10)
+		size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var c := size * 0.5
+		draw_circle(c, 4.5, Color(CrooksTheme.FELT_SAFE.r, CrooksTheme.FELT_SAFE.g, CrooksTheme.FELT_SAFE.b, 0.28))
+		draw_circle(c, 2.5, CrooksTheme.FELT_SAFE)
 
 var _sheet: PanelContainer
 var _seal_glow: TextureRect
@@ -19,9 +34,22 @@ var _headline_lbl: Label
 var _winner_lbl: Label
 var _top_div: CrooksTheme.ArtDecoDivider
 var _stats_row: HBoxContainer
+
+# Network post-match hints & buttons
+var _voice_hint_row: HBoxContainer
+var _voice_hint_lbl: Label
+var _client_wait_pill: PanelContainer
+var _client_wait_diamond: CrooksTheme.ArtDecoDiamond
+var _client_wait_lbl: Label
 var _rematch_btn: Button
+var _lobby_btn: Button
 var _title_btn: Button
+
+var _is_network := false
+var _is_host := false
+
 var _glow_tw: Tween = null
+var _wait_tw: Tween = null
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -50,7 +78,7 @@ func _build_ui() -> void:
 
 	var col := VBoxContainer.new()
 	col.alignment = BoxContainer.ALIGNMENT_CENTER
-	col.add_theme_constant_override("separation", 12)
+	col.add_theme_constant_override("separation", 11)
 	_sheet.add_child(col)
 
 	# Compact Brass Crest Seal with soft radial aura
@@ -132,27 +160,162 @@ func _build_ui() -> void:
 	bot_rule.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	col.add_child(bot_rule)
 
-	var spacer := Control.new()
-	spacer.custom_minimum_size = Vector2(0, 4)
-	col.add_child(spacer)
+	# Warm multiplayer voice-connected note (shown in network mode)
+	_voice_hint_row = HBoxContainer.new()
+	_voice_hint_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_voice_hint_row.add_theme_constant_override("separation", 8)
+	_voice_hint_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_voice_hint_row.visible = false
+	_voice_hint_row.add_child(_VoiceActiveDot.new())
+	_voice_hint_lbl = CrooksTheme.make_label("语聊保持连通 · 可留桌复盘或返回房间换人", 13, CrooksTheme.ASH_MUTED, false, false)
+	_voice_hint_row.add_child(_voice_hint_lbl)
+	col.add_child(_voice_hint_row)
 
-	# Sleek minimalist noir buttons with compact inline keycap hints (zero redundant shortcut row)
+	# Gentle client status banner (shown for non-host clients in network mode)
+	_client_wait_pill = PanelContainer.new()
+	_client_wait_pill.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_client_wait_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_client_wait_pill.visible = false
+	_client_wait_pill.add_theme_stylebox_override("panel", CrooksTheme.make_noir_panel_style(18.0, 8.0, CrooksTheme.BRASS_DIM, 0.72))
+	var cw_row := HBoxContainer.new()
+	cw_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	cw_row.add_theme_constant_override("separation", 9)
+	cw_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_client_wait_diamond = CrooksTheme.ArtDecoDiamond.new(CrooksTheme.BRASS_GOLD, Vector2(9, 9))
+	_client_wait_diamond.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_client_wait_lbl = CrooksTheme.make_label("等待房主开启下一局或返回房间…", 14, CrooksTheme.BRASS_HOT, false, true)
+	cw_row.add_child(_client_wait_diamond)
+	cw_row.add_child(_client_wait_lbl)
+	_client_wait_pill.add_child(cw_row)
+	col.add_child(_client_wait_pill)
+
+	# Sleek minimalist noir buttons with compact inline keycap hints
 	var btn_row := HBoxContainer.new()
 	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	btn_row.add_theme_constant_override("separation", 18)
+	btn_row.add_theme_constant_override("separation", 14)
 	col.add_child(btn_row)
 
-	_rematch_btn = CrooksTheme.make_noir_button("再来一局", 17, Vector2(214, 44), CrooksTheme.BRASS_GOLD, "SPACE")
+	_rematch_btn = CrooksTheme.make_noir_button("再来一局", 16, Vector2(204, 44), CrooksTheme.BRASS_GOLD, "SPACE")
 	_rematch_btn.pressed.connect(func() -> void: rematch_requested.emit())
-	_title_btn = CrooksTheme.make_noir_button("返回标题", 17, Vector2(198, 44), CrooksTheme.BRASS_DIM, "ESC")
-	_title_btn.pressed.connect(func() -> void: return_title_requested.emit())
 	btn_row.add_child(_rematch_btn)
+
+	_lobby_btn = CrooksTheme.make_noir_button("返回房间候场", 16, Vector2(204, 44), CrooksTheme.FELT_SAFE, "R")
+	_lobby_btn.visible = false
+	_lobby_btn.pressed.connect(func() -> void: return_to_lobby_requested.emit())
+	btn_row.add_child(_lobby_btn)
+
+	_title_btn = CrooksTheme.make_noir_button("返回标题", 16, Vector2(196, 44), CrooksTheme.BRASS_DIM, "ESC")
+	_title_btn.pressed.connect(func() -> void: return_title_requested.emit())
 	btn_row.add_child(_title_btn)
 
-	_rematch_btn.focus_neighbor_right = _title_btn.get_path()
-	_rematch_btn.focus_neighbor_left = _title_btn.get_path()
-	_title_btn.focus_neighbor_left = _rematch_btn.get_path()
-	_title_btn.focus_neighbor_right = _rematch_btn.get_path()
+	_apply_network_mode_ui()
+
+func _style_button_accent(btn: Button, accent: Color) -> void:
+	btn.add_theme_stylebox_override("normal", CrooksTheme.make_noir_button_style("normal", accent))
+	btn.add_theme_stylebox_override("hover", CrooksTheme.make_noir_button_style("hover", accent))
+	btn.add_theme_stylebox_override("focus", CrooksTheme.make_noir_button_style("focus", accent))
+	btn.add_theme_stylebox_override("pressed", CrooksTheme.make_noir_button_style("pressed", accent))
+
+func _stop_wait_tween() -> void:
+	if _wait_tw != null and _wait_tw.is_valid():
+		_wait_tw.kill()
+	_wait_tw = null
+
+func _apply_network_mode_ui() -> void:
+	_stop_wait_tween()
+	if _rematch_btn == null:
+		return
+
+	if not _is_network:
+		_sheet.custom_minimum_size = Vector2(616, 412)
+		_voice_hint_row.visible = false
+		_client_wait_pill.visible = false
+		_rematch_btn.visible = true
+		_lobby_btn.visible = false
+		_title_btn.visible = true
+		CrooksTheme.set_noir_button_text(_rematch_btn, "再来一局")
+		CrooksTheme.set_noir_button_text(_title_btn, "返回标题")
+		_style_button_accent(_rematch_btn, CrooksTheme.BRASS_GOLD)
+		_style_button_accent(_title_btn, CrooksTheme.BRASS_DIM)
+		_title_btn.custom_minimum_size = Vector2(196, 44)
+	elif _is_host:
+		_sheet.custom_minimum_size = Vector2(736, 440)
+		_voice_hint_row.visible = true
+		_voice_hint_lbl.text = "语聊保持连通 · 可留桌复盘或返回房间换人"
+		_client_wait_pill.visible = false
+		_rematch_btn.visible = true
+		_lobby_btn.visible = true
+		_title_btn.visible = true
+		CrooksTheme.set_noir_button_text(_rematch_btn, "原班再来一局")
+		CrooksTheme.set_noir_button_text(_lobby_btn, "返回房间候场")
+		CrooksTheme.set_noir_button_text(_title_btn, "解散并返回标题")
+		_style_button_accent(_rematch_btn, CrooksTheme.BRASS_GOLD)
+		_style_button_accent(_lobby_btn, CrooksTheme.FELT_SAFE)
+		_style_button_accent(_title_btn, CrooksTheme.BLOOD_DANGER)
+		_title_btn.custom_minimum_size = Vector2(218, 44)
+	else:
+		_sheet.custom_minimum_size = Vector2(616, 442)
+		_voice_hint_row.visible = true
+		_voice_hint_lbl.text = "语聊保持连通 · 可留桌复盘"
+		_client_wait_pill.visible = true
+		_rematch_btn.visible = false
+		_lobby_btn.visible = false
+		_title_btn.visible = true
+		CrooksTheme.set_noir_button_text(_title_btn, "离开房间")
+		_style_button_accent(_title_btn, CrooksTheme.BRASS_DIM)
+		_title_btn.custom_minimum_size = Vector2(204, 44)
+		if visible and is_inside_tree():
+			_client_wait_diamond.modulate.a = 1.0
+			_wait_tw = create_tween().set_loops()
+			_wait_tw.tween_property(_client_wait_diamond, "modulate:a", 0.32, 0.85).set_trans(Tween.TRANS_SINE)
+			_wait_tw.tween_property(_client_wait_diamond, "modulate:a", 1.0, 0.85).set_trans(Tween.TRANS_SINE)
+
+	_refresh_focus_chain()
+
+func _refresh_focus_chain() -> void:
+	var vis_btns: Array[Button] = []
+	for b in [_rematch_btn, _lobby_btn, _title_btn]:
+		if b != null and b.visible:
+			vis_btns.append(b)
+	if vis_btns.is_empty():
+		return
+	for i in range(vis_btns.size()):
+		var cur := vis_btns[i]
+		var prev_b := vis_btns[(i - 1 + vis_btns.size()) % vis_btns.size()]
+		var next_b := vis_btns[(i + 1) % vis_btns.size()]
+		cur.focus_neighbor_left = prev_b.get_path()
+		cur.focus_neighbor_right = next_b.get_path()
+
+func _focus_primary_button() -> void:
+	if not is_inside_tree():
+		return
+	if _rematch_btn != null and _rematch_btn.visible:
+		_rematch_btn.grab_focus()
+	elif _lobby_btn != null and _lobby_btn.visible:
+		_lobby_btn.grab_focus()
+	elif _title_btn != null and _title_btn.visible:
+		_title_btn.grab_focus()
+
+func _shortcut_input(event: InputEvent) -> void:
+	if not visible or not _is_network or not _is_host:
+		return
+	if not (event is InputEventKey):
+		return
+	var ke := event as InputEventKey
+	if not ke.pressed or ke.echo:
+		return
+	if ke.keycode == KEY_R:
+		var focus_owner := get_viewport().gui_get_focus_owner() if is_inside_tree() else null
+		if focus_owner != null and is_ancestor_of(focus_owner):
+			return_to_lobby_requested.emit()
+			get_viewport().set_input_as_handled()
+
+func set_network_mode(is_network: bool, is_host: bool) -> void:
+	_is_network = is_network
+	_is_host = is_host
+	_apply_network_mode_ui()
+	if visible:
+		_focus_primary_button()
 
 func _compute_rank(won: bool, night: int, human: Dictionary) -> Dictionary:
 	var swindles := int(human.get("swindles", 0))
@@ -196,9 +359,9 @@ func show_result(won: bool, winner_name: String, night: int, human: Dictionary, 
 
 	var rank := _compute_rank(won, night, human)
 	var r_acc: Color = rank["accent"]
-	_rank_title_lbl.text = rank["title"]
+	_rank_title_lbl.text = str(rank["title"])
 	_rank_title_lbl.add_theme_color_override("font_color", r_acc)
-	_rank_roman_lbl.text = rank["roman"]
+	_rank_roman_lbl.text = str(rank["roman"])
 	_rank_roman_lbl.add_theme_color_override("font_color", CrooksTheme.BRASS_HOT if won else r_acc)
 	_rank_pill.add_theme_stylebox_override("panel", CrooksTheme.make_badge_pill_style(r_acc))
 
@@ -222,22 +385,24 @@ func show_result(won: bool, winner_name: String, night: int, human: Dictionary, 
 			vsep.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			_stats_row.add_child(vsep)
 
-	if animate:
+	if animate and is_inside_tree():
 		CrooksTheme.animate_overlay(self, true, _sheet, 14.0)
-		if is_inside_tree():
-			_glow_tw = create_tween().set_loops()
-			var hi_a := 0.92 if won else 0.60
-			var lo_a := 0.50 if won else 0.28
-			_glow_tw.tween_property(_seal_glow, "modulate:a", hi_a, 1.15).set_trans(Tween.TRANS_SINE)
-			_glow_tw.tween_property(_seal_glow, "modulate:a", lo_a, 1.15).set_trans(Tween.TRANS_SINE)
+		_glow_tw = create_tween().set_loops()
+		var hi_a := 0.92 if won else 0.60
+		var lo_a := 0.50 if won else 0.28
+		_glow_tw.tween_property(_seal_glow, "modulate:a", hi_a, 1.15).set_trans(Tween.TRANS_SINE)
+		_glow_tw.tween_property(_seal_glow, "modulate:a", lo_a, 1.15).set_trans(Tween.TRANS_SINE)
 	else:
 		visible = true
 		modulate.a = 1.0
-	_rematch_btn.grab_focus()
+
+	_apply_network_mode_ui()
+	_focus_primary_button()
 
 func hide_overlay(animate := true) -> void:
 	_stop_glow_tween()
-	if animate and visible:
+	_stop_wait_tween()
+	if animate and visible and is_inside_tree():
 		CrooksTheme.animate_overlay(self, false, _sheet, 10.0)
 	else:
 		visible = false

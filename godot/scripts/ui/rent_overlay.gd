@@ -6,6 +6,8 @@ extends Control
 ## 32px bottom safe margin) so all 4 player rows + header + CTA ALWAYS fit inside
 ## 1280x720, 1600x900, and 1920x1080 with zero bottom clipping while keeping the
 ## 3D Landlord Owl 100% unobstructed above.
+## Supports multiplayer host-only advance permission (`set_advance_permission`) so
+## non-host clients see a restrained waiting indicator instead of a rejected button.
 
 signal advance_requested
 
@@ -17,8 +19,16 @@ var _rent_num_lbl: Label
 var _rows_box: VBoxContainer
 var _status_lbl: Label
 var _cta_btn: Button
+var _wait_pill: PanelContainer
+var _wait_diamond: CrooksTheme.ArtDecoDiamond
+var _wait_lbl: Label
+
+var _can_advance := true
+var _wait_hint := "等待房主推进下一夜…"
+
 var _row_tweens: Array[Tween] = []
 var _fade_tw: Tween = null
+var _wait_tw: Tween = null
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -102,12 +112,36 @@ func _build_ui() -> void:
 	var cta_row := HBoxContainer.new()
 	cta_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	cta_row.add_theme_constant_override("separation", 12)
+	cta_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_dock.add_child(cta_row)
 
-	# Sleek minimalist noir CTA with inline SPACE keycap hint (no chunky brass slab!)
+	# Sleek minimalist noir CTA with inline SPACE keycap hint (host / solo only)
 	_cta_btn = CrooksTheme.make_noir_button("进入下一夜", 16, Vector2(228, 42), CrooksTheme.BRASS_GOLD, "SPACE")
-	_cta_btn.pressed.connect(func() -> void: advance_requested.emit())
+	_cta_btn.pressed.connect(func() -> void:
+		if _can_advance:
+			advance_requested.emit()
+	)
 	cta_row.add_child(_cta_btn)
+
+	# Restrained client waiting pill (shown when _can_advance == false)
+	_wait_pill = PanelContainer.new()
+	_wait_pill.visible = false
+	_wait_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_wait_pill.add_theme_stylebox_override("panel", CrooksTheme.make_noir_panel_style(20.0, 9.0, CrooksTheme.BRASS_DIM, 0.80))
+	var wait_row := HBoxContainer.new()
+	wait_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	wait_row.add_theme_constant_override("separation", 10)
+	wait_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_wait_diamond = CrooksTheme.ArtDecoDiamond.new(CrooksTheme.BRASS_GOLD, Vector2(9, 9))
+	_wait_diamond.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_wait_lbl = CrooksTheme.make_label(_wait_hint, 15, CrooksTheme.ASH_MUTED, false, true)
+	_wait_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	wait_row.add_child(_wait_diamond)
+	wait_row.add_child(_wait_lbl)
+	_wait_pill.add_child(wait_row)
+	cta_row.add_child(_wait_pill)
+
+	_apply_advance_permission()
 
 func _clear_row_tweens() -> void:
 	for tw in _row_tweens:
@@ -118,6 +152,34 @@ func _clear_row_tweens() -> void:
 func _clear_fade_tween() -> void:
 	if _fade_tw != null and _fade_tw.is_valid():
 		_fade_tw.kill()
+
+func _clear_wait_tween() -> void:
+	if _wait_tw != null and _wait_tw.is_valid():
+		_wait_tw.kill()
+	_wait_tw = null
+
+func _apply_advance_permission() -> void:
+	_clear_wait_tween()
+	if _cta_btn == null or _wait_pill == null:
+		return
+	_cta_btn.visible = _can_advance
+	_cta_btn.disabled = not _can_advance
+	_wait_pill.visible = not _can_advance
+	_wait_lbl.text = _wait_hint if not _wait_hint.strip_edges().is_empty() else "等待房主推进下一夜…"
+	if not _can_advance and visible and is_inside_tree():
+		_wait_diamond.modulate.a = 1.0
+		_wait_tw = create_tween().set_loops()
+		_wait_tw.tween_property(_wait_diamond, "modulate:a", 0.32, 0.85).set_trans(Tween.TRANS_SINE)
+		_wait_tw.tween_property(_wait_diamond, "modulate:a", 1.0, 0.85).set_trans(Tween.TRANS_SINE)
+	elif _wait_diamond != null:
+		_wait_diamond.modulate.a = 1.0
+
+func set_advance_permission(can_advance: bool, wait_hint: String = "等待房主推进下一夜…") -> void:
+	_can_advance = can_advance
+	_wait_hint = wait_hint if not wait_hint.strip_edges().is_empty() else "等待房主推进下一夜…"
+	_apply_advance_permission()
+	if visible and _can_advance and _cta_btn != null and is_inside_tree():
+		_cta_btn.grab_focus()
 
 func _build_showdown_rows(outcomes: Array, animate: bool) -> void:
 	_clear_row_tweens()
@@ -272,17 +334,20 @@ func show_rent(night: int, rent_amount: int, human_paid: bool, has_defaulters: b
 
 	# Keep _dock strictly bottom-anchored without mutating position.y!
 	visible = true
+	_apply_advance_permission()
 	if animate and is_inside_tree():
 		modulate.a = 0.0
 		_fade_tw = create_tween()
 		_fade_tw.tween_property(self, "modulate:a", 1.0, 0.20).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	else:
 		modulate.a = 1.0
-	_cta_btn.grab_focus()
+	if _can_advance and is_inside_tree():
+		_cta_btn.grab_focus()
 
 func hide_overlay(animate := true) -> void:
 	_clear_row_tweens()
 	_clear_fade_tween()
+	_clear_wait_tween()
 	if animate and visible and is_inside_tree():
 		_fade_tw = create_tween()
 		_fade_tw.tween_property(self, "modulate:a", 0.0, 0.14).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
