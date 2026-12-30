@@ -263,6 +263,7 @@ func _ready() -> void:
 	theme = CrooksTheme.get_theme()
 	_rules = _default_rules_copy()
 	_build_ui()
+	resized.connect(_sync_rules_drawer_bounds)
 
 func _default_rules_copy() -> Dictionary:
 	return {
@@ -844,14 +845,14 @@ func _build_rules_drawer() -> void:
 	_rules_drawer.anchor_bottom = 1.0
 	_rules_drawer.offset_left = -326
 	_rules_drawer.offset_right = -16
-	_rules_drawer.offset_top = 72
-	_rules_drawer.offset_bottom = -224
+	_rules_drawer.offset_top = 74
+	_rules_drawer.offset_bottom = -268
 	_rules_drawer.add_theme_stylebox_override("panel", CrooksTheme.make_noir_panel_style(14.0, 10.0, CrooksTheme.BRASS_GOLD, 0.92))
 	_rules_drawer.visible = false
 	add_child(_rules_drawer)
 
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(280, 120)
+	scroll.custom_minimum_size = Vector2(280, 60)
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -966,10 +967,30 @@ func _build_toggle_row(label_text: String, key: String) -> HBoxContainer:
 
 	return row
 
+func _sync_rules_drawer_bounds() -> void:
+	if _rules_drawer == null:
+		return
+	var vp_h: float = size.y
+	if vp_h <= 10.0:
+		vp_h = get_viewport_rect().size.y
+	if vp_h <= 10.0:
+		return
+	var safe_top: float = 74.0
+	if _top_bar != null and _top_bar.size.y > 0.0:
+		safe_top = maxf(safe_top, _top_bar.get_rect().end.y + 8.0)
+	var safe_bot_y: float = vp_h - 268.0
+	if _room_bottom_dock != null and _room_bottom_dock.visible and _room_bottom_dock.size.y > 0.0:
+		safe_bot_y = minf(safe_bot_y, _room_bottom_dock.get_rect().position.y - 8.0)
+	safe_bot_y = maxf(safe_top + 120.0, safe_bot_y)
+	_rules_drawer.offset_top = safe_top
+	_rules_drawer.offset_bottom = safe_bot_y - vp_h
+
 func _set_rules_drawer_open(open: bool, animate := true) -> void:
 	if not _in_room and open:
 		return
 	_rules_drawer_open = open
+	if open:
+		_sync_rules_drawer_bounds()
 	if animate:
 		ui_sfx.emit("click")
 	if _rules_drawer_tw != null and _rules_drawer_tw.is_valid():
@@ -1018,6 +1039,7 @@ func _sync_layout_mode() -> void:
 	_refresh_address_display()
 	_refresh_rules_ui()
 	_refresh_primary_cta()
+	_sync_rules_drawer_bounds()
 
 func _refresh_connecting_ui() -> void:
 	var connecting := (not _in_room) and _is_connecting
@@ -1635,6 +1657,7 @@ func sync_room_state(snapshot: Dictionary) -> void:
 	_refresh_address_display()
 	_refresh_rules_ui()
 	_refresh_primary_cta()
+	_sync_rules_drawer_bounds()
 
 func update_seats(seats: Array) -> void:
 	_current_seats = seats.duplicate(true)
