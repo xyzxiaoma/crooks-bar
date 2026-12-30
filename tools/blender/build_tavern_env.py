@@ -641,25 +641,29 @@ def gen_wood_pbr_set(
     pores = np.sin((yn * 165.0 + noise_hi * 3.0) * math.tau) * 0.5 + 0.5
     streaks = np.clip((pores ** 5.0) * (0.35 + 0.65 * fibers), 0.0, 1.0)
 
-    # Subtle plank board variation across 4 horizontal bands
+    # Subtle plank board variation + underground speakeasy patina & micro-scuffing
     plank_id = np.floor(yn * 4.0) / 4.0
-    plank_tint = 0.92 + 0.14 * np.sin(plank_id * 19.3 + seed)
+    plank_tint = 0.90 + 0.16 * np.sin(plank_id * 19.3 + seed)
+    # Gritty edge/patina grime pockets (authentic 1920s pub wear)
+    grime = _fbm_tileable(sz, sz, seed + 303, octaves=((3, 0.55), (9, 0.30), (24, 0.15)))
+    patina_darken = 0.82 + 0.24 * grime
+    scuffs = np.clip((noise_hi - 0.72) * 3.5, 0.0, 1.0) * (1.0 - rings)
 
-    t = np.clip((0.36 * rings + 0.24 * rings2 + 0.40 * noise_lo - 0.16 * streaks) * plank_tint, 0.0, 1.0)
+    t = np.clip((0.34 * rings + 0.24 * rings2 + 0.42 * noise_lo - 0.18 * streaks) * plank_tint * patina_darken + 0.06 * scuffs, 0.0, 1.0)
     light = np.array(light_rgb, dtype=np.float32)
     dark = np.array(dark_rgb, dtype=np.float32)
     alb = dark[None, None, :] + (light - dark)[None, None, :] * t[:, :, None]
     alb = np.clip(alb, 0, 255).astype(np.uint8)
     alb_img = Image.fromarray(alb, "RGB")
 
-    # Height for normal map (pores + subtle ring relief)
-    h_map = np.clip(0.55 + 0.16 * rings - 0.36 * streaks + 0.10 * fibers, 0.0, 1.0)
+    # Height for normal map (pores + ring relief + micro-scuffs)
+    h_map = np.clip(0.55 + 0.18 * rings - 0.38 * streaks + 0.12 * fibers - 0.14 * scuffs, 0.0, 1.0)
     h_small = np.array(Image.fromarray((h_map * 255).astype(np.uint8)).resize((512, 512), Image.BILINEAR), dtype=np.float32) / 255.0
     nrm_img = Image.fromarray(_height_to_normal_rgb(h_small, strength=normal_strength), "RGB")
 
-    # Roughness: glossy varnished ridges, rougher open pores
+    # Roughness: hand-rubbed satin ridges, rougher open pores & worn scuffs
     r_lo, r_hi = rough_range
-    r_map = r_lo + (r_hi - r_lo) * np.clip(0.65 - 0.35 * rings + 0.45 * streaks + 0.15 * (1.0 - noise_lo), 0.0, 1.0)
+    r_map = r_lo + (r_hi - r_lo) * np.clip(0.62 - 0.32 * rings + 0.44 * streaks + 0.22 * scuffs + 0.18 * (1.0 - grime), 0.0, 1.0)
     r_small = Image.fromarray(np.clip(r_map * 255, 0, 255).astype(np.uint8), "L").resize((512, 512), Image.BILINEAR)
 
     return {
@@ -710,47 +714,49 @@ def gen_brick_pbr_set(tmp_dir: str) -> dict:
     brick_mask = bevel_x * bevel_y
     brick_mask = brick_mask * brick_mask * (3.0 - 2.0 * brick_mask)
 
-    # Per-brick deterministic color variation (terracotta, crimson, dark smoked clinker)
+    # Per-brick deterministic color variation (smoky noir crimson, burnt umber, soot-charred clinker)
     rng = np.random.default_rng(192405)
     palette = np.array(
         [
-            [118, 44, 30],   # warm crimson brick
-            [98, 36, 25],    # aged dark red
-            [132, 54, 34],   # terracotta accent
-            [82, 32, 24],    # burnt umber
-            [62, 27, 22],    # soot-charred clinker brick
-            [110, 48, 33],   # dusty brick
+            [104, 38, 25],   # smoky crimson brick
+            [84, 31, 22],    # aged dark red
+            [118, 48, 29],   # warm terracotta accent
+            [68, 27, 20],    # burnt umber
+            [46, 21, 18],    # soot-charred clinker brick
+            [94, 41, 28],    # weathered pub brick
         ],
         dtype=np.float32,
     )
     b_pick = rng.integers(0, len(palette), size=(rows, cols))
-    b_jitter = rng.uniform(0.84, 1.14, size=(rows, cols, 1)).astype(np.float32)
-    b_height_off = rng.uniform(0.78, 1.00, size=(rows, cols)).astype(np.float32)
+    b_jitter = rng.uniform(0.80, 1.16, size=(rows, cols, 1)).astype(np.float32)
+    b_height_off = rng.uniform(0.74, 1.00, size=(rows, cols)).astype(np.float32)
 
     brick_col = palette[b_pick[row_idx, col_idx]] * b_jitter[row_idx, col_idx]
-    # Add kiln scorch, soot mottling & gritty surface texture
-    grit = 0.76 + 0.38 * noise_m[:, :, None] - 0.14 * (1.0 - noise_s[:, :, None])
-    brick_col = np.clip(brick_col * grit, 14, 210)
+    # Add kiln scorch, cigar-smoke soot mottling & gritty cellar masonry wear
+    soot_patch = _fbm_tileable(sz, sz, 1933, octaves=((3, 0.55), (8, 0.30), (20, 0.15)))
+    grit = 0.70 + 0.42 * noise_m[:, :, None] - 0.18 * (1.0 - noise_s[:, :, None])
+    brick_col = np.clip(brick_col * grit * (0.74 + 0.34 * soot_patch[:, :, None]), 10, 195)
 
-    # Sandy soot-aged mortar
-    mortar_base = np.array([54, 44, 36], dtype=np.float32)
-    mortar_col = mortar_base[None, None, :] * (0.75 + 0.45 * noise_s[:, :, None])
+    # Darkened sandy soot-aged mortar
+    mortar_base = np.array([42, 34, 28], dtype=np.float32)
+    mortar_col = mortar_base[None, None, :] * (0.70 + 0.48 * noise_s[:, :, None])
 
     alb = mortar_col * (1.0 - brick_mask[:, :, None]) + brick_col * brick_mask[:, :, None]
-    # Subtle warm smoke staining across wall
-    smoke = 0.84 + 0.24 * noise_m[:, :, None]
-    alb = np.clip(alb * smoke, 10, 230).astype(np.uint8)
+    # Moody cellar smoke staining across wall
+    smoke = 0.78 + 0.28 * noise_m[:, :, None]
+    alb = np.clip(alb * smoke, 8, 215).astype(np.uint8)
     alb_img = Image.fromarray(alb, "RGB")
 
-    # Deep recessed mortar heightmap -> ultra crisp 1024px tangent normal map!
+    # Deep recessed mortar + chipped brick surface heightmap -> crisp 1024px tangent normal map!
     b_h = b_height_off[row_idx, col_idx]
-    face_h = b_h * (0.80 + 0.22 * noise_m + 0.10 * (noise_s - 0.5))
-    mortar_h = 0.08 + 0.08 * noise_s
+    chip_mask = np.clip((noise_s - 0.76) * 3.0, 0.0, 1.0)
+    face_h = b_h * (0.78 + 0.24 * noise_m + 0.12 * (noise_s - 0.5) - 0.20 * chip_mask)
+    mortar_h = 0.05 + 0.08 * noise_s
     height = mortar_h * (1.0 - brick_mask) + face_h * brick_mask
-    nrm_img = Image.fromarray(_height_to_normal_rgb(height, strength=7.5), "RGB")
+    nrm_img = Image.fromarray(_height_to_normal_rgb(height, strength=8.4), "RGB")
 
-    # Roughness: mortar matte (~0.95), bricks varied (~0.72..0.88)
-    r_map = 0.96 * (1.0 - brick_mask) + (0.72 + 0.18 * (1.0 - noise_m)) * brick_mask
+    # Roughness: mortar matte (~0.97), bricks gritty (~0.76..0.93)
+    r_map = 0.97 * (1.0 - brick_mask) + (0.76 + 0.18 * (1.0 - noise_m)) * brick_mask
     r_small = Image.fromarray(np.clip(r_map * 255, 0, 255).astype(np.uint8), "L").resize((512, 512), Image.BILINEAR)
 
     return {
@@ -770,20 +776,21 @@ def gen_brass_pbr_set(tmp_dir: str) -> dict:
 
     sz = 512
     patina = _fbm_tileable(sz, sz, 1929, octaves=((4, 0.5), (12, 0.35), (28, 0.15)))
-    # Anisotropic horizontal brushed metal lines
+    hammer = _fbm_tileable(sz, sz, 192911, octaves=((18, 0.55), (36, 0.45)))
+    # Anisotropic horizontal brushed metal lines + subtle hammered antique brass warmth
     rng = np.random.default_rng(192901)
     row_lines = rng.normal(0.0, 1.0, size=(sz, 1)).astype(np.float32)
     fine = _fbm_tileable(sz, sz, 192902, octaves=((32, 0.5), (64, 0.5)))
     brush = np.clip(0.5 + 0.14 * row_lines + 0.18 * (fine - 0.5), 0.0, 1.0)
 
-    gold_hi = np.array([224, 174, 72], dtype=np.float32)
-    gold_patina = np.array([138, 100, 38], dtype=np.float32)
-    t = np.clip(0.35 + 0.55 * patina + 0.15 * (brush - 0.5), 0.0, 1.0)
+    gold_hi = np.array([228, 170, 68], dtype=np.float32)
+    gold_patina = np.array([112, 78, 28], dtype=np.float32)
+    t = np.clip(0.28 + 0.62 * patina + 0.14 * (brush - 0.5) + 0.08 * (hammer - 0.5), 0.0, 1.0)
     alb = gold_patina[None, None, :] + (gold_hi - gold_patina)[None, None, :] * t[:, :, None]
     alb_img = Image.fromarray(np.clip(alb, 0, 255).astype(np.uint8), "RGB")
 
-    nrm_img = Image.fromarray(_height_to_normal_rgb(brush * 0.4 + patina * 0.25, strength=1.4), "RGB")
-    r_map = np.clip(0.18 + 0.24 * (1.0 - patina) + 0.08 * (brush - 0.5), 0.14, 0.46)
+    nrm_img = Image.fromarray(_height_to_normal_rgb(brush * 0.35 + patina * 0.25 + hammer * 0.28, strength=1.8), "RGB")
+    r_map = np.clip(0.20 + 0.28 * (1.0 - patina) + 0.10 * (brush - 0.5), 0.16, 0.52)
     r_img = Image.fromarray(np.clip(r_map * 255, 0, 255).astype(np.uint8), "L")
 
     return {
@@ -1435,6 +1442,32 @@ def _add_decanter_tray_set(bm_brass, bm_glass, bm_bourbon, origin_gltf):
     bm_add_lathe(bm_brass, bell_prof, segments=20, center_gltf=(ox - 0.26, oy, oz + 0.08))
 
 
+def _add_brass_tap_tower(bm_brass, bm_wood, bm_bronze, origin_gltf):
+    """Vintage 1920s twin-pull speakeasy draft tap tower with mahogany handles & brass drip tray."""
+    ox, oy, oz = origin_gltf
+    # Perforated antique brass bar drip tray flush on counter
+    bm_add_box(bm_brass, (0.28, 0.016, 0.14), (ox, oy + 0.008, oz + 0.065), bevel=0.003)
+    bm_add_box(bm_bronze, (0.25, 0.006, 0.115), (ox, oy + 0.017, oz + 0.065))
+    # Fluted cast-brass pedestal column
+    tower_prof = [
+        (0.068, 0.000), (0.072, 0.012), (0.056, 0.026), (0.044, 0.055),
+        (0.036, 0.165), (0.046, 0.195), (0.048, 0.245), (0.040, 0.270),
+        (0.028, 0.282), (0.004, 0.292),
+    ]
+    bm_add_lathe(bm_brass, tower_prof, segments=20, center_gltf=(ox, oy, oz - 0.02))
+    # Horizontal T-manifold crossbar
+    bm_add_cylinder(bm_brass, 0.028, 0.028, 0.20, (ox, oy + 0.225, oz - 0.02), (0.0, 0.0, math.pi / 2), segments=16, bevel_caps=0.004)
+    # 2 Faucet spouts + turned mahogany tap pull handles
+    for sx in (-0.062, 0.062):
+        # Brass faucet body + downturned spout
+        bm_add_cylinder(bm_brass, 0.014, 0.012, 0.070, (ox + sx, oy + 0.225, oz + 0.025), (math.pi / 2, 0, 0), segments=12)
+        bm_add_tube(bm_brass, [(ox + sx, oy + 0.225, oz + 0.055), (ox + sx, oy + 0.210, oz + 0.072), (ox + sx, oy + 0.175, oz + 0.075)], radii=0.009, segments=10)
+        # Tilted turned mahogany & brass pull lever handle
+        bm_add_cylinder(bm_brass, 0.006, 0.006, 0.040, (ox + sx, oy + 0.255, oz + 0.045), (-0.18, 0, 0), segments=10)
+        bm_add_cylinder(bm_wood, 0.010, 0.015, 0.105, (ox + sx, oy + 0.318, oz + 0.056), (-0.18, 0, 0), segments=14, bevel_caps=0.003)
+        bm_add_sphere(bm_brass, 0.013, (ox + sx, oy + 0.372, oz + 0.066), segs=10, rings=8)
+
+
 def build_back_bar_cabinet(mats: dict) -> list:
     """
     Hero Back Bar Counter + Back Liquor Credenza + Arched Smoked Mirror + Bar-Top Props.
@@ -1459,8 +1492,12 @@ def build_back_bar_cabinet(mats: dict) -> list:
     # ------------------------------------------------------------------
     bar_w = 5.80
     bar_d = 0.62
-    # Recessed dark toe-kick plinth (Y = 0.0 .. 0.11m)
+    # Recessed dark toe-kick plinth (Y = 0.0 .. 0.11m) + riveted antique brass kickplate!
     bm_add_box(bm_dark_w, (bar_w - 0.08, 0.11, bar_d - 0.08), (0.0, 0.055, -0.01), bevel=0.004)
+    bm_add_box(bm_brass, (bar_w - 0.10, 0.088, 0.008), (0.0, 0.050, 0.264), bevel=0.002)
+    for ri in range(21):
+        rx = -2.65 + ri * 0.265
+        bm_add_sphere(bm_brass, 0.0055, (rx, 0.082, 0.269), (1.0, 1.0, 0.45), segs=8, rings=5)
     # Stepped base skirt molding around plinth
     bm_add_box(bm_mahog_h, (bar_w + 0.02, 0.055, bar_d + 0.04), (0.0, 0.125, 0.01), bevel=0.006)
 
@@ -1491,8 +1528,11 @@ def build_back_bar_cabinet(mats: dict) -> list:
         bm_add_box(bm_dark_w, (0.024, 0.52, 0.32), (sx * 2.898, 0.56, 0.01), bevel=0.006)
 
     # Thick Overhanging Bullnose Mahogany Bartop (EXACT top at Y = 1.040m!)
-    # Lower stepped cove frieze under bartop (Y = 0.955..0.990)
+    # Lower stepped cove frieze under bartop (Y = 0.955..0.990) + carved dentil frieze blocks!
     bm_add_box(bm_mahog_h, (bar_w + 0.10, 0.038, 0.69), (0.0, 0.972, 0.025), bevel=0.006)
+    for di in range(36):
+        dx = -2.80 + di * 0.160
+        bm_add_box(bm_dark_w, (0.052, 0.028, 0.026), (dx, 0.960, 0.365), bevel=0.003)
     # Main thick bartop slab (Y = 0.988..1.040, depth 0.72m: Z in [-0.32, +0.40])
     bm_add_box(bm_mahog_h, (bar_w + 0.16, 0.052, 0.72), (0.0, 1.014, 0.04), bevel=0.014, bevel_segs=3)
     # Recessed brass inlay trim rail along front bullnose edge!
@@ -1658,10 +1698,15 @@ def build_back_bar_cabinet(mats: dict) -> list:
             bm_add_lathe(bm_glass, inv_prof, segments=18, center_gltf=(gx, rack_y - 0.006, -0.80), cap_top=False)
 
     # ------------------------------------------------------------------
-    # PART C: HERO BAR-TOP PROPS (Clear of Landlord Owl at X = +0.58!)
+    # PART C: HERO BAR-TOP PROPS (Clear of Landlord Owl at X = +0.58, clock at -0.62, oil lamp at +1.52!)
     # ------------------------------------------------------------------
     _add_antique_cash_register(bm_brass, bm_dark_w, bm_ivory, bm_glass, origin_gltf=(-2.15, 1.040, 0.02), yaw_rad=0.22)
-    _add_cocktail_station(bm_steel, bm_brass, bm_mahog_h, bm_glass, origin_gltf=(-1.35, 1.040, 0.05))
+    # Dark stitched leather bar mat under cocktail station
+    bm_add_box(bm_dark_w, (0.52, 0.008, 0.26), (-1.35, 1.044, 0.04), bevel=0.003)
+    bm_add_box(bm_brass, (0.53, 0.005, 0.27), (-1.35, 1.042, 0.04), bevel=0.002)
+    _add_cocktail_station(bm_steel, bm_brass, bm_mahog_h, bm_glass, origin_gltf=(-1.35, 1.046, 0.05))
+    # Vintage twin-handle brass draft tap tower centered on left-mid serving bar (clear of clock & owl)
+    _add_brass_tap_tower(bm_brass, bm_dark_w, bm_bronze, origin_gltf=(-0.08, 1.040, 0.06))
     _add_decanter_tray_set(bm_brass, bm_glass, bm_bourbon, origin_gltf=(2.10, 1.040, 0.03))
 
     # Convert all BMesh layers into clean objects with proper UVs
@@ -1775,11 +1820,14 @@ def build_tavern_wall_bay(mats: dict) -> list:
         (1.288, 0.080),
     ]
     bm_add_extruded_profile_x(bm_mahog_h, chair_prof, -W * 0.5, W * 0.5, cap_ends=True)
-    # Subtle brass picture-rail trim strip along chair-rail nose
+    # Subtle brass picture-rail trim strip along chair-rail nose + antique brass dado medallions
     bm_add_box(bm_brass, (W, 0.010, 0.008), (0.0, 1.250, 0.172), bevel=0.002)
+    for mx in (-0.91, 0.0, 0.91):
+        bm_add_cylinder(bm_brass, 0.020, 0.016, 0.010, (mx, 1.158, 0.114), (math.pi / 2, 0, 0), segments=12)
 
-    # Upper dark-wood picture rail molding at Y = 3.56m
+    # Upper dark-wood picture rail molding + brass hanging rod at Y = 3.56m
     bm_add_box(bm_dark_w, (W, 0.045, 0.042), (0.0, 3.56, 0.100), bevel=0.006)
+    bm_add_cylinder(bm_brass, 0.006, 0.006, W - 0.30, (0.0, 3.525, 0.118), (0.0, 0.0, math.pi / 2), segments=10)
 
     # 3. Left & Right Heavy Fluted Mahogany Wood Pilasters clamped cleanly inside X in [-1.500, +1.500]!
     # Inset by 0.022m so stepped capitals/plinths terminate EXACTLY at X = ±1.499m (zero overlap when tiled at 3.0m!)
@@ -1849,6 +1897,11 @@ def build_ceiling_beams(mats: dict) -> list:
 
     # 1. Dark-stained coffered wood plank ceiling deck sealing the room (Y = +0.05 .. +0.11m)
     bm_add_box(bm_oak_x, (X_SPAN, 0.06, Z_SPAN), (0.0, 0.08, Z_MID))
+    # Tongue-and-groove plank soffit battens for authentic cellar pub texture overhead
+    for zi in range(-11, 11):
+        z_bat = zi * 0.32
+        if Z_MIN + 0.18 < z_bat < Z_MAX - 0.18:
+            bm_add_box(bm_oak_x, (X_SPAN - 0.12, 0.018, 0.024), (0.0, 0.046, z_bat))
 
     # Secondary recessed ceiling joists running along X (for subtle plank coffer rhythm)
     for zj in (-3.00, -1.46, 1.42, 2.82):
@@ -1911,6 +1964,8 @@ def build_ceiling_beams(mats: dict) -> list:
         (0.115, -0.042), (0.055, -0.048), (0.001, -0.048),
     ]
     bm_add_lathe(bm_brass, boss_prof, segments=24, center_gltf=(rcx, -0.012, rcz))
+    # Outer beaded antique brass ring framing the octagonal ceiling medallion
+    bm_add_lathe(bm_brass, [(0.34, -0.042), (0.36, -0.052), (0.38, -0.042)], segments=32, center_gltf=(rcx, 0.0, rcz), cap_bottom=False, cap_top=False)
 
     o_ox = create_mesh_obj("CeilingBeamsX", bm_oak_x, mats["rustic_oak"])
     apply_box_uv(o_ox, scale_u=0.32, scale_v=0.85, swap_uv=False)
@@ -1976,6 +2031,16 @@ def build_wall_frame_art(mats: dict) -> list:
 
     # Antique brass gallery nameplate plaque at bottom center of frame
     bm_add_box(bm_gold, (0.20, 0.042, 0.012), (0.0, -H * 0.5 + fw * 0.5, 0.062), bevel=0.003)
+
+    # Classic Antique Brass Gallery Picture-Light arching over top of frame!
+    for sx in (-0.11, 0.11):
+        bm_add_tube(
+            bm_gold,
+            [(sx, H * 0.5 - 0.02, 0.035), (sx, H * 0.5 + 0.035, 0.095), (sx, H * 0.5 + 0.020, 0.165)],
+            radii=0.007,
+            segments=8,
+        )
+    bm_add_cylinder(bm_gold, 0.018, 0.018, 0.34, (0.0, H * 0.5 + 0.016, 0.172), (0.0, 0.0, math.pi / 2), segments=14, bevel_caps=0.003)
 
     # Recessed oil painting canvas quad at Z = +0.024m facing +Z with exact 1:1 planar UV!
     v0 = bm_canvas.verts.new(to_bl(-iw * 0.5, -ih * 0.5, 0.024))
@@ -2063,7 +2128,7 @@ def _add_oak_barrel(
             for lp, uv in zip(f.loops, uvs):
                 lp[uv_h].uv = uv
 
-    # 6 Riveted Wrought-Iron Hoops tightly conforming to barrel curvature
+    # 6 Riveted Wrought-Iron Hoops tightly conforming to barrel curvature + forged lap rivets
     for t_hoop, hw in [(0.06, 0.036), (0.22, 0.032), (0.40, 0.030), (0.60, 0.030), (0.78, 0.032), (0.94, 0.036)]:
         y0 = -half_h + (t_hoop - hw * 0.5) * height
         y1 = -half_h + (t_hoop + hw * 0.5) * height
@@ -2071,6 +2136,16 @@ def _add_oak_barrel(
         r1 = r_head + (r_belly - r_head) * (math.sin(min(0.99, t_hoop + hw * 0.5) * math.pi) ** 0.82) + 0.0055
         hoop_prof = [(r0 - 0.006, y0), (r0, y0), (r1, y1), (r1 - 0.006, y1)]
         bm_add_lathe(bm_iron, hoop_prof, segments=28, center_gltf=center_gltf, rot_euler_gltf=rot_euler_gltf, cap_bottom=False, cap_top=False)
+        # Rivet heads along front & side hoop seams
+        ym = 0.5 * (y0 + y1)
+        rm = 0.5 * (r0 + r1) + 0.0025
+        for ra in (0.0, math.pi * 0.5, math.pi, math.pi * 1.5):
+            pt = M @ to_bl(rm * math.cos(ra), ym, rm * math.sin(ra))
+            temp_rv = bmesh.new()
+            bmesh.ops.create_uvsphere(temp_rv, u_segments=6, v_segments=4, radius=0.006)
+            bmesh.ops.translate(temp_rv, vec=pt, verts=temp_rv.verts)
+            _copy_temp_bm(bm_iron, temp_rv)
+            temp_rv.free()
 
     # Helper to place brass tap spigot in barrel local coords
     def add_spigot_local(lx, ly, lz, dir_euler):
@@ -2164,6 +2239,13 @@ def build_oak_barrels(mats: dict) -> list:
         (0.112, 0.212), (0.105, 0.215), (0.068, 0.162), (0.045, 0.135),
     ]
     bm_add_lathe(bm_brass, spit_prof, segments=28, center_gltf=(0.46, 0.0, 0.28), cap_top=False)
+    # Small iron-banded oak drip catch bucket resting beneath upright barrel's front tap spigot!
+    drip_prof = [
+        (0.064, 0.000), (0.076, 0.125), (0.072, 0.128), (0.060, 0.012), (0.001, 0.012),
+    ]
+    bm_add_lathe(bm_chock, drip_prof, segments=18, center_gltf=(-0.22, 0.0, 0.30), cap_top=False)
+    bm_add_lathe(bm_iron, [(0.068, 0.028), (0.070, 0.042)], segments=18, center_gltf=(-0.22, 0.0, 0.30), cap_bottom=False, cap_top=False)
+    bm_add_lathe(bm_iron, [(0.074, 0.095), (0.076, 0.110)], segments=18, center_gltf=(-0.22, 0.0, 0.30), cap_bottom=False, cap_top=False)
 
     o_st = create_mesh_obj("BarrelsOakStaves", bm_staves, mats["barrel_oak"], smooth=True, weighted=False)
     objs.append(o_st)

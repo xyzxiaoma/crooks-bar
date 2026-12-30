@@ -524,7 +524,14 @@ def gen_felt_texture(tmp_dir: str) -> bpy.types.Image:
     circle(0.105, 5, gold)
     circle(0.085, 2, gold_hi)
 
-    # Subtle vignette polish
+    # Subtle vignette & moody underground baize patina (darkened seat wear edges)
+    vign = Image.new("RGB", (sz, sz), (128, 128, 128))
+    vdraw = ImageDraw.Draw(vign)
+    for r in range(sz // 2, int(sz * 0.38), -8):
+        t = (r - sz * 0.38) / (sz * 0.12)
+        v = int(128 - 22 * (t ** 1.5))
+        vdraw.ellipse((cx - r, cy - r, cx + r, cy + r), outline=(v, v, v), width=9)
+    img = ImageChops.multiply(img, ImageChops.blend(Image.new("RGB", (sz, sz), (255, 255, 255)), vign, 0.32))
     return pil_to_blender_image(img, "table_felt_artdeco", tmp_dir)
 
 
@@ -687,6 +694,10 @@ def make_pbr_mat(
     roughness: float = 0.5,
     metallic: float = 0.0,
     image: bpy.types.Image = None,
+    normal_image: bpy.types.Image = None,
+    normal_strength: float = 0.45,
+    roughness_image: bpy.types.Image = None,
+    metallic_image: bpy.types.Image = None,
     emission_color=None,
     emission_strength: float = 0.0,
     alpha: float = 1.0,
@@ -694,9 +705,12 @@ def make_pbr_mat(
     coat_roughness: float = 0.2,
     sheen_weight: float = 0.0,
     ior: float = 1.45,
+    backface_culling: bool = False,
+    specular_ior: float = -1.0,
 ) -> bpy.types.Material:
     mat = bpy.data.materials.new(name)
     mat.use_nodes = True
+    mat.use_backface_culling = backface_culling
     nt = mat.node_tree
     bsdf = nt.nodes.get("Principled BSDF")
 
@@ -707,16 +721,42 @@ def make_pbr_mat(
     else:
         bsdf.inputs["Base Color"].default_value = (color[0], color[1], color[2], 1.0)
 
-    bsdf.inputs["Metallic"].default_value = metallic
-    bsdf.inputs["Roughness"].default_value = roughness
+    if metallic_image is not None:
+        m_node = nt.nodes.new("ShaderNodeTexImage")
+        m_node.image = metallic_image
+        m_node.image.colorspace_settings.name = "Non-Color"
+        nt.links.new(m_node.outputs["Color"], bsdf.inputs["Metallic"])
+    else:
+        bsdf.inputs["Metallic"].default_value = metallic
+
+    if roughness_image is not None:
+        r_node = nt.nodes.new("ShaderNodeTexImage")
+        r_node.image = roughness_image
+        r_node.image.colorspace_settings.name = "Non-Color"
+        nt.links.new(r_node.outputs["Color"], bsdf.inputs["Roughness"])
+    else:
+        bsdf.inputs["Roughness"].default_value = roughness
+
+    if normal_image is not None:
+        n_tex = nt.nodes.new("ShaderNodeTexImage")
+        n_tex.image = normal_image
+        n_tex.image.colorspace_settings.name = "Non-Color"
+        n_map = nt.nodes.new("ShaderNodeNormalMap")
+        n_map.inputs["Strength"].default_value = normal_strength
+        nt.links.new(n_tex.outputs["Color"], n_map.inputs["Color"])
+        nt.links.new(n_map.outputs["Normal"], bsdf.inputs["Normal"])
+
     if "IOR" in bsdf.inputs:
         bsdf.inputs["IOR"].default_value = ior
     if "Specular IOR Level" in bsdf.inputs:
-        bsdf.inputs["Specular IOR Level"].default_value = 0.20 if roughness > 0.8 else 0.50
+        if specular_ior >= 0.0:
+            bsdf.inputs["Specular IOR Level"].default_value = specular_ior
+        else:
+            bsdf.inputs["Specular IOR Level"].default_value = 0.04 if roughness >= 0.90 else (0.18 if roughness > 0.78 else 0.52)
     if "Coat Weight" in bsdf.inputs and coat_weight > 0.0:
         bsdf.inputs["Coat Weight"].default_value = coat_weight
         bsdf.inputs["Coat Roughness"].default_value = coat_roughness
-    if "Sheen Weight" in bsdf.inputs and sheen_weight > 0.0:
+    if "Sheen Weight" in bsdf.inputs:
         bsdf.inputs["Sheen Weight"].default_value = sheen_weight
     if alpha < 1.0:
         bsdf.inputs["Alpha"].default_value = alpha
@@ -728,20 +768,273 @@ def make_pbr_mat(
     return mat
 
 
+def _np_height_to_normal_img(height_2d, name: str, tmp_dir: str, strength: float = 3.2, tile: bool = True) -> bpy.types.Image:
+    import numpy as np
+    cached = load_cached_image(name, tmp_dir)
+    if cached is not None:
+        cached.colorspace_settings.name = "Non-Color"
+        return cached
+    p = np.pad(height_2d.astype(np.float32), 1, mode="wrap" if tile else "edge")
+    gx = (-p[:-2, :-2] + p[:-2, 2:] - 2.0 * p[1:-1, :-2] + 2.0 * p[1:-1, 2:] - p[2:, :-2] + p[2:, 2:]) * 0.25
+    gy = (-p[:-2, :-2] - 2.0 * p[:-2, 1:-1] - p[:-2, 2:] + p[2:, :-2] + 2.0 * p[2:, 1:-1] + p[2:, 2:]) * 0.25
+    nx = -gx * strength
+    ny = gy * strength
+    nz = np.ones_like(nx, dtype=np.float32)
+    inv_l = 1.0 / np.sqrt(nx * nx + ny * ny + nz * nz + 1e-8)
+    rgb = np.stack([nx * inv_l * 0.5 + 0.5, ny * inv_l * 0.5 + 0.5, nz * inv_l * 0.5 + 0.5], axis=-1)
+    u8 = np.clip(rgb * 255.0, 0, 255).astype(np.uint8)
+    img = pil_to_blender_image(Image.fromarray(u8, mode="RGB"), name, tmp_dir)
+    img.colorspace_settings.name = "Non-Color"
+    return img
+
+
+def _np_gray_img(arr_01, name: str, tmp_dir: str) -> bpy.types.Image:
+    import numpy as np
+    cached = load_cached_image(name, tmp_dir)
+    if cached is not None:
+        cached.colorspace_settings.name = "Non-Color"
+        return cached
+    u8 = np.clip(arr_01 * 255.0, 0, 255).astype(np.uint8)
+    rgb = np.stack([u8, u8, u8], axis=-1)
+    img = pil_to_blender_image(Image.fromarray(rgb, mode="RGB"), name, tmp_dir)
+    img.colorspace_settings.name = "Non-Color"
+    return img
+
+
+def gen_coaster_normal(tmp_dir: str) -> bpy.types.Image:
+    import numpy as np
+    cached = load_cached_image("coaster_engraved_nrm", tmp_dir)
+    if cached is not None:
+        cached.colorspace_settings.name = "Non-Color"
+        return cached
+    sz = 512
+    yy, xx = np.mgrid[0:sz, 0:sz].astype(np.float32)
+    dx = (xx - sz * 0.5) / (sz * 0.5)
+    dy = (yy - sz * 0.5) / (sz * 0.5)
+    rr = np.sqrt(dx * dx + dy * dy)
+    ang = np.arctan2(dy, dx)
+    h = np.full((sz, sz), 0.55, dtype=np.float32)
+    # Concentric machined lathe grooves & engraved Art-Deco flutes
+    for r_ring, w_ring, depth in [(0.94, 0.020, -0.22), (0.86, 0.014, -0.18), (0.78, 0.018, -0.22), (0.55, 0.016, -0.20), (0.35, 0.014, -0.16)]:
+        h += depth * np.exp(-0.5 * ((rr - r_ring) / w_ring) ** 2)
+    ray_mask = (rr > 0.56) & (rr < 0.77)
+    h = np.where(ray_mask, h - 0.14 * (0.5 + 0.5 * np.cos(ang * 24.0)) ** 4, h)
+    inner_mask = (rr > 0.06) & (rr < 0.33)
+    h = np.where(inner_mask, h - 0.12 * (0.5 + 0.5 * np.cos(ang * 8.0)) ** 6, h)
+    h += 0.025 * np.sin(rr * 110.0)
+    return _np_height_to_normal_img(h, "coaster_engraved_nrm", tmp_dir, strength=3.6, tile=False)
+
+
+def gen_hero_cigar_textures(tmp_dir: str) -> dict:
+    """Generate 512px procedural PBR textures for hero lit_cigar.glb (Maduro wrapper, Art-Deco band, flaky ash)."""
+    import numpy as np
+
+    # 1. Dark Maduro Tobacco Wrapper (spiral leaf seams + organic leaf veins + oiled roughness)
+    sz = 512
+    yy, xx = np.mgrid[0:sz, 0:sz].astype(np.float32)
+    u = xx / sz
+    v = yy / sz
+    rng = np.random.default_rng(192401)
+    fine = rng.random((sz, sz), dtype=np.float32)
+    fine_im = Image.fromarray((fine * 255).astype(np.uint8), mode="L").filter(ImageFilter.GaussianBlur(radius=0.8))
+    fine = np.asarray(fine_im, dtype=np.float32) / 255.0
+    med = rng.random((sz, sz), dtype=np.float32)
+    med_im = Image.fromarray((med * 255).astype(np.uint8), mode="L").filter(ImageFilter.GaussianBlur(radius=4.5))
+    med = np.asarray(med_im, dtype=np.float32) / 255.0
+
+    # Spiral rolled wrapper overlap seam (5.5 turns along cigar length)
+    spiral_phase = (v * 5.5 + u * 1.0 + 0.04 * np.sin(v * 22.0 + med * 3.0)) % 1.0
+    seam_ridge = np.exp(-0.5 * ((spiral_phase - 0.06) / 0.022) ** 2) - 0.55 * np.exp(-0.5 * ((spiral_phase - 0.025) / 0.015) ** 2)
+    # Fine branching tobacco leaf veins running diagonally
+    vein1 = np.abs(np.sin((u * 14.0 - v * 19.0 + med * 2.2) * math.pi)) ** 10
+    vein2 = np.abs(np.sin((u * 28.0 + v * 11.0 + fine * 1.8) * math.pi)) ** 12
+    veins = 0.65 * vein1 + 0.35 * vein2
+    # Subtle toothy tobacco pores & mottled dark Cuban Maduro fermentation variation
+    base_rgb = np.array([0.145, 0.068, 0.032], dtype=np.float32)
+    hi_rgb = np.array([0.235, 0.115, 0.054], dtype=np.float32)
+    dark_rgb = np.array([0.070, 0.030, 0.014], dtype=np.float32)
+    mottle = np.clip(0.5 + 0.55 * (med - 0.5) + 0.25 * (fine - 0.5), 0.0, 1.0)
+    tob_alb = base_rgb[None, None, :] * (1.0 - mottle[:, :, None]) + hi_rgb[None, None, :] * mottle[:, :, None]
+    tob_alb = tob_alb * (1.0 - 0.35 * np.clip(-seam_ridge, 0.0, 1.0)[:, :, None]) + dark_rgb[None, None, :] * (0.35 * np.clip(-seam_ridge, 0.0, 1.0))[:, :, None]
+    tob_alb = tob_alb * (1.0 - 0.22 * veins[:, :, None]) + hi_rgb[None, None, :] * (0.14 * veins[:, :, None])
+    tob_alb_img = load_cached_image("hero_cigar_tobacco_alb", tmp_dir)
+    if tob_alb_img is None:
+        tob_alb_img = pil_to_blender_image(Image.fromarray(np.clip(tob_alb * 255.0, 0, 255).astype(np.uint8), mode="RGB"), "hero_cigar_tobacco_alb", tmp_dir)
+    tob_height = 0.50 + 0.22 * seam_ridge + 0.18 * veins + 0.14 * fine + 0.08 * med
+    tob_nrm_img = _np_height_to_normal_img(tob_height, "hero_cigar_tobacco_nrm", tmp_dir, strength=4.2, tile=True)
+    tob_rgh = np.clip(0.84 - 0.12 * veins - 0.08 * mottle + 0.06 * fine, 0.68, 0.92)
+    tob_rgh_img = _np_gray_img(tob_rgh, "hero_cigar_tobacco_rgh", tmp_dir)
+
+    # 2. Embossed Crimson-and-Gold Art-Deco Cigar Band (512x256)
+    bw, bh = 512, 256
+    band_alb = Image.new("RGB", (bw, bh), (132, 14, 18))
+    bdraw = ImageDraw.Draw(band_alb)
+    gold_hi = (232, 188, 72)
+    gold_mid = (196, 148, 48)
+    gold_dark = (120, 82, 22)
+    crim_deep = (86, 8, 12)
+    # Metallic & emboss height masks
+    band_met_im = Image.new("L", (bw, bh), 18)
+    mdraw = ImageDraw.Draw(band_met_im)
+    band_h_im = Image.new("L", (bw, bh), 112)
+    hdraw = ImageDraw.Draw(band_h_im)
+
+    # Top & bottom stepped Art-Deco gold border rails
+    for y0, y1, col, mval, hval in [
+        (0, 22, gold_hi, 238, 220),
+        (22, 30, gold_dark, 180, 145),
+        (30, 38, gold_mid, 224, 195),
+        (bh - 22, bh, gold_hi, 238, 220),
+        (bh - 30, bh - 22, gold_dark, 180, 145),
+        (bh - 38, bh - 30, gold_mid, 224, 195),
+    ]:
+        bdraw.rectangle((0, y0, bw, y1), fill=col)
+        mdraw.rectangle((0, y0, bw, y1), fill=mval)
+        hdraw.rectangle((0, y0, bw, y1), fill=hval)
+
+    # Repeating Art-Deco chevron/diamond filigree across the crimson belly
+    for x0 in range(0, bw, 32):
+        pts = [(x0 + 16, 48), (x0 + 30, 128), (x0 + 16, 208), (x0 + 2, 128)]
+        bdraw.polygon(pts, fill=crim_deep, outline=gold_mid)
+        bdraw.line([pts[0], pts[1], pts[2], pts[3], pts[0]], fill=gold_hi, width=3)
+        mdraw.line([pts[0], pts[1], pts[2], pts[3], pts[0]], fill=232, width=4)
+        hdraw.line([pts[0], pts[1], pts[2], pts[3], pts[0]], fill=208, width=4)
+        bdraw.ellipse((x0 + 11, 123, x0 + 21, 133), fill=gold_hi)
+        mdraw.ellipse((x0 + 11, 123, x0 + 21, 133), fill=240)
+        hdraw.ellipse((x0 + 11, 123, x0 + 21, 133), fill=225)
+
+    # Central Art-Deco oval crest medallion (aligned with u=0.5 top of cigar!)
+    cx, cy = bw // 2, bh // 2
+    bdraw.ellipse((cx - 82, cy - 72, cx + 82, cy + 72), fill=gold_hi, outline=gold_dark, width=4)
+    bdraw.ellipse((cx - 68, cy - 58, cx + 68, cy + 58), fill=crim_deep, outline=gold_mid, width=4)
+    mdraw.ellipse((cx - 82, cy - 72, cx + 82, cy + 72), fill=242)
+    mdraw.ellipse((cx - 66, cy - 56, cx + 66, cy + 56), fill=24)
+    hdraw.ellipse((cx - 82, cy - 72, cx + 82, cy + 72), fill=238)
+    hdraw.ellipse((cx - 66, cy - 56, cx + 66, cy + 56), fill=135)
+    # Sunburst rays & diamond monogram inside crest
+    for i in range(12):
+        a = (i / 12.0) * math.tau
+        x2, y2 = cx + int(math.cos(a) * 54), cy + int(math.sin(a) * 44)
+        bdraw.line((cx, cy, x2, y2), fill=gold_mid, width=3)
+        mdraw.line((cx, cy, x2, y2), fill=228, width=3)
+        hdraw.line((cx, cy, x2, y2), fill=200, width=3)
+    bdraw.polygon([(cx, cy - 30), (cx + 28, cy), (cx, cy + 30), (cx - 28, cy)], fill=gold_hi, outline=gold_dark)
+    mdraw.polygon([(cx, cy - 30), (cx + 28, cy), (cx, cy + 30), (cx - 28, cy)], fill=245)
+    hdraw.polygon([(cx, cy - 30), (cx + 28, cy), (cx, cy + 30), (cx - 28, cy)], fill=248)
+
+    band_alb_img = load_cached_image("hero_cigar_band_alb", tmp_dir) or pil_to_blender_image(band_alb, "hero_cigar_band_alb", tmp_dir)
+    band_h_arr = np.asarray(band_h_im.filter(ImageFilter.GaussianBlur(radius=1.1)), dtype=np.float32) / 255.0
+    band_nrm_img = _np_height_to_normal_img(band_h_arr, "hero_cigar_band_nrm", tmp_dir, strength=4.5, tile=True)
+    band_met_arr = np.asarray(band_met_im, dtype=np.float32) / 255.0
+    band_met_img = _np_gray_img(band_met_arr, "hero_cigar_band_met", tmp_dir)
+    band_rgh_arr = np.where(band_met_arr > 0.5, 0.21, 0.34).astype(np.float32)
+    band_rgh_img = _np_gray_img(band_rgh_arr, "hero_cigar_band_rgh", tmp_dir)
+
+    # 3. Layered Flaky Light-Gray Cigar Ash (rich dark char ring at burn edge transitioning to mottled light-gray flaky ash!)
+    ash_rings = 0.5 + 0.5 * np.sin(v * math.tau * 7.5 + med * 3.8)
+    ash_flake = np.clip(0.45 * ash_rings + 0.35 * fine + 0.20 * med, 0.0, 1.0)
+    char_t = np.clip((v - 0.14) / 0.20, 0.0, 1.0)
+    ash_lum = (0.04 + 0.05 * fine) * (1.0 - char_t) + (0.28 + 0.34 * ash_flake) * char_t
+    ash_rgb = np.stack([ash_lum * 1.01, ash_lum * 0.99, ash_lum * 0.95], axis=-1)
+    ash_alb_img = load_cached_image("hero_cigar_ash_alb", tmp_dir)
+    if ash_alb_img is None:
+        ash_alb_img = pil_to_blender_image(Image.fromarray(np.clip(ash_rgb * 255.0, 0, 255).astype(np.uint8), mode="RGB"), "hero_cigar_ash_alb", tmp_dir)
+    ash_nrm_img = _np_height_to_normal_img(ash_flake, "hero_cigar_ash_nrm", tmp_dir, strength=6.0, tile=True)
+
+    return {
+        "tob_alb": tob_alb_img,
+        "tob_nrm": tob_nrm_img,
+        "tob_rgh": tob_rgh_img,
+        "band_alb": band_alb_img,
+        "band_nrm": band_nrm_img,
+        "band_met": band_met_img,
+        "band_rgh": band_rgh_img,
+        "ash_alb": ash_alb_img,
+        "ash_nrm": ash_nrm_img,
+    }
+
+
+def gen_gold_coin_textures(tmp_dir: str) -> dict:
+    """512px procedural brushed & embossed 1920s speakeasy gold casino medallion coin PBR maps."""
+    import numpy as np
+
+    sz = 512
+    yy, xx = np.mgrid[0:sz, 0:sz].astype(np.float32)
+    dx = (xx - sz * 0.5) / (sz * 0.5)
+    dy = (yy - sz * 0.5) / (sz * 0.5)
+    rr = np.sqrt(dx * dx + dy * dy)
+    ang = np.arctan2(dy, dx)
+
+    rng = np.random.default_rng(192408)
+    fine_n = rng.random((sz, sz), dtype=np.float32)
+
+    # Radial lathe micro-brushing + subtle concentric minting sheen
+    radial_brush = 0.5 + 0.5 * np.sin(ang * 96.0 + rr * 14.0) * 0.5 + 0.5 * np.sin(rr * 180.0) * 0.5
+    # Embossed Art-Deco concentric rings, beaded wreath & 8-point starburst heightfield
+    h = np.full((sz, sz), 0.44, dtype=np.float32)
+    # Outer raised rim bezel (r > 0.82)
+    rim_mask = np.clip((rr - 0.80) / 0.05, 0.0, 1.0)
+    h = h + 0.34 * rim_mask
+    # Fine milled denticles right inside outer rim (r ~ 0.74..0.80, 48 teeth)
+    dent_mask = np.exp(-0.5 * ((rr - 0.765) / 0.022) ** 2)
+    h += 0.14 * dent_mask * (0.5 + 0.5 * np.cos(ang * 48.0))
+    # Inner embossed ring (r ~ 0.56)
+    ring_mask = np.exp(-0.5 * ((rr - 0.56) / 0.024) ** 2)
+    h += 0.24 * ring_mask
+    # Fine radiating Art-Deco sunburst rays in recessed outer field (r ~ 0.58..0.73)
+    field_mask = np.clip((rr - 0.57) / 0.03, 0.0, 1.0) * np.clip((0.75 - rr) / 0.03, 0.0, 1.0)
+    h += 0.08 * field_mask * (0.5 + 0.5 * np.cos(ang * 24.0)) ** 2
+    # Center 8-point star relief mask (matching 3D star geometry!)
+    star_ang = (ang % (math.tau / 8.0)) - (math.tau / 16.0)
+    star_r = 0.22 + 0.28 * np.clip(1.0 - np.abs(star_ang) / (math.tau / 16.0), 0.0, 1.0)
+    star_mask = np.clip((star_r - rr) / 0.035, 0.0, 1.0)
+    h += 0.30 * star_mask
+    # Micro brushed relief
+    h += 0.025 * (radial_brush - 0.5) + 0.015 * (fine_n - 0.5)
+
+    # Rich 24K brushed gold albedo: bright gleaming raised relief + warm antique burnished crevices
+    hi_gold = np.array([0.97, 0.78, 0.26], dtype=np.float32)
+    mid_gold = np.array([0.90, 0.68, 0.20], dtype=np.float32)
+    recess_gold = np.array([0.66, 0.46, 0.12], dtype=np.float32)
+    raised = np.clip((h - 0.44) / 0.36, 0.0, 1.0)
+    alb = (
+        recess_gold[None, None, :] * (1.0 - raised[:, :, None]) * 0.42
+        + mid_gold[None, None, :] * (0.58 * (1.0 - raised[:, :, None]) + 0.30 * raised[:, :, None])
+        + hi_gold[None, None, :] * (0.70 * raised[:, :, None])
+    )
+    alb *= (0.94 + 0.10 * radial_brush + 0.04 * (fine_n - 0.5))[:, :, None]
+    alb_img = load_cached_image("gold_coin_alb", tmp_dir)
+    if alb_img is None:
+        alb_img = pil_to_blender_image(
+            Image.fromarray(np.clip(alb * 255.0, 0, 255).astype(np.uint8), mode="RGB"),
+            "gold_coin_alb",
+            tmp_dir,
+        )
+
+    nrm_img = _np_height_to_normal_img(h, "gold_coin_nrm", tmp_dir, strength=3.4, tile=False)
+    # Brushed gold roughness (~0.16 on polished raised rim/star, ~0.24 on satin field -> ~0.22 mean!)
+    rgh = np.clip(0.26 - 0.10 * raised + 0.03 * (1.0 - radial_brush) + 0.02 * (fine_n - 0.5), 0.14, 0.34)
+    rgh_img = _np_gray_img(rgh, "gold_coin_rgh", tmp_dir)
+    return {"alb": alb_img, "nrm": nrm_img, "rgh": rgh_img}
+
+
 def make_materials(tmp_dir: str) -> dict:
     wood_img = gen_wood_texture(tmp_dir, "mahogany_wood", base_rgb=(98, 40, 22), dark_rgb=(46, 16, 9))
     dark_wood_img = gen_wood_texture(tmp_dir, "dark_mahogany", base_rgb=(66, 26, 14), dark_rgb=(30, 11, 6))
     felt_img = gen_felt_texture(tmp_dir)
     grip_img = gen_checkered_rosewood_texture(tmp_dir)
     coaster_img = gen_coaster_texture(tmp_dir)
+    coaster_nrm = gen_coaster_normal(tmp_dir)
+    cig_tex = gen_hero_cigar_textures(tmp_dir)
+    coin_tex = gen_gold_coin_textures(tmp_dir)
 
     return {
         "mahogany": make_pbr_mat("Mahogany", roughness=0.40, metallic=0.02, image=wood_img, coat_weight=0.28, coat_roughness=0.18),
         "dark_mahogany": make_pbr_mat("DarkMahogany", roughness=0.44, metallic=0.02, image=dark_wood_img, coat_weight=0.22, coat_roughness=0.22),
-        "felt": make_pbr_mat("EmeraldBaizeFelt", roughness=0.92, metallic=0.0, image=felt_img, sheen_weight=0.10),
+        "felt": make_pbr_mat("EmeraldBaizeFelt", roughness=0.96, metallic=0.0, image=felt_img, sheen_weight=0.0),
         "brass": make_pbr_mat("AntiqueBrass", color=(0.82, 0.61, 0.22), roughness=0.25, metallic=0.93),
         "dark_brass": make_pbr_mat("AgedBronzeBrass", color=(0.50, 0.36, 0.14), roughness=0.38, metallic=0.88),
-        "coaster_brass": make_pbr_mat("EngravedBrassCoaster", roughness=0.28, metallic=0.90, image=coaster_img),
+        "coaster_brass": make_pbr_mat("BrassCoasterMat", roughness=0.28, metallic=0.88, image=coaster_img, normal_image=coaster_nrm, normal_strength=0.52),
         "iron": make_pbr_mat("WroughtIron", color=(0.13, 0.12, 0.12), roughness=0.46, metallic=0.84),
         "blued_steel": make_pbr_mat("BluedSteel", color=(0.12, 0.14, 0.19), roughness=0.22, metallic=0.95),
         "satin_steel": make_pbr_mat("SatinSteel", color=(0.44, 0.47, 0.52), roughness=0.22, metallic=0.95),
@@ -749,19 +1042,23 @@ def make_materials(tmp_dir: str) -> dict:
         "primer_copper": make_pbr_mat("PrimerCopper", color=(0.76, 0.42, 0.24), roughness=0.25, metallic=0.92),
         "rosewood_grip": make_pbr_mat("CheckeredRosewood", roughness=0.44, metallic=0.02, image=grip_img, coat_weight=0.18),
         "burgundy_leather": make_pbr_mat("BurgundyLeather", color=(0.17, 0.022, 0.028), roughness=0.42, metallic=0.02, coat_weight=0.10, coat_roughness=0.32, sheen_weight=0.06),
-        "crimson_velvet": make_pbr_mat("CrimsonVelvet", color=(0.26, 0.018, 0.028), roughness=0.95, metallic=0.0, sheen_weight=0.12),
+        "crimson_velvet": make_pbr_mat("CrimsonVelvet", color=(0.24, 0.015, 0.022), roughness=0.96, metallic=0.0, sheen_weight=0.0),
         "emerald_enamel": make_pbr_mat("EmeraldEnamel", color=(0.03, 0.18, 0.095), roughness=0.16, metallic=0.24, coat_weight=0.80, coat_roughness=0.07),
         "cream_enamel": make_pbr_mat("CreamReflectorEnamel", color=(0.94, 0.88, 0.74), roughness=0.22, metallic=0.05, emission_color=(1.0, 0.86, 0.58), emission_strength=0.35),
         "edison_glass": make_pbr_mat("EdisonBulbGlass", color=(1.0, 0.84, 0.52), roughness=0.06, metallic=0.05, alpha=0.34, emission_color=(1.0, 0.74, 0.30), emission_strength=1.1),
         "edison_filament": make_pbr_mat("EdisonFilament", color=(1.0, 0.88, 0.50), roughness=0.2, metallic=0.2, emission_color=(1.0, 0.72, 0.24), emission_strength=18.0),
         "amber_globe": make_pbr_mat("FrostedAmberGlobe", color=(0.94, 0.58, 0.18), roughness=0.34, metallic=0.0, alpha=0.86, emission_color=(1.0, 0.58, 0.16), emission_strength=0.95),
-        "crystal_glass": make_pbr_mat("CutCrystalGlass", color=(0.86, 0.93, 0.99), roughness=0.03, metallic=0.06, alpha=0.22, coat_weight=0.75, coat_roughness=0.03, ior=1.55),
-        "bourbon_liquid": make_pbr_mat("AmberBourbon", color=(0.56, 0.18, 0.015), roughness=0.06, metallic=0.02, alpha=0.92, emission_color=(0.62, 0.20, 0.02), emission_strength=0.45),
-        "ice_cube": make_pbr_mat("IceCube", color=(0.88, 0.95, 1.0), roughness=0.12, metallic=0.02, alpha=0.48, coat_weight=0.5),
+        "crystal_glass": make_pbr_mat("CrystalGlassMat", color=(0.94, 0.96, 0.98), roughness=0.03, metallic=0.35, alpha=0.09, coat_weight=1.0, coat_roughness=0.015, ior=1.52, backface_culling=True, specular_ior=0.95),
+        "bourbon_liquid": make_pbr_mat("BourbonLiquidMat", color=(0.36, 0.135, 0.004), roughness=0.08, metallic=0.0, alpha=0.84, coat_weight=0.0, ior=1.36, emission_color=(0.48, 0.175, 0.004), emission_strength=0.42, backface_culling=True, specular_ior=0.32),
+        "ice_cube": make_pbr_mat("IceCubeMat", color=(0.86, 0.94, 0.99), roughness=0.06, metallic=0.18, alpha=0.28, coat_weight=0.90, coat_roughness=0.03, ior=1.31, backface_culling=True, specular_ior=0.90),
         "cigar_tobacco": make_pbr_mat("CigarTobacco", color=(0.22, 0.10, 0.042), roughness=0.86, metallic=0.0),
         "cigar_band": make_pbr_mat("CigarBandRedGold", color=(0.68, 0.07, 0.07), roughness=0.32, metallic=0.35),
         "cigar_ash": make_pbr_mat("CigarAsh", color=(0.54, 0.52, 0.50), roughness=0.95, metallic=0.0),
         "cigar_ember": make_pbr_mat("CigarEmber", color=(1.0, 0.30, 0.04), roughness=0.4, emission_color=(1.0, 0.28, 0.03), emission_strength=7.0),
+        "hero_cigar_tobacco": make_pbr_mat("CigarTobaccoMat", roughness=0.80, metallic=0.0, image=cig_tex["tob_alb"], normal_image=cig_tex["tob_nrm"], normal_strength=0.68, roughness_image=cig_tex["tob_rgh"]),
+        "hero_cigar_band": make_pbr_mat("CigarBandMat", roughness=0.28, metallic=0.45, image=cig_tex["band_alb"], normal_image=cig_tex["band_nrm"], normal_strength=0.55, roughness_image=cig_tex["band_rgh"], metallic_image=cig_tex["band_met"]),
+        "hero_cigar_ash": make_pbr_mat("CigarAshMat", roughness=0.96, metallic=0.0, image=cig_tex["ash_alb"], normal_image=cig_tex["ash_nrm"], normal_strength=0.72),
+        "hero_cigar_ember": make_pbr_mat("CigarEmberMat", color=(0.95, 0.18, 0.015), roughness=0.45, metallic=0.0, emission_color=(1.0, 0.20, 0.012), emission_strength=4.2),
         "bottle_amber": make_pbr_mat("BottleAmberGlass", color=(0.26, 0.075, 0.008), roughness=0.06, metallic=0.04, alpha=0.90, coat_weight=0.85, coat_roughness=0.04, emission_color=(0.30, 0.09, 0.01), emission_strength=0.06),
         "bottle_emerald": make_pbr_mat("BottleEmeraldGlass", color=(0.012, 0.135, 0.045), roughness=0.06, metallic=0.04, alpha=0.92, coat_weight=0.85, coat_roughness=0.04, emission_color=(0.01, 0.10, 0.03), emission_strength=0.05),
         "bottle_ruby": make_pbr_mat("BottleRubyGlass", color=(0.13, 0.012, 0.018), roughness=0.06, metallic=0.04, alpha=0.94, coat_weight=0.85, coat_roughness=0.04, emission_color=(0.10, 0.01, 0.015), emission_strength=0.05),
@@ -771,6 +1068,12 @@ def make_materials(tmp_dir: str) -> dict:
         "label_whiskey": make_pbr_mat("LabelWhiskey", roughness=0.68, metallic=0.02, image=gen_bottle_label(tmp_dir, "whiskey")),
         "label_absinthe": make_pbr_mat("LabelAbsinthe", roughness=0.68, metallic=0.02, image=gen_bottle_label(tmp_dir, "absinthe")),
         "label_wine": make_pbr_mat("LabelWine", roughness=0.68, metallic=0.02, image=gen_bottle_label(tmp_dir, "wine")),
+        "cast_iron": make_pbr_mat("CastIronBomb", color=(0.055, 0.058, 0.068), roughness=0.38, metallic=0.86, coat_weight=0.08, coat_roughness=0.32),
+        "hemp_fuse": make_pbr_mat("BraidedHempFuse", color=(0.58, 0.45, 0.28), roughness=0.92, metallic=0.0),
+        "bomb_spark": make_pbr_mat("BombFuseSpark", color=(1.0, 0.76, 0.20), roughness=0.12, metallic=0.0, emission_color=(1.0, 0.48, 0.08), emission_strength=14.0),
+        "bullion_gold": make_pbr_mat("BullionGold24K", color=(0.96, 0.74, 0.22), roughness=0.19, metallic=0.96, coat_weight=0.18, coat_roughness=0.12),
+        "gold_coin_mat": make_pbr_mat("GoldCoinMedallionMat", roughness=0.22, metallic=0.93, image=coin_tex["alb"], normal_image=coin_tex["nrm"], normal_strength=0.55, roughness_image=coin_tex["rgh"], coat_weight=0.14, coat_roughness=0.12, sheen_weight=0.0),
+        "ivory_emblem": make_pbr_mat("AgedIvoryEmblem", color=(0.86, 0.80, 0.68), roughness=0.62, metallic=0.02),
     }
 
 
@@ -888,16 +1191,31 @@ def build_tavern_table(mats: dict) -> list:
     collar2 = [(0.194, 0.245), (0.222, 0.256), (0.222, 0.278), (0.194, 0.288)]
     bm_add_lathe(bm_brass, collar1, segments=36, cap_bottom=False, cap_top=False)
     bm_add_lathe(bm_brass, collar2, segments=36, cap_bottom=False, cap_top=False)
-    # 8 brass apron rosette medallions around under-apron
+    # 8 brass apron rosette medallions + 32 nailhead studs around under-apron
     for i in range(8):
         a = (i / 8) * math.tau + math.pi / 8
         rx, rz = 1.002 * math.cos(a), 1.002 * math.sin(a)
         bm_add_cylinder_gltf(
-            bm_brass, 0.022, 0.018, 0.012,
+            bm_brass, 0.026, 0.020, 0.014,
             center_gltf=(rx, 0.785, rz),
             rot_euler_gltf=(math.pi / 2, a - math.pi / 2, 0.0),
-            segments=12,
+            segments=14,
         )
+        bm_add_sphere_gltf(bm_brass, 0.010, center_gltf=(1.010 * math.cos(a), 0.785, 1.010 * math.sin(a)), segs=8, rings=6)
+    for i in range(32):
+        a = (i / 32) * math.tau
+        bm_add_sphere_gltf(
+            bm_brass,
+            radius=0.0052,
+            center_gltf=(1.004 * math.cos(a), 0.766, 1.004 * math.sin(a)),
+            segs=8,
+            rings=5,
+        )
+    # Turned central brass acorn pendant finial beneath pedestal hub (y = 0.085..0.155m)
+    finial_prof = [
+        (0.001, 0.082), (0.016, 0.095), (0.036, 0.118), (0.028, 0.138), (0.048, 0.148),
+    ]
+    bm_add_lathe(bm_brass, finial_prof, segments=20)
     # 4 Brass Claw / Paw Foot Caps resting cleanly at y = 0.000m
     for k in range(4):
         a = k * (math.pi / 2) + math.pi / 4
@@ -1466,7 +1784,7 @@ def build_revolver(mats: dict) -> list:
             bm_add_cylinder_gltf(bm_brass, 0.005, 0.005, 0.005, center_gltf=(sx * 0.022, sy, sz), rot_euler_gltf=(0, 0, math.pi / 2), segments=10)
     bm_add_box_gltf(bm_blued, (0.010, 0.018, 0.028), center_gltf=(-0.024, 0.025, -0.075), bevel=0.002)
 
-    # 3. Curved Trigger Guard Loop & Trigger Blade
+    # 3. Curved Trigger Guard Loop (Trigger blade is articulated below as separate Trigger child node!)
     guard_pts = [
         (0.0, -0.045, 0.058),
         (0.0, -0.078, 0.048),
@@ -1476,14 +1794,6 @@ def build_revolver(mats: dict) -> list:
         (0.0, -0.046, -0.068),
     ]
     bm_add_tube_along_points(bm_blued, guard_pts, [0.0068] * len(guard_pts), segments=10)
-    # Curved Trigger
-    trig_pts = [
-        (0.0, -0.036, -0.008),
-        (0.0, -0.058, -0.004),
-        (0.0, -0.076, 0.004),
-        (0.0, -0.084, 0.012),
-    ]
-    bm_add_tube_along_points(bm_brass, trig_pts, [0.0052, 0.0048, 0.0042, 0.0036], segments=8)
 
     # 4. Swept Backstrap & Ergonomic Checkered Rosewood Grip Panels + Brass Medallions
     # Steel grip tang / backstrap spine
@@ -1649,7 +1959,392 @@ def build_revolver(mats: dict) -> list:
     bm_add_tube_along_points(bm_ham, spur_pts, [0.0072, 0.0068, 0.0062, 0.0050], segments=10)
     objs.append(create_mesh_obj("HammerMesh", bm_ham, mats["brass"], parent=hammer_node))
 
+    # --- D. CRITICAL CHILD NODE: Trigger (pivoted at upper frame hinge for Trigger.rotation.x) ---
+    trigger_node = create_empty("Trigger", gltf_loc=(0.0, -0.036, -0.008))
+    objs.append(trigger_node)
+    bm_trig = bmesh.new()
+    trig_pts = [
+        (0.0, 0.000, 0.000),
+        (0.0, -0.022, 0.004),
+        (0.0, -0.040, 0.012),
+        (0.0, -0.048, 0.020),
+    ]
+    bm_add_tube_along_points(bm_trig, trig_pts, [0.0054, 0.0050, 0.0044, 0.0036], segments=10)
+    objs.append(create_mesh_obj("TriggerMesh", bm_trig, mats["brass"], parent=trigger_node))
+
+    # --- E. MUZZLE ANCHOR for Godot muzzle flash / sparks / smoke ---
+    objs.append(create_empty("Muzzle", gltf_loc=(0.0, 0.048, 0.352)))
+
     return objs
+
+
+def _build_revolver_articulated_parts(
+    mats: dict,
+    cyl_loc=(0.0, 0.024, 0.012),
+    cyl_r: float = 0.0475,
+    cyl_len: float = 0.114,
+    hammer_loc=(0.0, 0.018, -0.095),
+    trigger_loc=(0.0, -0.036, -0.008),
+    muzzle_loc=(0.0, 0.048, 0.348),
+    part_scale: float = 1.0,
+) -> list:
+    """Build articulated Cylinder, Hammer, Trigger & Muzzle child nodes scaled cleanly to fit any revolver frame."""
+    objs = []
+    # Cylinder node (axis = local glTF Z)
+    cyl_node = create_empty("Cylinder", gltf_loc=cyl_loc)
+    objs.append(cyl_node)
+    bm_drum = bmesh.new()
+    half_l = cyl_len * 0.5
+    cham = 0.0035 * part_scale
+    drum_profile = [
+        (cyl_r - cham, -half_l), (cyl_r, -half_l + cham), (cyl_r, -half_l + cyl_len * 0.14),
+        (cyl_r, -half_l + cyl_len * 0.22), (cyl_r, 0.0), (cyl_r, half_l - cyl_len * 0.20),
+        (cyl_r, half_l - cyl_len * 0.10), (cyl_r - cham, half_l),
+    ]
+    segs = 72
+    rings = []
+    for r_base, hz in drum_profile:
+        flute_w = 0.0
+        if -half_l + cyl_len * 0.14 <= hz <= half_l - cyl_len * 0.10:
+            t = (hz - (-half_l + cyl_len * 0.14)) / max(1e-5, (half_l - cyl_len * 0.10) - (-half_l + cyl_len * 0.14))
+            flute_w = math.sin(t * math.pi) ** 0.35
+        ring = []
+        for i in range(segs):
+            ang = (i / segs) * math.tau
+            flute_groove = max(0.0, -math.cos(ang * 6.0)) ** 1.6
+            r = r_base - (cyl_r * 0.14) * flute_w * flute_groove
+            ring.append(bm_drum.verts.new(to_bl(r * math.cos(ang), r * math.sin(ang), hz)))
+        rings.append(ring)
+    for ri in range(len(rings) - 1):
+        r0, r1 = rings[ri], rings[ri + 1]
+        for i in range(segs):
+            ni = (i + 1) % segs
+            bm_drum.faces.new((r0[i], r0[ni], r1[ni], r1[i]))
+    bm_drum.faces.new(list(reversed(rings[0])))
+    bm_drum.faces.new(rings[-1])
+    bm_add_cylinder_gltf(bm_drum, cyl_r * 0.23, cyl_r * 0.23, cyl_len + 0.012 * part_scale, center_gltf=(0, 0, 0), rot_euler_gltf=(math.pi / 2, 0, 0), segments=14)
+    objs.append(create_mesh_obj("CylinderDrum", bm_drum, mats["blued_steel"], parent=cyl_node))
+
+    bm_chambers, bm_shells, bm_primers = bmesh.new(), bmesh.new(), bmesh.new()
+    chamber_orbit = cyl_r * 0.60
+    for i in range(6):
+        ang = (i / 6.0) * math.tau
+        cx_c, cy_c = chamber_orbit * math.cos(ang), chamber_orbit * math.sin(ang)
+        bm_add_cylinder_gltf(bm_chambers, cyl_r * 0.24, cyl_r * 0.24, cyl_len * 0.10, center_gltf=(cx_c, cy_c, half_l - cyl_len * 0.02), rot_euler_gltf=(math.pi / 2, 0, 0), segments=16)
+        bm_add_cylinder_gltf(bm_shells, cyl_r * 0.26, cyl_r * 0.26, cyl_len * 0.06, center_gltf=(cx_c, cy_c, -half_l - cyl_len * 0.02), rot_euler_gltf=(math.pi / 2, 0, 0), segments=16, bevel_caps=0.0008 * part_scale)
+        bm_add_cylinder_gltf(bm_primers, cyl_r * 0.09, cyl_r * 0.09, cyl_len * 0.03, center_gltf=(cx_c, cy_c, -half_l - cyl_len * 0.045), rot_euler_gltf=(math.pi / 2, 0, 0), segments=10)
+    objs.append(create_mesh_obj("CylinderChambers", bm_chambers, mats["bore_dark"], parent=cyl_node))
+    objs.append(create_mesh_obj("CylinderShellRims", bm_shells, mats["brass"], parent=cyl_node))
+    objs.append(create_mesh_obj("CylinderPrimers", bm_primers, mats["primer_copper"], parent=cyl_node))
+
+    # Hammer node
+    ps = part_scale
+    hammer_node = create_empty("Hammer", gltf_loc=hammer_loc)
+    objs.append(hammer_node)
+    bm_ham = bmesh.new()
+    bm_add_cylinder_gltf(bm_ham, 0.011 * ps, 0.011 * ps, 0.012 * ps, center_gltf=(0.0, 0.0, 0.0), rot_euler_gltf=(0.0, 0.0, math.pi / 2), segments=14)
+    bm_add_box_gltf(bm_ham, (0.011 * ps, 0.046 * ps, 0.018 * ps), center_gltf=(0.0, 0.023 * ps, 0.003 * ps), rot_euler_gltf=(-0.18, 0, 0), bevel=0.002 * ps)
+    bm_add_box_gltf(bm_ham, (0.010 * ps, 0.015 * ps, 0.018 * ps), center_gltf=(0.0, 0.039 * ps, 0.014 * ps), rot_euler_gltf=(0.25, 0, 0), bevel=0.0018 * ps)
+    spur_pts = [(0.0, 0.042 * ps, 0.002 * ps), (0.0, 0.052 * ps, -0.012 * ps), (0.0, 0.054 * ps, -0.026 * ps), (0.0, 0.050 * ps, -0.036 * ps)]
+    bm_add_tube_along_points(bm_ham, spur_pts, [0.0062 * ps, 0.0058 * ps, 0.0052 * ps, 0.0042 * ps], segments=10)
+    objs.append(create_mesh_obj("HammerMesh", bm_ham, mats["blued_steel"], parent=hammer_node))
+
+    # Trigger node
+    trigger_node = create_empty("Trigger", gltf_loc=trigger_loc)
+    objs.append(trigger_node)
+    bm_trig = bmesh.new()
+    trig_pts = [(0.0, 0.0, 0.0), (0.0, -0.018 * ps, 0.003 * ps), (0.0, -0.034 * ps, 0.010 * ps), (0.0, -0.041 * ps, 0.016 * ps)]
+    bm_add_tube_along_points(bm_trig, trig_pts, [0.0048 * ps, 0.0044 * ps, 0.0038 * ps, 0.0032 * ps], segments=10)
+    objs.append(create_mesh_obj("TriggerMesh", bm_trig, mats["satin_steel"], parent=trigger_node))
+
+    # Exact Muzzle anchor at barrel tip (+Z)
+    objs.append(create_empty("Muzzle", gltf_loc=muzzle_loc))
+    return objs
+
+
+# ---------------------------------------------------------------------------
+# 4B. HERO INTERIOR PROPS: BOMB_PROP & GOLD_PROP (Origin at base y=0, fits inside mystery_box)
+# ---------------------------------------------------------------------------
+
+def build_bomb_prop(mats: dict) -> list:
+    """Cast-iron round noir bomb with riveted brass band, skull crest, braided fuse & glowing FuseSpark (H ~ 0.145m)."""
+    objs = []
+    bm_iron = bmesh.new()
+    bm_brass = bmesh.new()
+    bm_fuse = bmesh.new()
+    bm_skull = bmesh.new()
+
+    # Slightly flattened bottom base pad so bomb rests stably on velvet at EXACT y = 0.000m
+    sphere_r = 0.054
+    sphere_cy = 0.052
+    bm_add_sphere_gltf(bm_iron, sphere_r, center_gltf=(0.0, sphere_cy, 0.0), scale_gltf=(1.0, 0.96, 1.0), segs=28, rings=18)
+    # Cast-iron foot ring touching y = 0.000m
+    bm_add_lathe(bm_iron, [(0.028, 0.000), (0.034, 0.005), (0.036, 0.014)], segments=24)
+
+    # Riveted antique brass equatorial band + 12 domed iron/brass rivets
+    band_prof = [
+        (sphere_r - 0.002, sphere_cy - 0.009),
+        (sphere_r + 0.0045, sphere_cy - 0.007),
+        (sphere_r + 0.0045, sphere_cy + 0.007),
+        (sphere_r - 0.002, sphere_cy + 0.009),
+    ]
+    bm_add_lathe(bm_brass, band_prof, segments=32, cap_bottom=False, cap_top=False)
+    for i in range(12):
+        a = (i / 12) * math.tau
+        bm_add_sphere_gltf(
+            bm_brass, 0.0036,
+            center_gltf=((sphere_r + 0.005) * math.cos(a), sphere_cy, (sphere_r + 0.005) * math.sin(a)),
+            segs=8, rings=5,
+        )
+
+    # Threaded heavy brass fuse collar turret on top (y = 0.098 .. 0.118m)
+    collar_prof = [
+        (0.026, 0.096), (0.025, 0.104), (0.019, 0.108),
+        (0.021, 0.114), (0.017, 0.118), (0.009, 0.118),
+    ]
+    bm_add_lathe(bm_brass, collar_prof, segments=22)
+
+    # Sculpted miniature bone-ivory skull emblem mounted on +Z front cheek
+    sz_f = sphere_r + 0.002
+    bm_add_sphere_gltf(bm_skull, 0.013, center_gltf=(0.0, sphere_cy + 0.016, sz_f - 0.004), scale_gltf=(1.05, 1.0, 0.45), segs=12, rings=8)
+    bm_add_box_gltf(bm_skull, (0.014, 0.009, 0.007), center_gltf=(0.0, sphere_cy + 0.004, sz_f - 0.002), bevel=0.002)
+    # Crossed bones behind skull
+    for ang in (0.62, -0.62):
+        bm_add_cylinder_gltf(bm_skull, 0.0026, 0.0026, 0.036, center_gltf=(0.0, sphere_cy + 0.010, sz_f - 0.005), rot_euler_gltf=(0.0, 0.0, ang), segments=8)
+
+    # Curved braided hemp fuse sweeping gracefully up & right (y = 0.114 .. 0.145m)
+    fuse_pts = [
+        (0.000, 0.114, 0.000),
+        (0.006, 0.128, 0.002),
+        (0.018, 0.140, 0.004),
+        (0.032, 0.144, 0.005),
+        (0.042, 0.138, 0.006),
+    ]
+    bm_add_tube_along_points(bm_fuse, fuse_pts, [0.0055, 0.0052, 0.0048, 0.0045, 0.0042], segments=10)
+
+    objs.append(create_mesh_obj("BombCastIronBody", bm_iron, mats["cast_iron"]))
+    objs.append(create_mesh_obj("BombBrassHardware", bm_brass, mats["brass"]))
+    objs.append(create_mesh_obj("BombHempFuse", bm_fuse, mats["hemp_fuse"]))
+    objs.append(create_mesh_obj("BombSkullCrest", bm_skull, mats["ivory_emblem"]))
+
+    # Articulated FuseTip anchor at tip of fuse so Godot mounts its animated crackling spark & light!
+    spark_node = create_empty("FuseTip", gltf_loc=(0.044, 0.137, 0.006))
+    objs.append(spark_node)
+    bm_sp = bmesh.new()
+    bm_add_sphere_gltf(bm_sp, 0.0055, center_gltf=(0.0, 0.0, 0.0), segs=10, rings=6)
+    objs.append(create_mesh_obj("FuseEmberTip", bm_sp, mats["bomb_spark"], parent=spark_node))
+    return objs
+
+
+def _bm_add_gold_ingot(bm: bmesh.types.BMesh, center_gltf, rot_y: float = 0.0, L: float = 0.092, W_bot: float = 0.042, W_top: float = 0.030, H: float = 0.026) -> None:
+    """Add a beveled trapezoidal cast 24K gold bullion bar resting with bottom at center_gltf.y."""
+    cx, cy, cz = center_gltf
+    temp = bmesh.new()
+    hl_b, hw_b = L * 0.5, W_bot * 0.5
+    hl_t, hw_t = (L - 0.012) * 0.5, W_top * 0.5
+    # Bottom 4 & top 4 vertices in Blender coords (x, y=-z, z=y)
+    vb = [
+        temp.verts.new(to_bl(-hl_b, 0.0, -hw_b)),
+        temp.verts.new(to_bl(hl_b, 0.0, -hw_b)),
+        temp.verts.new(to_bl(hl_b, 0.0, hw_b)),
+        temp.verts.new(to_bl(-hl_b, 0.0, hw_b)),
+    ]
+    vt = [
+        temp.verts.new(to_bl(-hl_t, H, -hw_t)),
+        temp.verts.new(to_bl(hl_t, H, -hw_t)),
+        temp.verts.new(to_bl(hl_t, H, hw_t)),
+        temp.verts.new(to_bl(-hl_t, H, hw_t)),
+    ]
+    temp.faces.new(list(reversed(vb)))
+    temp.faces.new(vt)
+    for i in range(4):
+        ni = (i + 1) % 4
+        temp.faces.new((vb[i], vb[ni], vt[ni], vt[i]))
+    bmesh.ops.bevel(temp, geom=list(temp.edges), offset=0.0028, segments=2, profile=0.5, affect="EDGES", clamp_overlap=True)
+    # Recessed mint stamp ridge on top
+    M = Matrix.Translation(to_bl(cx, cy, cz)) @ Euler((0.0, 0.0, rot_y), "XYZ").to_matrix().to_4x4()
+    bmesh.ops.transform(temp, matrix=M, verts=temp.verts)
+    temp.verts.ensure_lookup_table()
+    vmap = {v.index: bm.verts.new(v.co) for v in temp.verts}
+    for f in temp.faces:
+        try:
+            bm.faces.new([vmap[v.index] for v in f.verts])
+        except ValueError:
+            pass
+    temp.free()
+
+
+def build_gold_prop(mats: dict) -> list:
+    """Stacked gleaming vintage gold bullion bar pyramid + milled sovereign coins (base y=0, ~0.165m W x 0.088m H)."""
+    objs = []
+    bm_gold = bmesh.new()
+    bm_stamp = bmesh.new()
+
+    # Bottom tier: 3 heavy bars side-by-side resting cleanly at y = 0.000m
+    for idx, oz in enumerate((-0.044, 0.0, 0.044)):
+        _bm_add_gold_ingot(bm_gold, (0.002 * (idx - 1), 0.000, oz), rot_y=(idx - 1) * 0.04)
+    # Middle tier: 2 bars resting on bottom tier (y = 0.0255m)
+    _bm_add_gold_ingot(bm_gold, (-0.004, 0.0255, -0.022), rot_y=0.05)
+    _bm_add_gold_ingot(bm_gold, (0.004, 0.0255, 0.022), rot_y=-0.04)
+    # Top hero crown bar angled dramatically (y = 0.051m -> top at y = 0.077m)
+    _bm_add_gold_ingot(bm_gold, (0.0, 0.051, 0.0), rot_y=0.14)
+    # Embossed mint crest medallion on top bullion bar
+    bm_add_cylinder_gltf(bm_stamp, 0.010, 0.009, 0.003, center_gltf=(0.0, 0.078, 0.0), segments=16)
+
+    # 8 thick gleaming vintage gold sovereign coins stacked & scattered around the pyramid base
+    coin_specs = [
+        (-0.068, 0.003, 0.032), (-0.068, 0.009, 0.032), (-0.067, 0.015, 0.033),
+        (0.068, 0.003, -0.024), (0.068, 0.009, -0.024),
+        (0.064, 0.003, 0.028), (-0.062, 0.003, -0.034), (0.008, 0.003, 0.072),
+    ]
+    for cx, cy, cz in coin_specs:
+        bm_add_cylinder_gltf(bm_gold, 0.0145, 0.0145, 0.0055, center_gltf=(cx, cy, cz), segments=20, bevel_caps=0.001)
+
+    objs.append(create_mesh_obj("GoldBullionStack", bm_gold, mats["bullion_gold"]))
+    objs.append(create_mesh_obj("GoldMintStamp", bm_stamp, mats["brass"]))
+    return objs
+
+
+def build_gold_coin(mats: dict) -> list:
+    """
+    Chunky 1920s speakeasy gold casino medallion coin (`gold_coin.glb`):
+      - Centered symmetrically at (0, 0, 0) for wobble-free mid-air spinning!
+      - Diameter = 0.044m (R = 0.022m), thickness = 0.006m (Y in [-0.0030, +0.0030]).
+      - 64-reed milled rim with 45-deg beveled chamfers, recessed obverse/reverse fields,
+        sculpted raised beaded ring & faceted 8-point Art-Deco sunburst star emblem on BOTH faces!
+      - Rich brushed metallic gold PBR (Metallic ~0.93, Roughness ~0.22) catching overhead pendant spotlight.
+    """
+    R = 0.0220
+    half_t = 0.0030
+    dish_y = 0.0022
+
+    bm = bmesh.new()
+
+    # 1. Main Coin Body with 64 Crisp Milled Rim Flutes, Beveled Rim Chamfers & Recessed Both Faces
+    profile = [
+        (0.0008, -dish_y),
+        (0.0176, -dish_y),
+        (0.0185, -half_t),
+        (0.0205, -half_t),
+        (0.02165, -0.00205),
+        (0.02165, -0.0010),
+        (0.02165, 0.0),
+        (0.02165, +0.0010),
+        (0.02165, +0.00205),
+        (0.0205, +half_t),
+        (0.0185, +half_t),
+        (0.0176, +dish_y),
+        (0.0008, +dish_y),
+    ]
+    bm_add_lathe(
+        bm,
+        profile,
+        segments=128,
+        center_gltf=(0.0, 0.0, 0.0),
+        axis="Y",
+        cap_bottom=True,
+        cap_top=True,
+        flute_count=64,
+        flute_amp=0.00035,
+        flute_y_range=(-0.00205, +0.00205),
+        uv_cylindrical=False,
+    )
+
+    # 2. Raised Inner Bezel Ring, 32 Sculpted Gold Perimeter Beads & Faceted 8-Point Art-Deco Star on BOTH Faces!
+    for sign in (+1.0, -1.0):
+        # 2a. Raised chamfered inner ring (r = 0.0114..0.0128)
+        y0 = sign * (dish_y - 0.00005)
+        y1 = sign * (dish_y + 0.00055)
+        ring_prof = [
+            (0.0113, y0),
+            (0.0117, y1),
+            (0.0125, y1),
+            (0.0129, y0),
+        ]
+        if sign < 0:
+            ring_prof = list(reversed(ring_prof))
+        bm_add_lathe(
+            bm,
+            ring_prof,
+            segments=48,
+            center_gltf=(0.0, 0.0, 0.0),
+            axis="Y",
+            cap_bottom=False,
+            cap_top=False,
+        )
+
+        # 2b. 32 embossed gold beads framing the recessed casino medallion field (r = 0.0150m)
+        n_beads = 32
+        r_bead_ring = 0.0150
+        for bi in range(n_beads):
+            ang = (bi / n_beads) * math.tau
+            bx = r_bead_ring * math.cos(ang)
+            bz = r_bead_ring * math.sin(ang)
+            bm_add_sphere_gltf(
+                bm,
+                radius=0.00088,
+                center_gltf=(bx, sign * (dish_y + 0.00005), bz),
+                scale_gltf=(1.0, 0.62, 1.0),
+                segs=8,
+                rings=5,
+            )
+
+        # 2c. Faceted 3D 8-Point Art-Deco Sunburst Star Emblem (proud central diamond peak catching sharp glints!)
+        n_pts = 8
+        r_outer = 0.0104
+        r_inner = 0.0042
+        y_base = sign * (dish_y - 0.00005)
+        y_ridge = sign * (dish_y + 0.00062)
+        y_apex = sign * (half_t + 0.00005)
+
+        v_apex = bm.verts.new(to_bl(0.0, y_apex, 0.0))
+        v_outer_top = []
+        v_outer_bot = []
+        v_inner_top = []
+        v_inner_bot = []
+        for si in range(n_pts):
+            a_out = (si / n_pts) * math.tau
+            a_in = ((si + 0.5) / n_pts) * math.tau
+            v_outer_top.append(bm.verts.new(to_bl(r_outer * 0.88 * math.cos(a_out), y_ridge, r_outer * 0.88 * math.sin(a_out))))
+            v_outer_bot.append(bm.verts.new(to_bl(r_outer * math.cos(a_out), y_base, r_outer * math.sin(a_out))))
+            v_inner_top.append(bm.verts.new(to_bl(r_inner * 0.90 * math.cos(a_in), y_ridge * 0.96, r_inner * 0.90 * math.sin(a_in))))
+            v_inner_bot.append(bm.verts.new(to_bl(r_inner * math.cos(a_in), y_base, r_inner * math.sin(a_in))))
+
+        for si in range(n_pts):
+            s_prev = (si - 1) % n_pts
+            tris_and_quads = [
+                (v_apex, v_inner_top[s_prev], v_outer_top[si]),
+                (v_apex, v_outer_top[si], v_inner_top[si]),
+                (v_inner_top[s_prev], v_inner_bot[s_prev], v_outer_bot[si], v_outer_top[si]),
+                (v_outer_top[si], v_outer_bot[si], v_inner_bot[si], v_inner_top[si]),
+            ]
+            for verts in tris_and_quads:
+                try:
+                    bm.faces.new(verts if sign > 0 else list(reversed(verts)))
+                except ValueError:
+                    pass
+
+    # Assign clean planar UVs on obverse/reverse faces and cylindrical UVs on milled edge
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    uv_layer = bm.loops.layers.uv.verify()
+    for f in bm.faces:
+        # In Blender Z-up, glTF Y is Blender Z!
+        if abs(f.normal.z) >= 0.45:
+            for lp in f.loops:
+                co = lp.vert.co  # Blender (gx, -gz, gy)
+                u = 0.5 + co.x / (2.0 * R)
+                v = 0.5 + (-co.y) / (2.0 * R)
+                lp[uv_layer].uv = (max(0.0, min(1.0, u)), max(0.0, min(1.0, v)))
+        else:
+            for lp in f.loops:
+                co = lp.vert.co
+                ang = math.atan2(-co.y, co.x)
+                u = (ang / math.tau) % 1.0
+                v = 0.88 + 0.10 * ((co.z + half_t) / max(1e-5, 2.0 * half_t))
+                lp[uv_layer].uv = (u, max(0.0, min(1.0, v)))
+
+    coin_obj = create_mesh_obj("GoldCasinoCoin", bm, mats["gold_coin_mat"], smooth=True)
+    return [coin_obj]
 
 
 # ---------------------------------------------------------------------------
@@ -1861,73 +2556,314 @@ def build_wall_sconce(mats: dict) -> list:
 # ---------------------------------------------------------------------------
 
 def build_whiskey_glass(mats: dict) -> list:
+    """
+    Precision Blender-sculpted diamond-cut crystal lowball rocks tumbler (y = 0..0.115m,
+    centered at base y = 0) resting on an ornate concentric-grooved antique brass coaster,
+    with translucent warm amber bourbon (meniscus) and 2 beveled chamfered crystal ice cubes!
+    """
     objs = []
 
-    # 1. Engraved Antique Brass Coaster (y = 0.000..0.009m, r = 0.064m)
+    # 1. Ornate Concentric-Grooved Antique Brass Coaster (y = 0.000..0.0085m, r = 0.056m)
     bm_coaster = bmesh.new()
     coaster_prof = [
-        (0.062, 0.000), (0.064, 0.002), (0.064, 0.008), (0.059, 0.009), (0.055, 0.006),
+        (0.053, 0.0000),
+        (0.056, 0.0018),
+        (0.056, 0.0072),
+        (0.0545, 0.0085),
+        (0.0515, 0.0085),
+        (0.0495, 0.0066),
+        (0.0465, 0.0068),
+        (0.0450, 0.0058),
+        (0.0425, 0.0066),
+        (0.0405, 0.0065),
     ]
-    bm_add_lathe(bm_coaster, coaster_prof, segments=36, cap_bottom=True, cap_top=False)
-    # Planar UV-mapped engraved top medallion disc at y = 0.0065
-    segs = 36
-    r_disc = 0.056
+    bm_add_lathe(bm_coaster, coaster_prof, segments=48, cap_bottom=True, cap_top=False)
+    # Planar UV-mapped engraved top medallion disc at y = 0.0065m
+    segs = 48
+    r_disc = 0.041
     cv = bm_coaster.verts.new(to_bl(0.0, 0.0065, 0.0))
-    ring = [bm_coaster.verts.new(to_bl(r_disc * math.cos(i / segs * math.tau), 0.0065, r_disc * math.sin(i / segs * math.tau))) for i in range(segs)]
-    uv_l = bm_coaster.loops.layers.uv.verify()
+    ring_c = [bm_coaster.verts.new(to_bl(r_disc * math.cos(i / segs * math.tau), 0.0065, r_disc * math.sin(i / segs * math.tau))) for i in range(segs)]
+    uv_c = bm_coaster.loops.layers.uv.verify()
     for i in range(segs):
         ni = (i + 1) % segs
-        f = bm_coaster.faces.new((cv, ring[i], ring[ni]))
+        f = bm_coaster.faces.new((cv, ring_c[i], ring_c[ni]))
         for lp in f.loops:
             co = lp.vert.co
-            lp[uv_l].uv = (0.5 + co.x / (2 * r_disc), 0.5 + co.y / (2 * r_disc))
+            lp[uv_c].uv = (0.5 + co.x / (2.0 * r_disc), 0.5 + co.y / (2.0 * r_disc))
+    # Assign clean planar UVs to coaster rim/grooves too
+    for f in bm_coaster.faces:
+        for lp in f.loops:
+            if lp[uv_c].uv.length < 1e-6:
+                co = lp.vert.co
+                lp[uv_c].uv = (0.5 + co.x / 0.114, 0.5 + co.y / 0.114)
     objs.append(create_mesh_obj("BrassCoaster", bm_coaster, mats["coaster_brass"]))
 
-    # 2. Cut-Crystal Faceted Rocks Tumbler (y = 0.0065..0.115m)
-    # 12 crisp cut-crystal facets around lower 2/3, smooth circular rim at top, hollow interior!
+    # 2. Diamond-Cut Crystal Lowball Rocks Tumbler (y = 0.0065..0.1150m, heavy crystal sham base!)
+    # Outer wall features 16-column x 4-tier staggered diamond-cut crystal facets on the lower half
+    # (y = 0.014..0.070m, crisp flat-shaded diamond facets catching specular sparkle!) +
+    # horizontal cut-ring belt at y = 0.072..0.075m + smooth rounded drinking lip at y = 0.115m.
     bm_glass = bmesh.new()
-    # Outer + inner profile loop (closed solid glass shell with thick crystal base!)
-    glass_prof = [
-        (0.036, 0.0065),
-        (0.039, 0.009),
-        (0.041, 0.028),
-        (0.043, 0.058),
-        (0.0445, 0.088),
-        (0.0460, 0.113),
-        (0.0445, 0.115),  # rounded top drinking lip (exact height = 0.115m)
-        (0.0422, 0.113),
-        (0.0405, 0.086),
-        (0.0385, 0.055),
-        (0.0355, 0.025),  # thick 1.85cm crystal base!
-    ]
-    bm_add_lathe(
-        bm_glass,
-        glass_prof,
-        segments=24,
-        cap_bottom=True,
-        cap_top=True,
-        flute_count=12,
-        flute_amp=0.0018,
-        flute_y_range=(0.012, 0.082),
-    )
-    objs.append(create_mesh_obj("CrystalTumbler", bm_glass, mats["crystal_glass"]))
+    n_seg = 32  # 16 alternating apex/valley diamond columns around circumference
 
-    # 3. Glowing Amber Bourbon inside glass (y = 0.025..0.068m) with meniscus
+    # (r_base, y, facet_amp, phase_shift, is_facet_zone)
+    outer_rings_spec = [
+        (0.0345, 0.0065, 0.0000, 0, False),  # recessed optical base bottom edge
+        (0.0372, 0.0090, 0.0000, 0, False),  # heavy beveled base chamfer
+        (0.0384, 0.0135, 0.0000, 0, False),  # base cut shoulder
+        (0.0392, 0.0215, 0.0020, 0, True),   # diamond tier 1 apex
+        (0.0398, 0.0295, 0.0021, 1, True),   # diamond tier 2 staggered apex
+        (0.0405, 0.0375, 0.0022, 0, True),   # diamond tier 3 apex
+        (0.0411, 0.0455, 0.0022, 1, True),   # diamond tier 4 staggered apex
+        (0.0417, 0.0535, 0.0021, 0, True),   # diamond tier 5 apex
+        (0.0422, 0.0615, 0.0018, 1, True),   # diamond tier 6 staggered apex
+        (0.0426, 0.0690, 0.0000, 0, False),  # upper diamond miter termination
+        (0.0419, 0.0715, 0.0000, 0, False),  # horizontal decorative cut-ring groove
+        (0.0428, 0.0745, 0.0000, 0, False),  # smooth upper wall start
+        (0.0436, 0.0940, 0.0000, 0, False),  # smooth tapered upper band
+        (0.0445, 0.1125, 0.0000, 0, False),  # outer drinking rim curve
+        (0.0438, 0.1146, 0.0000, 0, False),  # rounded crystal top lip
+        (0.0428, 0.1150, 0.0000, 0, False),  # exact y = 0.1150m lip crown
+        (0.0416, 0.1144, 0.0000, 0, False),  # inner drinking rim curve
+        (0.0408, 0.1120, 0.0000, 0, False),  # inner wall top
+        (0.0398, 0.0880, 0.0000, 0, False),  # inner wall upper
+        (0.0384, 0.0580, 0.0000, 0, False),  # inner wall mid
+        (0.0364, 0.0300, 0.0000, 0, False),  # inner cavity curve
+        (0.0338, 0.0260, 0.0000, 0, False),  # thick 1.95cm heavy solid crystal sham floor!
+    ]
+
+    v_rings = []
+    for r_b, y_h, f_amp, ph, is_f in outer_rings_spec:
+        ring = []
+        for i in range(n_seg):
+            ang = (i / n_seg) * math.tau
+            # Alternating +1 / -1 diamond ridge & V-cut miter valley
+            r_off = f_amp * (1.0 if ((i + ph) % 2 == 0) else -0.85) if f_amp > 0.0 else 0.0
+            r = r_b + r_off
+            ring.append(bm_glass.verts.new(to_bl(r * math.cos(ang), y_h, r * math.sin(ang))))
+        v_rings.append((ring, is_f, y_h))
+
+    for ri in range(len(v_rings) - 1):
+        r0, fz0, y0 = v_rings[ri]
+        r1, fz1, y1 = v_rings[ri + 1]
+        is_diamond_band = fz0 or fz1
+        for i in range(n_seg):
+            ni = (i + 1) % n_seg
+            if is_diamond_band:
+                # Split quad along true diamond ridge diagonal for razor-sharp cut crystal facets!
+                ph0 = outer_rings_spec[ri][3]
+                if (i + ph0) % 2 == 0:
+                    f_a = bm_glass.faces.new((r0[i], r0[ni], r1[ni]))
+                    f_b = bm_glass.faces.new((r0[i], r1[ni], r1[i]))
+                else:
+                    f_a = bm_glass.faces.new((r0[i], r0[ni], r1[i]))
+                    f_b = bm_glass.faces.new((r0[ni], r1[ni], r1[i]))
+                f_a.smooth = False
+                f_b.smooth = False
+            else:
+                f = bm_glass.faces.new((r0[i], r0[ni], r1[ni], r1[i]))
+                f.smooth = True
+
+    # Cap bottom crystal base (recessed slightly at center) & heavy sham floor inside
+    vb_ctr = bm_glass.verts.new(to_bl(0.0, 0.0072, 0.0))
+    for i in range(n_seg):
+        ni = (i + 1) % n_seg
+        f = bm_glass.faces.new((vb_ctr, v_rings[0][0][ni], v_rings[0][0][i]))
+        f.smooth = True
+    vt_ctr = bm_glass.verts.new(to_bl(0.0, 0.0252, 0.0))
+    for i in range(n_seg):
+        ni = (i + 1) % n_seg
+        f = bm_glass.faces.new((vt_ctr, v_rings[-1][0][i], v_rings[-1][0][ni]))
+        f.smooth = True
+
+    bmesh.ops.recalc_face_normals(bm_glass, faces=bm_glass.faces)
+    glass_mesh = bpy.data.meshes.new("CrystalTumbler")
+    bm_glass.to_mesh(glass_mesh)
+    bm_glass.free()
+    glass_obj = bpy.data.objects.new("CrystalTumbler", glass_mesh)
+    link_obj(glass_obj)
+    glass_mesh.materials.append(mats["crystal_glass"])
+    objs.append(glass_obj)
+
+    # 3. Rich Translucent Warm Amber Bourbon Liquid (y = 0.0265..0.0705m) with realistic concave meniscus!
     bm_liq = bmesh.new()
     liq_prof = [
-        (0.0345, 0.026),
-        (0.0372, 0.050),
-        (0.0388, 0.067),
-        (0.0360, 0.065),  # subtle concave meniscus
+        (0.0328, 0.0266),
+        (0.0354, 0.0320),
+        (0.0372, 0.0520),
+        (0.0381, 0.0680),
+        (0.0383, 0.0706),  # capillary meniscus climbing inner glass rim
+        (0.0365, 0.0688),
+        (0.0310, 0.0678),
+        (0.0180, 0.0674),
     ]
-    bm_add_lathe(bm_liq, liq_prof, segments=28, cap_bottom=True, cap_top=True)
+    bm_add_lathe(bm_liq, liq_prof, segments=36, cap_bottom=True, cap_top=True)
     objs.append(create_mesh_obj("BourbonLiquid", bm_liq, mats["bourbon_liquid"]))
 
-    # 4. Two Tilted Beveled Ice Cubes floating in the bourbon!
+    # 4. Two Beveled Chamfered Translucent Crystal Ice Cubes Floating Naturally Tilted in Bourbon!
     bm_ice = bmesh.new()
-    bm_add_box_gltf(bm_ice, (0.025, 0.025, 0.025), center_gltf=(-0.010, 0.058, -0.008), rot_euler_gltf=(0.32, 0.48, 0.22), bevel=0.0045, bevel_segs=2)
-    bm_add_box_gltf(bm_ice, (0.023, 0.023, 0.023), center_gltf=(0.013, 0.062, 0.010), rot_euler_gltf=(-0.28, -0.62, 0.40), bevel=0.0045, bevel_segs=2)
+    bm_add_box_gltf(
+        bm_ice,
+        (0.0245, 0.0245, 0.0245),
+        center_gltf=(-0.0105, 0.0605, -0.0075),
+        rot_euler_gltf=(0.30, 0.46, 0.24),
+        bevel=0.0048,
+        bevel_segs=3,
+    )
+    bm_add_box_gltf(
+        bm_ice,
+        (0.0225, 0.0225, 0.0225),
+        center_gltf=(0.0125, 0.0635, 0.0095),
+        rot_euler_gltf=(-0.26, -0.60, 0.38),
+        bevel=0.0046,
+        bevel_segs=3,
+    )
     objs.append(create_mesh_obj("IceCubes", bm_ice, mats["ice_cube"]))
+    return objs
+
+
+# ---------------------------------------------------------------------------
+# 7B. HERO LIT CIGAR (Origin (0,0,0) at finger-pinch center, length 0.135m along +Z)
+# ---------------------------------------------------------------------------
+
+def build_lit_cigar(mats: dict) -> list:
+    """
+    Hero hand-rolled Maduro cigar (`lit_cigar.glb`):
+      - Origin (0, 0, 0) at finger-pinch center
+      - Total length 0.135m along +Z: rounded mouthpiece at z = -0.058m, glowing ember tip at z = +0.077m
+      - Procedural normal-mapped dark Maduro tobacco wrapper (`CigarTobaccoMat`)
+      - Embossed crimson-and-gold Art-Deco cigar band (`CigarBandMat`)
+      - Jagged layered light-gray flaky ash (`CigarAshMat`)
+      - Recessed glowing orange-red incandescent ember cone (`EmberTip` child mesh at z = +0.072m
+        with `CigarEmberMat` emission so Godot can pulse it on inhale & anchor smoke/light!)
+    """
+    objs = []
+
+    # 1. Dark Maduro Tobacco Wrapper Body (z = -0.058m .. +0.057m, radius ~0.0096m)
+    bm_wrap = bmesh.new()
+    wrap_prof = [
+        (0.0022, -0.0580),
+        (0.0056, -0.0568),
+        (0.0080, -0.0535),
+        (0.0091, -0.0475),
+        (0.0095, -0.0360),
+        (0.0096, -0.0140),
+        (0.0096, +0.0000),  # exact finger-pinch center (0, 0, 0)
+        (0.0096, +0.0240),
+        (0.0095, +0.0460),
+        (0.0094, +0.0565),
+        (0.0088, +0.0575),
+    ]
+    bm_add_lathe(bm_wrap, wrap_prof, segments=32, axis="Z", cap_bottom=True, cap_top=True, uv_cylindrical=True)
+    objs.append(create_mesh_obj("CigarWrapper", bm_wrap, mats["hero_cigar_tobacco"]))
+
+    # 2. Embossed Crimson-and-Gold Art-Deco Cigar Band (z = -0.033m .. -0.014m)
+    bm_band = bmesh.new()
+    band_prof = [
+        (0.00955, -0.0332),
+        (0.01015, -0.0324),  # raised beveled gold trim lip
+        (0.01005, -0.0308),
+        (0.01002, -0.0235),
+        (0.01005, -0.0162),
+        (0.01015, -0.0146),  # raised beveled gold trim lip
+        (0.00955, -0.0138),
+    ]
+    # Rotate seam so u=0.5 medallion crest faces +Y (top of cigar!)
+    n_bseg = 36
+    uv_b = bm_band.loops.layers.uv.verify()
+    z_min_b, z_max_b = -0.0332, -0.0138
+    b_rings = []
+    for r_b, z_b in band_prof:
+        ring = []
+        for i in range(n_bseg):
+            # i = n_bseg/2 -> ang = +pi/2 -> (0, +r) = +Y top!
+            ang = ((i / n_bseg) - 0.25) * math.tau
+            # Subtle embossed oval swell at top crest (ang ~ +pi/2, z ~ -0.0235)
+            d_top = math.sin(ang)
+            crest_bump = 0.00055 * max(0.0, d_top) ** 4 * math.exp(-((z_b + 0.0235) / 0.0062) ** 2)
+            r = r_b + crest_bump
+            ring.append(bm_band.verts.new(to_bl(r * math.cos(ang), r * math.sin(ang), z_b)))
+        b_rings.append((ring, (z_b - z_min_b) / (z_max_b - z_min_b)))
+    for ri in range(len(b_rings) - 1):
+        r0, v0 = b_rings[ri]
+        r1, v1 = b_rings[ri + 1]
+        for i in range(n_bseg):
+            ni = (i + 1) % n_bseg
+            f = bm_band.faces.new((r0[i], r0[ni], r1[ni], r1[i]))
+            u0, u1 = i / n_bseg, (i + 1) / n_bseg
+            f.loops[0][uv_b].uv = (u0, v0)
+            f.loops[1][uv_b].uv = (u1, v0)
+            f.loops[2][uv_b].uv = (u1, v1)
+            f.loops[3][uv_b].uv = (u0, v1)
+    objs.append(create_mesh_obj("CigarBand", bm_band, mats["hero_cigar_band"]))
+
+    # 3. Jagged Layered Light-Gray Flaky Ash Cylinder with Recessed Crater Rim (z = +0.0560 .. +0.0725m)
+    bm_ash = bmesh.new()
+    n_aseg = 28
+    uv_a = bm_ash.loops.layers.uv.verify()
+    ash_stations = [
+        (0.0093, 0.0558, 0.0000),  # charred collar overlap
+        (0.0095, 0.0582, 0.0003),  # flaky ash ridge 1
+        (0.0090, 0.0608, 0.0005),  # ash crack trough 1
+        (0.0094, 0.0636, 0.0006),  # flaky ash ridge 2
+        (0.0088, 0.0666, 0.0007),  # ash crack trough 2
+        (0.0091, 0.0695, 0.0008),  # flaky ash ridge 3
+        (0.0083, 0.0722, 0.0009),  # jagged outer ash rim
+        (0.0068, 0.0710, 0.0004),  # recessed ash crater lip exposing glowing ember cone!
+    ]
+    a_rings = []
+    for si, (r_b, z_b, jag) in enumerate(ash_stations):
+        ring = []
+        v_c = si / (len(ash_stations) - 1)
+        for i in range(n_aseg):
+            ang = (i / n_aseg) * math.tau
+            # Deterministic organic jagged ash flake undulations
+            w_r = jag * (0.55 * math.sin(ang * 5.0 + si * 1.7) + 0.45 * math.cos(ang * 9.0 - si * 2.3))
+            w_z = jag * 1.35 * (0.60 * math.cos(ang * 4.0 + si * 1.1) + 0.40 * math.sin(ang * 7.0)) if si >= 4 else 0.0
+            r = max(0.004, r_b + w_r)
+            ring.append(bm_ash.verts.new(to_bl(r * math.cos(ang), r * math.sin(ang), z_b + w_z)))
+        a_rings.append((ring, v_c))
+    for ri in range(len(a_rings) - 1):
+        r0, v0 = a_rings[ri]
+        r1, v1 = a_rings[ri + 1]
+        for i in range(n_aseg):
+            ni = (i + 1) % n_aseg
+            f = bm_ash.faces.new((r0[i], r0[ni], r1[ni], r1[i]))
+            u0, u1 = i / n_aseg, (i + 1) / n_aseg
+            f.loops[0][uv_a].uv = (u0, v0)
+            f.loops[1][uv_a].uv = (u1, v0)
+            f.loops[2][uv_a].uv = (u1, v1)
+            f.loops[3][uv_a].uv = (u0, v1)
+    objs.append(create_mesh_obj("CigarAsh", bm_ash, mats["hero_cigar_ash"]))
+
+    # 4. Recessed Glowing Orange-Red Incandescent Ember Cone (`EmberTip` child mesh at z = +0.072m!)
+    # Positioned cleanly at (0, 0, +0.072m) with local geometry spanning [-0.004..+0.005m] -> tip at z = +0.077m (total length = 0.135m!)
+    bm_emb = bmesh.new()
+    n_eseg = 20
+    emb_stations = [
+        (0.0074, -0.0045),
+        (0.0070, -0.0012),
+        (0.0058, +0.0020),
+        (0.0036, +0.0042),
+        (0.0010, +0.0050),  # incandescent tip at world z = 0.072 + 0.005 = +0.077m!
+    ]
+    e_rings = []
+    for si, (r_b, z_l) in enumerate(emb_stations):
+        ring = []
+        for i in range(n_eseg):
+            ang = (i / n_eseg) * math.tau
+            j_r = 0.00045 * math.sin(ang * 5.0 + si * 2.1) if si < 4 else 0.0
+            r = max(0.0005, r_b + j_r)
+            ring.append(bm_emb.verts.new(to_bl(r * math.cos(ang), r * math.sin(ang), z_l)))
+        e_rings.append(ring)
+    for ri in range(len(e_rings) - 1):
+        r0, r1 = e_rings[ri], e_rings[ri + 1]
+        for i in range(n_eseg):
+            ni = (i + 1) % n_eseg
+            bm_emb.faces.new((r0[i], r0[ni], r1[ni], r1[i]))
+    bm_emb.faces.new(e_rings[-1])
+    ember_obj = create_mesh_obj("EmberTip", bm_emb, mats["hero_cigar_ember"])
+    ember_obj.location = to_bl(0.0, 0.0, 0.072)
+    objs.append(ember_obj)
     return objs
 
 
@@ -2181,6 +3117,612 @@ def build_bottle_wine(mats: dict) -> list:
 
 
 # ---------------------------------------------------------------------------
+# Tripo3D Raw GLB Ingestion, Decimation, Orientation & Articulation Pipeline
+# ---------------------------------------------------------------------------
+
+def _mesh_world_bounds_gltf(obj: bpy.types.Object):
+    """Return (min_gltf, max_gltf) of a Blender mesh object in glTF Y-up coordinates."""
+    # Blender (bx, by, bz) -> glTF (bx, bz, -by)
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    eval_obj = obj.evaluated_get(depsgraph)
+    mesh = eval_obj.to_mesh()
+    mw = obj.matrix_world
+    gmin = [1e9, 1e9, 1e9]
+    gmax = [-1e9, -1e9, -1e9]
+    for v in mesh.vertices:
+        w = mw @ v.co
+        gx, gy, gz = w.x, w.z, -w.y
+        if gx < gmin[0]: gmin[0] = gx
+        if gy < gmin[1]: gmin[1] = gy
+        if gz < gmin[2]: gmin[2] = gz
+        if gx > gmax[0]: gmax[0] = gx
+        if gy > gmax[1]: gmax[1] = gy
+        if gz > gmax[2]: gmax[2] = gz
+    eval_obj.to_mesh_clear()
+    return Vector(gmin), Vector(gmax)
+
+
+def _apply_obj_transform(obj: bpy.types.Object) -> None:
+    bpy.ops.object.select_all(action="DESELECT")
+    obj.select_set(True)
+    bpy.context.view_layer.objects.active = obj
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+
+
+def _decimate_obj(obj: bpy.types.Object, target_tris: int) -> None:
+    """Cleanly decimate high-poly Tripo mesh to game-ready tri budget while preserving UVs."""
+    if obj.type != "MESH" or target_tris <= 0:
+        return
+    # Estimate current tris
+    mesh = obj.data
+    cur_tris = sum(max(1, len(p.vertices) - 2) for p in mesh.polygons)
+    if cur_tris <= int(target_tris * 1.15):
+        return
+    ratio = max(0.05, min(0.95, target_tris / float(cur_tris)))
+    mod = obj.modifiers.new("TripoDecimate", "DECIMATE")
+    mod.decimate_type = "COLLAPSE"
+    mod.ratio = ratio
+    mod.use_collapse_triangulate = True
+    apply_all_modifiers(obj)
+    set_smooth(obj)
+
+
+def _tune_tripo_materials(
+    obj: bpy.types.Object,
+    name_prefix: str = "TripoProp",
+    metallic_scale: float = None,
+    metallic_min: float = None,
+    roughness_scale: float = None,
+    roughness_clamp: tuple = None,
+    coat_weight: float = 0.0,
+    coat_roughness: float = 0.12,
+    alpha_override: float = None,
+    emission_boost: tuple = None,
+    strip_keywords: bool = False,
+) -> None:
+    """Calibrate Principled BSDF materials on an imported Tripo GLB for gritty speakeasy PBR."""
+    if obj.type != "MESH":
+        return
+    for idx, mat in enumerate(obj.data.materials):
+        if mat is None:
+            continue
+        if strip_keywords:
+            mat.name = f"{name_prefix}_Mat_{idx}"
+        else:
+            mat.name = f"{name_prefix}_{mat.name}"
+        if not mat.use_nodes or mat.node_tree is None:
+            continue
+        nt = mat.node_tree
+        bsdf = None
+        for n in nt.nodes:
+            if n.type == "BSDF_PRINCIPLED":
+                bsdf = n
+                break
+        if bsdf is None:
+            continue
+
+        # Metallic tuning
+        m_inp = bsdf.inputs.get("Metallic")
+        if m_inp is not None and not m_inp.is_linked:
+            val = float(m_inp.default_value)
+            if metallic_scale is not None:
+                val = max(0.0, min(1.0, val * metallic_scale))
+            if metallic_min is not None:
+                val = max(val, metallic_min)
+            m_inp.default_value = val
+        elif m_inp is not None and m_inp.is_linked and metallic_min is not None and metallic_min > 0.7:
+            # Boost metallic texture via math clamp/max if needed (e.g. gold bars)
+            link = m_inp.links[0]
+            from_sock = link.from_socket
+            nt.links.remove(link)
+            math_n = nt.nodes.new("ShaderNodeMath")
+            math_n.operation = "MAXIMUM"
+            math_n.inputs[1].default_value = metallic_min
+            nt.links.new(from_sock, math_n.inputs[0])
+            nt.links.new(math_n.outputs["Value"], m_inp)
+
+        # Roughness tuning
+        r_inp = bsdf.inputs.get("Roughness")
+        if r_inp is not None:
+            if not r_inp.is_linked:
+                val = float(r_inp.default_value)
+                if roughness_scale is not None:
+                    val *= roughness_scale
+                if roughness_clamp is not None:
+                    val = max(roughness_clamp[0], min(roughness_clamp[1], val))
+                r_inp.default_value = max(0.04, min(0.98, val))
+            elif roughness_scale is not None or roughness_clamp is not None:
+                link = r_inp.links[0]
+                from_sock = link.from_socket
+                nt.links.remove(link)
+                cur = from_sock
+                if roughness_scale is not None:
+                    mul = nt.nodes.new("ShaderNodeMath")
+                    mul.operation = "MULTIPLY"
+                    mul.inputs[1].default_value = roughness_scale
+                    nt.links.new(cur, mul.inputs[0])
+                    cur = mul.outputs["Value"]
+                if roughness_clamp is not None:
+                    cl = nt.nodes.new("ShaderNodeClamp")
+                    cl.inputs["Min"].default_value = roughness_clamp[0]
+                    cl.inputs["Max"].default_value = roughness_clamp[1]
+                    nt.links.new(cur, cl.inputs["Value"])
+                    cur = cl.outputs["Result"]
+                nt.links.new(cur, r_inp)
+
+        if "Coat Weight" in bsdf.inputs and coat_weight > 0.0:
+            bsdf.inputs["Coat Weight"].default_value = coat_weight
+            bsdf.inputs["Coat Roughness"].default_value = coat_roughness
+        if alpha_override is not None and "Alpha" in bsdf.inputs:
+            bsdf.inputs["Alpha"].default_value = alpha_override
+            if hasattr(mat, "blend_method"):
+                mat.blend_method = "BLEND"
+        if emission_boost is not None:
+            ec, es = emission_boost
+            if "Emission Color" in bsdf.inputs:
+                bsdf.inputs["Emission Color"].default_value = (ec[0], ec[1], ec[2], 1.0)
+                bsdf.inputs["Emission Strength"].default_value = es
+
+
+def _import_tripo_merged(raw_path: str, obj_name: str, target_tris: int = 5000) -> bpy.types.Object:
+    """Import a Tripo GLB, merge all meshes cleanly into one object, bake transforms, decimate & pack images."""
+    existing = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=raw_path)
+    imported = [o for o in bpy.data.objects if o not in existing]
+    meshes = [o for o in imported if o.type == "MESH"]
+    if not meshes:
+        raise RuntimeError(f"No meshes found in Tripo GLB: {raw_path}")
+
+    # Bake parent transforms into world space & clear parents
+    bpy.ops.object.select_all(action="DESELECT")
+    for m in meshes:
+        mat_w = m.matrix_world.copy()
+        m.parent = None
+        m.matrix_world = mat_w
+        m.select_set(True)
+
+    bpy.context.view_layer.objects.active = meshes[0]
+    if len(meshes) > 1:
+        bpy.ops.object.join()
+    obj = bpy.context.view_layer.objects.active
+    obj.name = obj_name
+
+    # Delete leftover empties/cameras/lights from import
+    for o in imported:
+        if o != obj and o.name in bpy.data.objects:
+            bpy.data.objects.remove(o, do_unlink=True)
+
+    _apply_obj_transform(obj)
+    set_smooth(obj)
+    _decimate_obj(obj, target_tris)
+    try:
+        bpy.ops.file.pack_all()
+    except Exception:
+        pass
+    return obj
+
+
+def _normalize_tripo_upright(
+    obj: bpy.types.Object,
+    target_height: float = None,
+    target_width: float = None,
+    target_max_xz: float = None,
+    max_height: float = None,
+    max_width: float = None,
+    align_widest_to_x: bool = False,
+    base_y: float = 0.0,
+    center_xz: bool = True,
+    rot_y_deg: float = 0.0,
+) -> tuple:
+    """Normalize a Tripo mesh to exact glTF dimensions & base_y origin, returning (gmin, gmax)."""
+    if abs(rot_y_deg) > 1e-4:
+        # glTF Y rotation == Blender Z rotation
+        obj.rotation_euler = Euler((0.0, 0.0, math.radians(rot_y_deg)), "XYZ")
+        _apply_obj_transform(obj)
+
+    gmin, gmax = _mesh_world_bounds_gltf(obj)
+    size = gmax - gmin
+
+    if align_widest_to_x and size.z > size.x * 1.05:
+        obj.rotation_euler = Euler((0.0, 0.0, math.pi * 0.5), "XYZ")
+        _apply_obj_transform(obj)
+        gmin, gmax = _mesh_world_bounds_gltf(obj)
+        size = gmax - gmin
+
+    scale = 1.0
+    if target_height is not None and size.y > 1e-5:
+        scale = target_height / size.y
+    elif target_width is not None and size.x > 1e-5:
+        scale = target_width / size.x
+    elif target_max_xz is not None and max(size.x, size.z) > 1e-5:
+        scale = target_max_xz / max(size.x, size.z)
+
+    if max_height is not None and size.y * scale > max_height:
+        scale = max_height / size.y
+    if max_width is not None and max(size.x, size.z) * scale > max_width:
+        scale = max_width / max(size.x, size.z)
+
+    obj.scale = Vector((scale, scale, scale))
+    _apply_obj_transform(obj)
+
+    gmin, gmax = _mesh_world_bounds_gltf(obj)
+    cx = 0.5 * (gmin.x + gmax.x) if center_xz else 0.0
+    cz = 0.5 * (gmin.z + gmax.z) if center_xz else 0.0
+    dy = base_y - gmin.y
+    obj.location = to_bl(-cx, dy, -cz)
+    _apply_obj_transform(obj)
+    return _mesh_world_bounds_gltf(obj)
+
+
+def _boolean_subtract(target_obj: bpy.types.Object, cutter_bm: bmesh.types.BMesh) -> None:
+    cutter = create_mesh_obj("_BoolCutter", cutter_bm, smooth=False)
+    mod = target_obj.modifiers.new("BoolSub", "BOOLEAN")
+    mod.operation = "DIFFERENCE"
+    mod.solver = "EXACT"
+    mod.object = cutter
+    apply_all_modifiers(target_obj)
+    bpy.data.objects.remove(cutter, do_unlink=True)
+    set_smooth(target_obj)
+
+
+def process_tripo_revolver(raw_path: str, mats: dict) -> list:
+    """Ingest Tripo snub-nose revolver GLB, orient barrel +Z, fit exact hand-grip frame, carve cylinder bay & mount articulated Cylinder/Hammer/Trigger/Muzzle."""
+    obj = _import_tripo_merged(raw_path, "TripoRevolverBody", target_tris=6800)
+    gmin, gmax = _mesh_world_bounds_gltf(obj)
+    size = gmax - gmin
+    # Align longest horizontal axis along +Z (barrel forward!)
+    if size.x > size.z * 1.05:
+        obj.rotation_euler = Euler((0.0, 0.0, math.pi * 0.5), "XYZ")
+        _apply_obj_transform(obj)
+        gmin, gmax = _mesh_world_bounds_gltf(obj)
+        size = gmax - gmin
+
+    # Check which Z end has the lower grip bulk vs upper barrel: grip extends further down (-Y)!
+    mesh = obj.data
+    mid_z = 0.5 * (gmin.z + gmax.z)
+    low_y_pos_z = 1e9
+    low_y_neg_z = 1e9
+    for v in mesh.vertices:
+        gy, gz = v.co.z, -v.co.y
+        if gz >= mid_z:
+            if gy < low_y_pos_z: low_y_pos_z = gy
+        else:
+            if gy < low_y_neg_z: low_y_neg_z = gy
+    if low_y_pos_z < low_y_neg_z - 0.01 * size.y:
+        obj.rotation_euler = Euler((0.0, 0.0, math.pi), "XYZ")
+        _apply_obj_transform(obj)
+        gmin, gmax = _mesh_world_bounds_gltf(obj)
+        size = gmax - gmin
+
+    # Scale cleanly to heroic snub-nose size (length = 0.34m -> props_3d.gd uses scale_f=1.0, height ~0.22m!)
+    target_len = 0.340
+    sc = target_len / max(1e-5, size.z)
+    # Guard against overly tall snub-nose clipping hand
+    if size.y * sc > 0.245:
+        sc = 0.245 / size.y
+    obj.scale = Vector((sc, sc, sc))
+    _apply_obj_transform(obj)
+    gmin, gmax = _mesh_world_bounds_gltf(obj)
+    size = gmax - gmin
+
+    # Position origin (0,0,0) right at cylinder/frame center so grip sits at (~0, -0.072, -0.078) matching FP arm & AI Hand_R!
+    cx = 0.5 * (gmin.x + gmax.x)
+    # Cylinder sits ~52% forward from rear grip butt, ~72% up from grip bottom
+    cyl_z_raw = gmin.z + size.z * 0.52
+    cyl_y_raw = gmin.y + size.y * 0.72
+    obj.location = to_bl(-cx, -cyl_y_raw + 0.022, -cyl_z_raw + 0.010)
+    _apply_obj_transform(obj)
+    gmin, gmax = _mesh_world_bounds_gltf(obj)
+    size = gmax - gmin
+
+    # Proportional snub-nose cylinder bay & articulated pivots
+    cyl_r = min(0.036, max(0.026, size.y * 0.145))
+    cyl_len = min(0.088, max(0.062, size.z * 0.235))
+    cyl_loc = (0.0, 0.022, 0.010)
+    hammer_loc = (0.0, gmin.y + size.y * 0.76, gmin.z + size.z * 0.28)
+    trigger_loc = (0.0, gmin.y + size.y * 0.50, gmin.z + size.z * 0.45)
+    muzzle_loc = (0.0, gmin.y + size.y * 0.81, gmax.z + 0.004)
+    part_scale = cyl_r / 0.0475
+
+    # Carve clean cylinder window around cyl_loc so rotating 6-chamber Cylinder spins cleanly without Z-fighting!
+    bm_cut = bmesh.new()
+    bm_add_cylinder_gltf(bm_cut, cyl_r + 0.002, cyl_r + 0.002, cyl_len + 0.004, center_gltf=cyl_loc, rot_euler_gltf=(math.pi * 0.5, 0.0, 0.0), segments=28)
+    _boolean_subtract(obj, bm_cut)
+
+    # Cleanly remove Tripo's static protruding hammer spur & static trigger blade (inside trigger guard)
+    # via local vertex-region face culling so ONLY our articulated Hammer & Trigger appear (zero double-spurs!).
+    bm_clean = bmesh.new()
+    bm_clean.from_mesh(obj.data)
+    to_del = []
+    for f in bm_clean.faces:
+        c = f.calc_center_median()
+        gx, gy, gz = c.x, c.z, -c.y
+        # Static hammer spur sticking out behind top rear frame
+        if abs(gx) < 0.015 and gy > hammer_loc[1] + 0.018 and gz < hammer_loc[2] + 0.012:
+            to_del.append(f)
+        # Static trigger blade inside trigger guard loop (leaving guard ring intact!)
+        elif abs(gx) < 0.011 and (trigger_loc[1] - 0.042) < gy < (trigger_loc[1] - 0.002) and (trigger_loc[2] - 0.016) < gz < (trigger_loc[2] + 0.024):
+            to_del.append(f)
+    if to_del:
+        bmesh.ops.delete(bm_clean, geom=to_del, context="FACES")
+        bm_clean.to_mesh(obj.data)
+        obj.data.update()
+    bm_clean.free()
+
+    _tune_tripo_materials(obj, name_prefix="TripoRevolver", metallic_scale=1.15, roughness_clamp=(0.22, 0.54), coat_weight=0.14)
+    objs = [obj]
+    objs.extend(_build_revolver_articulated_parts(
+        mats,
+        cyl_loc=cyl_loc,
+        cyl_r=cyl_r,
+        cyl_len=cyl_len,
+        hammer_loc=hammer_loc,
+        trigger_loc=trigger_loc,
+        muzzle_loc=muzzle_loc,
+        part_scale=part_scale,
+    ))
+    return objs
+
+
+def _bisect_obj_gltf_y(obj: bpy.types.Object, y_split: float, keep_lower: bool) -> None:
+    """Cleanly slice a Tripo mesh along horizontal glTF plane y = y_split using bmesh.ops.bisect_plane (100% UV-preserving, never fails on non-manifold meshes!)."""
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    # In Blender coords, glTF +Y is Blender +Z!
+    geom = list(bm.verts) + list(bm.edges) + list(bm.faces)
+    bmesh.ops.bisect_plane(
+        bm,
+        geom=geom,
+        dist=1e-5,
+        plane_co=Vector((0.0, 0.0, y_split)),
+        plane_no=Vector((0.0, 0.0, 1.0)),
+        clear_outer=keep_lower,
+        clear_inner=not keep_lower,
+    )
+    bm.normal_update()
+    bm.to_mesh(obj.data)
+    bm.free()
+    obj.data.update()
+    set_smooth(obj)
+
+
+def process_tripo_mystery_box(raw_path: str, mats: dict) -> list:
+    """Ingest Tripo ornate box GLB, bisect cleanly at lid seam (zero booleans!), line genuine hollow cavity with crimson velvet, and parent lid to LidPivot!"""
+    W, D, H_TOTAL = 0.42, 0.30, 0.235
+    H_SPLIT = 0.168  # clean lid hinge height matching Tripo mahogany lockbox brass band seam!
+
+    raw = _import_tripo_merged(raw_path, "TripoBoxBase", target_tris=7200)
+    # Rotate 180 deg around Y so the ornate brass keyhole clasp faces +Z (front toward player)!
+    _normalize_tripo_upright(raw, target_width=W, max_height=H_TOTAL, align_widest_to_x=True, base_y=0.0, rot_y_deg=180.0)
+    gmin, gmax = _mesh_world_bounds_gltf(raw)
+    sz = gmax - gmin
+    # Gentle fit to exact outer footprint (W, H_TOTAL, D)
+    sx = W / max(1e-4, sz.x)
+    sy = H_TOTAL / max(1e-4, sz.y)
+    sz_s = D / max(1e-4, sz.z)
+    raw.scale = Vector((sx, sz_s, sy))  # Blender (X, Y=-Z, Z=Y)
+    _apply_obj_transform(raw)
+    gmin, gmax = _mesh_world_bounds_gltf(raw)
+    raw.location = to_bl(-0.5 * (gmin.x + gmax.x), -gmin.y, -0.5 * (gmin.z + gmax.z))
+    _apply_obj_transform(raw)
+    _tune_tripo_materials(raw, name_prefix="TripoBox", roughness_clamp=(0.26, 0.62), coat_weight=0.18)
+
+    # Duplicate for Upper Lid BEFORE bisecting!
+    lid_obj = raw.copy()
+    lid_obj.data = raw.data.copy()
+    lid_obj.name = "TripoBoxLid"
+    bpy.context.scene.collection.objects.link(lid_obj)
+
+    # 1. Slice Lower Base cleanly at y = H_SPLIT (keeping y <= H_SPLIT) — open hollow shell!
+    _bisect_obj_gltf_y(raw, H_SPLIT, keep_lower=True)
+
+    # 2. Slice Upper Lid cleanly at y = H_SPLIT (keeping y >= H_SPLIT) — hollow domed lid shell!
+    _bisect_obj_gltf_y(lid_obj, H_SPLIT, keep_lower=False)
+
+    objs = [raw]
+
+    # 3. Solid Dark-Mahogany Inner Wall Shell + Plush Crimson Velvet Cavity Floor & Liner + Brass Lip Rim!
+    # Generously inset (3.6cm walls) so interior velvet NEVER pokes through Tripo's recessed wooden side panels!
+    rim_t = 0.036
+    in_w, in_d = W - 2.0 * rim_t, D - 2.0 * rim_t
+    bm_inner_wood = bmesh.new()
+    bm_add_box_gltf(bm_inner_wood, (W - 0.022, 0.014, rim_t), center_gltf=(0.0, H_SPLIT - 0.007, D * 0.5 - rim_t * 0.5 - 0.008), bevel=0.002)
+    bm_add_box_gltf(bm_inner_wood, (W - 0.022, 0.014, rim_t), center_gltf=(0.0, H_SPLIT - 0.007, -D * 0.5 + rim_t * 0.5 + 0.008), bevel=0.002)
+    bm_add_box_gltf(bm_inner_wood, (rim_t, 0.014, D - 0.022), center_gltf=(-W * 0.5 + rim_t * 0.5 + 0.008, H_SPLIT - 0.007, 0.0), bevel=0.002)
+    bm_add_box_gltf(bm_inner_wood, (rim_t, 0.014, D - 0.022), center_gltf=(W * 0.5 - rim_t * 0.5 - 0.008, H_SPLIT - 0.007, 0.0), bevel=0.002)
+    o_iwood = create_mesh_obj("ChestRimWood", bm_inner_wood, mats["dark_mahogany"])
+    apply_box_uv(o_iwood, scale=3.0)
+    objs.append(o_iwood)
+
+    bm_vel = bmesh.new()
+    bm_add_box_gltf(bm_vel, (in_w, 0.016, in_d), center_gltf=(0.0, 0.042, 0.0), bevel=0.004)
+    lin_h = H_SPLIT - 0.050
+    lin_cy = 0.045 + lin_h * 0.5
+    bm_add_box_gltf(bm_vel, (in_w, lin_h, 0.006), center_gltf=(0.0, lin_cy, in_d * 0.5 - 0.003))
+    bm_add_box_gltf(bm_vel, (in_w, lin_h, 0.006), center_gltf=(0.0, lin_cy, -in_d * 0.5 + 0.003))
+    bm_add_box_gltf(bm_vel, (0.006, lin_h, in_d), center_gltf=(-in_w * 0.5 + 0.003, lin_cy, 0.0))
+    bm_add_box_gltf(bm_vel, (0.006, lin_h, in_d), center_gltf=(in_w * 0.5 - 0.003, lin_cy, 0.0))
+    objs.append(create_mesh_obj("ChestInteriorVelvet", bm_vel, mats["crimson_velvet"]))
+
+    # Antique brass interior rim trim & rear barrel hinges
+    bm_hinge = bmesh.new()
+    for hx in (-0.125, 0.125):
+        bm_add_cylinder_gltf(bm_hinge, 0.009, 0.009, 0.042, center_gltf=(hx, H_SPLIT, -D * 0.5 - 0.002), rot_euler_gltf=(0.0, 0.0, math.pi * 0.5), segments=12)
+    bm_add_box_gltf(bm_hinge, (in_w + 0.008, 0.006, 0.006), center_gltf=(0.0, H_SPLIT - 0.002, in_d * 0.5 + 0.001))
+    bm_add_box_gltf(bm_hinge, (in_w + 0.008, 0.006, 0.006), center_gltf=(0.0, H_SPLIT - 0.002, -in_d * 0.5 - 0.001))
+    bm_add_box_gltf(bm_hinge, (0.006, 0.006, in_d + 0.008), center_gltf=(-in_w * 0.5 - 0.001, H_SPLIT - 0.002, 0.0))
+    bm_add_box_gltf(bm_hinge, (0.006, 0.006, in_d + 0.008), center_gltf=(in_w * 0.5 + 0.001, H_SPLIT - 0.002, 0.0))
+    objs.append(create_mesh_obj("ChestRearHingesAndTrim", bm_hinge, mats["brass"]))
+
+    # 4. Articulated LidPivot at rear top edge (0.0, H_SPLIT, -D * 0.5)
+    lid_pivot = create_empty("LidPivot", gltf_loc=(0.0, H_SPLIT, -D * 0.5))
+    objs.append(lid_pivot)
+    shift_bl = -to_bl(0.0, H_SPLIT, -D * 0.5)
+    for v in lid_obj.data.vertices:
+        v.co += shift_bl
+    lid_obj.data.update()
+    lid_obj.parent = lid_pivot
+    objs.append(lid_obj)
+
+    # Crimson velvet inner ceiling liner & wooden underside skirt sealing lid cleanly (inset to avoid side poke-through!)
+    bm_lvel = bmesh.new()
+    bm_add_box_gltf(bm_lvel, (in_w - 0.004, 0.008, in_d - 0.004), center_gltf=(0.0, 0.016, D * 0.5))
+    objs.append(create_mesh_obj("LidInteriorVelvet", bm_lvel, mats["crimson_velvet"], parent=lid_pivot))
+    bm_lrim = bmesh.new()
+    bm_add_box_gltf(bm_lrim, (W - 0.024, 0.010, rim_t), center_gltf=(0.0, 0.005, D - rim_t * 0.5 - 0.008))
+    bm_add_box_gltf(bm_lrim, (W - 0.024, 0.010, rim_t), center_gltf=(0.0, 0.005, rim_t * 0.5 + 0.008))
+    bm_add_box_gltf(bm_lrim, (rim_t, 0.010, D - 0.024), center_gltf=(-W * 0.5 + rim_t * 0.5 + 0.008, 0.005, D * 0.5))
+    bm_add_box_gltf(bm_lrim, (rim_t, 0.010, D - 0.024), center_gltf=(W * 0.5 - rim_t * 0.5 - 0.008, 0.005, D * 0.5))
+    o_lrim = create_mesh_obj("LidUndersideRim", bm_lrim, mats["dark_mahogany"], parent=lid_pivot)
+    apply_box_uv(o_lrim, scale=3.0)
+    objs.append(o_lrim)
+    return objs
+
+
+def process_tripo_bomb(raw_path: str, mats: dict) -> list:
+    """Ingest Tripo bomb GLB, rotate skull crest to face +Z, normalize base y=0, height 0.148m, tune cast-iron PBR, attach FuseTip."""
+    obj = _import_tripo_merged(raw_path, "TripoBombProp", target_tris=5000)
+    gmin, gmax = _normalize_tripo_upright(obj, target_height=0.148, max_width=0.135, base_y=0.0, rot_y_deg=65.0)
+    _tune_tripo_materials(obj, name_prefix="TripoBomb", metallic_scale=1.2, roughness_clamp=(0.28, 0.65))
+
+    # Locate top-most fuse tip vertex to attach glowing FuseTip child node!
+    best_v = Vector((0.0, gmax.y, 0.0))
+    for v in obj.data.vertices:
+        gx, gy, gz = v.co.x, v.co.z, -v.co.y
+        if gy > best_v.y - 1e-4:
+            best_v = Vector((gx, gy, gz))
+    spark_node = create_empty("FuseTip", gltf_loc=(best_v.x, best_v.y, best_v.z))
+    bm_sp = bmesh.new()
+    bm_add_sphere_gltf(bm_sp, 0.0055, center_gltf=(0.0, 0.0, 0.0), segs=10, rings=6)
+    objs = [obj, spark_node, create_mesh_obj("FuseEmberTip", bm_sp, mats["bomb_spark"], parent=spark_node)]
+    return objs
+
+
+def process_tripo_gold(raw_path: str, mats: dict) -> list:
+    """Ingest Tripo stacked gold bullion GLB, normalize base y=0, ~0.185m wide x <=0.11m tall, gleaming gold PBR."""
+    obj = _import_tripo_merged(raw_path, "TripoGoldProp", target_tris=4500)
+    _normalize_tripo_upright(obj, target_width=0.185, max_height=0.110, align_widest_to_x=True, base_y=0.0)
+    _tune_tripo_materials(obj, name_prefix="TripoGold", metallic_min=0.90, roughness_clamp=(0.14, 0.28), coat_weight=0.18)
+    return [obj]
+
+
+def process_tripo_saloon_chair(raw_path: str, mats: dict) -> list:
+    """Ingest Tripo saloon armchair GLB, normalize base y=0, backrest -Z facing +Z, H=1.12m (seat ~0.47m), preserving baked PBR atlas."""
+    obj = _import_tripo_merged(raw_path, "TripoSaloonChair", target_tris=7500)
+    _normalize_tripo_upright(obj, target_height=1.12, max_width=0.78, base_y=0.0)
+    # Orient backrest (top 35% of chair vertices) to sit at -Z so patron faces +Z!
+    gmin, gmax = _mesh_world_bounds_gltf(obj)
+    top_y_thresh = gmin.y + (gmax.y - gmin.y) * 0.65
+    top_xs, top_zs = [], []
+    for v in obj.data.vertices:
+        gx, gy, gz = v.co.x, v.co.z, -v.co.y
+        if gy >= top_y_thresh:
+            top_xs.append(gx)
+            top_zs.append(gz)
+    if top_xs:
+        mx = sum(top_xs) / len(top_xs)
+        mz = sum(top_zs) / len(top_zs)
+        cur_ang = math.atan2(mx, mz)
+        target_ang = math.pi
+        delta = target_ang - cur_ang
+        snapped = round(delta / (math.pi * 0.5)) * (math.pi * 0.5)
+        if abs(snapped) > 1e-4:
+            obj.rotation_euler = Euler((0.0, 0.0, snapped), "XYZ")
+            _apply_obj_transform(obj)
+            gmin, gmax = _mesh_world_bounds_gltf(obj)
+            obj.location = to_bl(-0.5 * (gmin.x + gmax.x), -gmin.y, -0.5 * (gmin.z + gmax.z))
+            _apply_obj_transform(obj)
+    # IMPORTANT: strip_keywords=True so tavern_world.gd doesn't overwrite Tripo's multi-material wood+leather atlas!
+    _tune_tripo_materials(obj, name_prefix="SaloonChairPBR", roughness_clamp=(0.30, 0.68), coat_weight=0.10, strip_keywords=True)
+    return [obj]
+
+
+def process_tripo_pendant_lamp(raw_path: str, mats: dict) -> list:
+    """Ingest Tripo pendant lamp GLB (with emerald glass shade + brass crown), extend ceiling canopy stem cleanly to y=0.0, shade bottom at y=-1.48m."""
+    obj = _import_tripo_merged(raw_path, "TripoPendantLamp", target_tris=6200)
+    _normalize_tripo_upright(obj, target_max_xz=0.68, max_height=0.95, base_y=-1.48)
+    gmin, gmax = _mesh_world_bounds_gltf(obj)
+    shade_top_y = gmax.y
+    _tune_tripo_materials(obj, name_prefix="TripoPendant", roughness_clamp=(0.14, 0.45), coat_weight=0.45)
+
+    # Add precision antique brass ceiling canopy at y=0.0 + solid suspension stem connecting smoothly to Tripo lamp top!
+    bm_brass = bmesh.new()
+    canopy_prof = [
+        (0.115, 0.000), (0.115, -0.016), (0.098, -0.024), (0.092, -0.042),
+        (0.068, -0.058), (0.046, -0.072), (0.030, -0.090), (0.020, -0.105),
+    ]
+    bm_add_lathe(bm_brass, canopy_prof, segments=32)
+    rod_top = -0.090
+    rod_bot = min(-0.18, shade_top_y - 0.04)
+    bm_add_cylinder_gltf(bm_brass, 0.013, 0.013, abs(rod_top - rod_bot), center_gltf=(0.0, 0.5 * (rod_top + rod_bot), 0.0), segments=16)
+    bm_bulb = bmesh.new()
+    bm_add_sphere_gltf(bm_bulb, 0.036, center_gltf=(0.0, gmin.y + 0.08, 0.0), scale_gltf=(0.88, 1.15, 0.88), segs=16, rings=10)
+    return [
+        obj,
+        create_mesh_obj("LampCanopyAndRod", bm_brass, mats["brass"]),
+        create_mesh_obj("LampWarmBulb", bm_bulb, mats["edison_filament"]),
+    ]
+
+
+def process_tripo_wall_sconce(raw_path: str, mats: dict) -> list:
+    """Ingest Tripo wall sconce GLB, auto-orient tall wall backplate flush to z=0 extending toward +Z, height 0.36m."""
+    obj = _import_tripo_merged(raw_path, "TripoWallSconce", target_tris=4800)
+    gmin, gmax = _mesh_world_bounds_gltf(obj)
+    size = gmax - gmin
+    # Ensure sconce depth axis (arm + lantern) runs along Z (wider horizontal span -> Z)!
+    if size.x > size.z * 1.12:
+        obj.rotation_euler = Euler((0.0, 0.0, math.pi * 0.5), "XYZ")
+        _apply_obj_transform(obj)
+        gmin, gmax = _mesh_world_bounds_gltf(obj)
+        size = gmax - gmin
+
+    # Detect which Z side is the tall decorative wall backplate (highest vertex max_y): place backplate at -Z (flush to z=0), lantern out at +Z!
+    mid_z = 0.5 * (gmin.z + gmax.z)
+    top_pos_z = -1e9
+    top_neg_z = -1e9
+    for v in obj.data.vertices:
+        gy, gz = v.co.z, -v.co.y
+        if gz >= mid_z:
+            if gy > top_pos_z: top_pos_z = gy
+        else:
+            if gy > top_neg_z: top_neg_z = gy
+    if top_pos_z > top_neg_z + 0.02 * size.y:
+        obj.rotation_euler = Euler((0.0, 0.0, math.pi), "XYZ")
+        _apply_obj_transform(obj)
+
+    _normalize_tripo_upright(obj, target_height=0.36, max_width=0.30, base_y=-0.16)
+    gmin, gmax = _mesh_world_bounds_gltf(obj)
+    obj.location = to_bl(-0.5 * (gmin.x + gmax.x), 0.0, -gmin.z)
+    _apply_obj_transform(obj)
+    # Keep dark wrought iron + brass + warm lantern glass Tripo PBR crisp (Tripo already has a sculpted glowing bulb inside!)
+    _tune_tripo_materials(obj, name_prefix="TripoSconce", roughness_clamp=(0.24, 0.60))
+    return [obj]
+
+
+def process_tripo_simple(raw_path: str, prop_name: str, target_height=None, target_max_xz=None, target_tris: int = 4000, rot_y_deg: float = 0.0, pbr_kw: dict = None) -> list:
+    """Generic Tripo tabletop prop processor: decimate, upright +Y, base y=0, calibrated PBR."""
+    obj = _import_tripo_merged(raw_path, f"Tripo_{prop_name}", target_tris=target_tris)
+    _normalize_tripo_upright(obj, target_height=target_height, target_max_xz=target_max_xz, base_y=0.0, rot_y_deg=rot_y_deg)
+    _tune_tripo_materials(obj, name_prefix=f"Tripo_{prop_name}", **(pbr_kw or {}))
+    return [obj]
+
+
+TRIPO_PROCESSORS = {
+    "revolver": lambda rp, mats: process_tripo_revolver(rp, mats),
+    "mystery_box": lambda rp, mats: process_tripo_mystery_box(rp, mats),
+    "bomb_prop": lambda rp, mats: process_tripo_bomb(rp, mats),
+    "gold_prop": lambda rp, mats: process_tripo_gold(rp, mats),
+    "saloon_chair": lambda rp, mats: process_tripo_saloon_chair(rp, mats),
+    "pendant_lamp": lambda rp, mats: process_tripo_pendant_lamp(rp, mats),
+    "wall_sconce": lambda rp, mats: process_tripo_wall_sconce(rp, mats),
+    "ashtray": lambda rp, mats: process_tripo_simple(rp, "ashtray", target_max_xz=0.165, target_tris=4000, pbr_kw=dict(metallic_scale=1.15, roughness_clamp=(0.22, 0.58))),
+    "bottle_whiskey": lambda rp, mats: process_tripo_simple(rp, "bottle_whiskey", target_height=0.305, target_tris=4000, rot_y_deg=90.0, pbr_kw=dict(roughness_clamp=(0.08, 0.26), coat_weight=0.80, coat_roughness=0.05)),
+    "bottle_absinthe": lambda rp, mats: process_tripo_simple(rp, "bottle_absinthe", target_height=0.355, target_tris=4000, pbr_kw=dict(roughness_clamp=(0.08, 0.26), coat_weight=0.80, coat_roughness=0.05)),
+    "bottle_wine": lambda rp, mats: process_tripo_simple(rp, "bottle_wine", target_height=0.340, target_tris=4000, rot_y_deg=90.0, pbr_kw=dict(roughness_clamp=(0.08, 0.26), coat_weight=0.80, coat_roughness=0.05)),
+}
+
+
+# ---------------------------------------------------------------------------
 # Export & GLB Verification
 # ---------------------------------------------------------------------------
 
@@ -2188,10 +3730,14 @@ PROP_BUILDERS = [
     ("tavern_table", build_tavern_table),
     ("saloon_chair", build_saloon_chair),
     ("mystery_box", build_mystery_box),
+    ("bomb_prop", build_bomb_prop),
+    ("gold_prop", build_gold_prop),
+    ("gold_coin", build_gold_coin),
     ("revolver", build_revolver),
     ("pendant_lamp", build_pendant_lamp),
     ("wall_sconce", build_wall_sconce),
     ("whiskey_glass", build_whiskey_glass),
+    ("lit_cigar", build_lit_cigar),
     ("ashtray", build_ashtray),
     ("bottle_whiskey", build_bottle_whiskey),
     ("bottle_absinthe", build_bottle_absinthe),
@@ -2201,7 +3747,7 @@ PROP_BUILDERS = [
 
 def export_glb(filepath: str) -> None:
     os.makedirs(os.path.dirname(filepath), exist_ok=True)
-    bpy.ops.export_scene.gltf(
+    kwargs = dict(
         filepath=filepath,
         export_format="GLB",
         export_yup=True,
@@ -2212,10 +3758,15 @@ def export_glb(filepath: str) -> None:
         export_apply=True,
         use_selection=False,
     )
+    try:
+        bpy.ops.export_scene.gltf(**kwargs)
+    except TypeError:
+        kwargs.pop("export_image_quality", None)
+        bpy.ops.export_scene.gltf(**kwargs)
 
 
 def inspect_glb(filepath: str) -> dict:
-    """Parse binary GLB JSON header to confirm node names, transforms, bounds & embedded images."""
+    """Parse binary GLB JSON header to confirm node names, transforms, bounds, tris & embedded images."""
     with open(filepath, "rb") as f:
         magic, version, length = struct.unpack("<4sII", f.read(12))
         assert magic == b"glTF", f"Invalid GLB magic in {filepath}"
@@ -2233,11 +3784,11 @@ def inspect_glb(filepath: str) -> dict:
                 "children": [nodes[c].get("name", f"#{c}") for c in n.get("children", [])],
             }
 
-    # Compute approximate world bounds from POSITION accessors + node translations
     accessors = gltf.get("accessors", [])
     meshes = gltf.get("meshes", [])
     gmin = [1e9, 1e9, 1e9]
     gmax = [-1e9, -1e9, -1e9]
+    total_tris = 0
 
     parent_map = {}
     for idx, n in enumerate(nodes):
@@ -2261,10 +3812,15 @@ def inspect_glb(filepath: str) -> dict:
                     for k in range(3):
                         gmin[k] = min(gmin[k], pos_acc["min"][k] + wt[k])
                         gmax[k] = max(gmax[k], pos_acc["max"][k] + wt[k])
+                if "indices" in prim:
+                    total_tris += accessors[prim["indices"]]["count"] // 3
+                else:
+                    total_tris += pos_acc["count"] // 3
 
     return {
         "file": os.path.basename(filepath),
         "bytes": os.path.getsize(filepath),
+        "tris": total_tris,
         "images": len(gltf.get("images", [])),
         "nodes": node_info,
         "bounds_min": [round(v, 4) for v in gmin],
@@ -2273,10 +3829,10 @@ def inspect_glb(filepath: str) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# 1440x900 Multi-Panel Cycles Studio Contact Sheet (`props_showcase.png`)
+# 1920x1080 4x3 Multi-Panel Cycles Studio Contact Sheet (Imports REAL exported GLBs!)
 # ---------------------------------------------------------------------------
 
-def setup_studio_render(tile_w: int, tile_h: int, samples: int = 36) -> None:
+def setup_studio_render(tile_w: int, tile_h: int, samples: int = 32) -> None:
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
     scene.cycles.device = "CPU"
@@ -2294,20 +3850,18 @@ def setup_studio_render(tile_w: int, tile_h: int, samples: int = 36) -> None:
     scene.view_settings.view_transform = "AgX" if "AgX" in [i.identifier for i in scene.view_settings.bl_rna.properties["view_transform"].enum_items] else "Filmic"
     scene.view_settings.exposure = 0.25
 
-    # Warm moody speakeasy studio world background
     world = bpy.data.worlds.new("StudioWorld")
     scene.world = world
     world.use_nodes = True
     bg = world.node_tree.nodes.get("Background")
     if bg:
         bg.inputs["Color"].default_value = (0.045, 0.032, 0.024, 1.0)
-        bg.inputs["Strength"].default_value = 0.75
+        bg.inputs["Strength"].default_value = 0.78
 
 
 def add_studio_lights_and_floor(target_gltf, radius: float, include_floor: bool = True, floor_y: float = 0.0, include_back_wall: bool = False):
     tx, ty, tz = target_gltf
 
-    # Warm key area light (front-right-above)
     def add_area(name, loc_gltf, energy, size, color):
         ld = bpy.data.lights.new(name, type="AREA")
         ld.energy = energy
@@ -2321,8 +3875,8 @@ def add_studio_lights_and_floor(target_gltf, radius: float, include_floor: bool 
         return lo
 
     s = max(0.25, radius)
-    add_area("KeyLight", (tx + s * 1.9, ty + s * 2.0, tz + s * 1.8), energy=140.0 * (s ** 2), size=s * 1.3, color=(1.0, 0.86, 0.66))
-    add_area("FillLight", (tx - s * 2.1, ty + s * 1.1, tz + s * 1.5), energy=55.0 * (s ** 2), size=s * 1.8, color=(0.82, 0.88, 1.0))
+    add_area("KeyLight", (tx + s * 1.9, ty + s * 2.0, tz + s * 1.8), energy=145.0 * (s ** 2), size=s * 1.3, color=(1.0, 0.86, 0.66))
+    add_area("FillLight", (tx - s * 2.1, ty + s * 1.1, tz + s * 1.5), energy=58.0 * (s ** 2), size=s * 1.8, color=(0.82, 0.88, 1.0))
     add_area("RimLight", (tx - s * 0.8, ty + s * 1.9, tz - s * 2.2), energy=95.0 * (s ** 2), size=s * 1.2, color=(1.0, 0.76, 0.44))
 
     if include_floor:
@@ -2353,149 +3907,155 @@ def set_camera_look_at(cam_gltf, target_gltf, lens_mm: float = 52.0):
     return cam_obj
 
 
+def _import_exported_glb(out_dir: str, prop_name: str, loc_gltf=(0.0, 0.0, 0.0), rot_euler_bl=(0.0, 0.0, 0.0)) -> tuple:
+    """Import an actual exported .glb from out_dir under a positioned Empty root so QA renders the real output."""
+    path = os.path.join(out_dir, f"{prop_name}.glb")
+    root = create_empty(f"Root_{prop_name}_{loc_gltf[0]:.2f}", gltf_loc=loc_gltf)
+    root.rotation_euler = Euler(rot_euler_bl, "XYZ")
+    if not os.path.exists(path):
+        return root, []
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=path)
+    added = [o for o in bpy.data.objects if o not in before]
+    for o in added:
+        if o.parent is None:
+            o.parent = root
+    return root, added
+
+
+def _find_child_by_prefix(objs: list, prefix: str):
+    for o in objs:
+        if o.name == prefix or o.name.startswith(prefix + "."):
+            return o
+    return None
+
+
 def render_showcase_contact_sheet(out_dir: str, showcase_out: str, tmp_dir: str) -> None:
-    """Render a crisp 3x3 (1440x900) Cycles studio contact sheet verifying every prop + 1:1 ensemble."""
-    tile_w, tile_h = 480, 300
+    """Render a crisp 4x3 (1920x1080) Cycles studio contact sheet verifying EVERY exported .glb + 1:1 ensemble."""
+    tile_w, tile_h = 480, 360
     panels = [
         ("1. TAVERN TABLE (R=1.26m, Y=0.90m)", "tavern_table"),
-        ("2. SALOON CHAIR (Tufted Leather)", "saloon_chair"),
-        ("3. MYSTERY BOX (Open LidPivot)", "mystery_box"),
-        ("4. 6-SHOT REVOLVER (Cylinder + Hammer)", "revolver"),
-        ("5. PENDANT LAMP (Emerald + Edison)", "pendant_lamp"),
-        ("6. WALL SCONCE (Brass + Amber Globe)", "wall_sconce"),
-        ("7. WHISKEY GLASS & BRASS ASHTRAY", "tabletop_small"),
-        ("8. BAR BOTTLES (Bourbon / Absinthe / Wine)", "bottles"),
-        ("9. 1:1 SPEAKEASY TABLETOP ENSEMBLE", "ensemble"),
+        ("2. SALOON CHAIR (Seat Y=0.48m)", "saloon_chair"),
+        ("3. MYSTERY BOX + BOMB INSIDE", "mystery_box_bomb"),
+        ("4. MYSTERY BOX + GOLD INSIDE", "mystery_box_gold"),
+        ("5. BOMB & GOLD HERO CLOSEUP", "bomb_and_gold"),
+        ("6. REVOLVER (Cylinder + Hammer + Trigger)", "revolver"),
+        ("7. PENDANT LAMP (Y=0 -> -1.52m)", "pendant_lamp"),
+        ("8. WALL SCONCE (Backplate Z=0)", "wall_sconce"),
+        ("9. WHISKEY GLASS & ASHTRAY", "tabletop_small"),
+        ("10. BAR BOTTLES (Whiskey/Absinthe/Wine)", "bottles"),
+        ("11. 1:1 TABLETOP ENSEMBLE (WIDE)", "ensemble"),
+        ("12. HERO TABLETOP CLOSEUP", "ensemble_close"),
     ]
 
-    sheet = Image.new("RGB", (1440, 900), (18, 12, 9))
+    sheet = Image.new("RGB", (1920, 1080), (16, 11, 8))
     draw = ImageDraw.Draw(sheet)
     caption_font = _load_serif_font(15, bold=True)
 
     for idx, (label, mode) in enumerate(panels):
         clear_scene()
-        setup_studio_render(tile_w, tile_h, samples=32)
-        mats = make_materials(tmp_dir)
+        setup_studio_render(tile_w, tile_h, samples=28)
 
         if mode == "tavern_table":
-            build_tavern_table(mats)
+            _import_exported_glb(out_dir, "tavern_table")
             add_studio_lights_and_floor((0, 0.50, 0), radius=1.55)
-            set_camera_look_at((2.15, 1.85, 2.55), (0.0, 0.46, 0.0), lens_mm=42.0)
+            set_camera_look_at((2.15, 1.85, 2.55), (0.0, 0.46, 0.0), lens_mm=40.0)
 
         elif mode == "saloon_chair":
-            build_saloon_chair(mats)
+            _import_exported_glb(out_dir, "saloon_chair")
             add_studio_lights_and_floor((0, 0.68, 0), radius=1.05)
-            set_camera_look_at((1.32, 1.22, 2.10), (0.0, 0.68, -0.04), lens_mm=40.0)
+            set_camera_look_at((1.32, 1.22, 2.10), (0.0, 0.68, -0.04), lens_mm=38.0)
 
-        elif mode == "mystery_box":
-            build_mystery_box(mats)
-            # Open LidPivot by -1.25 rad around X to verify hollow crimson velvet interior & hinge!
-            lp = bpy.data.objects.get("LidPivot")
+        elif mode in ("mystery_box_bomb", "mystery_box_gold"):
+            _, box_objs = _import_exported_glb(out_dir, "mystery_box")
+            lp = _find_child_by_prefix(box_objs, "LidPivot")
             if lp:
-                lp.rotation_euler = Euler((-1.25, 0.0, 0.0), "XYZ")
-            add_studio_lights_and_floor((0, 0.16, 0), radius=0.46)
-            set_camera_look_at((0.52, 0.46, 0.72), (0.0, 0.18, -0.02), lens_mm=44.0)
+                lp.rotation_mode = "XYZ"
+                lp.rotation_euler = Euler((-1.52, 0.0, 0.0), "XYZ")
+            inner = "bomb_prop" if mode == "mystery_box_bomb" else "gold_prop"
+            _import_exported_glb(out_dir, inner, loc_gltf=(0.0, 0.048, 0.0))
+            add_studio_lights_and_floor((0, 0.16, 0), radius=0.48)
+            set_camera_look_at((0.48, 0.46, 0.68), (0.0, 0.16, -0.02), lens_mm=44.0)
+
+        elif mode == "bomb_and_gold":
+            _import_exported_glb(out_dir, "bomb_prop", loc_gltf=(-0.095, 0.0, 0.0))
+            _import_exported_glb(out_dir, "gold_prop", loc_gltf=(0.095, 0.0, 0.0))
+            add_studio_lights_and_floor((0, 0.06, 0), radius=0.30)
+            set_camera_look_at((0.08, 0.22, 0.44), (0.0, 0.065, 0.0), lens_mm=50.0)
 
         elif mode == "revolver":
-            build_revolver(mats)
-            # Slightly cock Hammer to show pivot cleanly
-            hm = bpy.data.objects.get("Hammer")
+            _, rev_objs = _import_exported_glb(out_dir, "revolver")
+            hm = _find_child_by_prefix(rev_objs, "Hammer")
             if hm:
-                hm.rotation_euler = Euler((-0.38, 0.0, 0.0), "XYZ")
+                hm.rotation_mode = "XYZ"
+                hm.rotation_euler = Euler((-0.45, 0.0, 0.0), "XYZ")
+            tr = _find_child_by_prefix(rev_objs, "Trigger")
+            if tr:
+                tr.rotation_mode = "XYZ"
+                tr.rotation_euler = Euler((0.25, 0.0, 0.0), "XYZ")
             add_studio_lights_and_floor((0.0, -0.04, 0.08), radius=0.44, include_floor=True, floor_y=-0.20)
             set_camera_look_at((0.76, 0.18, -0.20), (0.0, -0.03, 0.08), lens_mm=48.0)
 
         elif mode == "pendant_lamp":
-            build_pendant_lamp(mats)
+            _import_exported_glb(out_dir, "pendant_lamp")
             add_studio_lights_and_floor((0.0, -0.82, 0.0), radius=1.25, include_floor=False)
             set_camera_look_at((1.45, -1.05, 2.25), (0.0, -0.86, 0.0), lens_mm=34.0)
 
         elif mode == "wall_sconce":
-            build_wall_sconce(mats)
+            _import_exported_glb(out_dir, "wall_sconce")
             add_studio_lights_and_floor((0.0, 0.08, 0.12), radius=0.38, include_floor=False, include_back_wall=True)
             set_camera_look_at((0.52, 0.18, 0.56), (0.0, 0.09, 0.12), lens_mm=44.0)
 
         elif mode == "tabletop_small":
-            wg_objs = build_whiskey_glass(mats)
-            for o in wg_objs:
-                if o.parent is None:
-                    o.location += to_bl(-0.105, 0.0, 0.01)
-            at_objs = build_ashtray(mats)
-            for o in at_objs:
-                if o.parent is None:
-                    o.location += to_bl(0.085, 0.0, -0.01)
+            _import_exported_glb(out_dir, "whiskey_glass", loc_gltf=(-0.105, 0.0, 0.01))
+            _import_exported_glb(out_dir, "ashtray", loc_gltf=(0.085, 0.0, -0.01))
             add_studio_lights_and_floor((0.0, 0.05, 0.0), radius=0.28)
             set_camera_look_at((0.04, 0.25, 0.44), (0.0, 0.052, 0.0), lens_mm=48.0)
 
         elif mode == "bottles":
-            for b_fn, bx in [(build_bottle_whiskey, -0.145), (build_bottle_absinthe, 0.0), (build_bottle_wine, 0.145)]:
-                b_objs = b_fn(mats)
-                for o in b_objs:
-                    if o.parent is None:
-                        o.location += to_bl(bx, 0.0, 0.0)
+            _import_exported_glb(out_dir, "bottle_whiskey", loc_gltf=(-0.145, 0.0, 0.0))
+            _import_exported_glb(out_dir, "bottle_absinthe", loc_gltf=(0.0, 0.0, 0.0))
+            _import_exported_glb(out_dir, "bottle_wine", loc_gltf=(0.145, 0.0, 0.0))
             add_studio_lights_and_floor((0.0, 0.175, 0.0), radius=0.38)
             set_camera_look_at((0.02, 0.24, 0.72), (0.0, 0.178, 0.0), lens_mm=48.0)
 
-        elif mode == "ensemble":
-            # Full 1:1 true-scale speakeasy tabletop ensemble!
-            build_tavern_table(mats)
+        elif mode in ("ensemble", "ensemble_close"):
+            _import_exported_glb(out_dir, "tavern_table")
             for cx, cz, rot_y in [(-1.42, -0.18, math.pi * 0.44), (1.42, -0.18, -math.pi * 0.44), (0.0, -1.48, 0.0)]:
-                ch_root = create_empty(f"ChairRoot_{cx}", gltf_loc=(cx, 0.0, cz))
-                ch_root.rotation_euler = Euler((0.0, 0.0, rot_y), "XYZ")
-                for o in build_saloon_chair(mats):
-                    if o.parent is None:
-                        o.parent = ch_root
+                _import_exported_glb(out_dir, "saloon_chair", loc_gltf=(cx, 0.0, cz), rot_euler_bl=(0.0, 0.0, rot_y))
 
-            # Mystery box slightly peeked on tabletop at EXACT y = 0.900m
-            mb_root = create_empty("BoxRoot", gltf_loc=(0.0, 0.900, -0.08))
-            for o in build_mystery_box(mats):
-                if o.parent is None:
-                    o.parent = mb_root
-            lp = bpy.data.objects.get("LidPivot")
+            _, box_objs = _import_exported_glb(out_dir, "mystery_box", loc_gltf=(0.0, 0.900, -0.06))
+            lp = _find_child_by_prefix(box_objs, "LidPivot")
             if lp:
-                lp.rotation_euler = Euler((-0.55, 0.0, 0.0), "XYZ")
+                lp.rotation_mode = "XYZ"
+                lp.rotation_euler = Euler((-1.45, 0.0, 0.0), "XYZ")
+            _import_exported_glb(out_dir, "gold_prop", loc_gltf=(0.0, 0.948, -0.06))
 
-            # Revolver resting on tabletop beside box
-            rv_root = create_empty("RevRoot", gltf_loc=(0.42, 0.945, 0.34))
-            rv_root.rotation_euler = Euler((0.0, math.pi * 0.5, -0.65), "XYZ")
-            for o in build_revolver(mats):
-                if o.parent is None:
-                    o.parent = rv_root
-
-            # Whiskey glass, ashtray & bottles on tabletop at y = 0.900m
-            for fn, pos in [
-                (build_whiskey_glass, (-0.52, 0.900, 0.42)),
-                (build_whiskey_glass, (0.62, 0.900, -0.32)),
-                (build_ashtray, (-0.36, 0.900, 0.24)),
-                (build_bottle_whiskey, (-0.55, 0.900, -0.45)),
-                (build_bottle_absinthe, (-0.38, 0.900, -0.52)),
-                (build_bottle_wine, (0.56, 0.900, -0.48)),
-            ]:
-                r = create_empty(f"Prop_{fn.__name__}_{pos[0]}", gltf_loc=pos)
-                for o in fn(mats):
-                    if o.parent is None:
-                        o.parent = r
-
-            # Pendant lamp hanging above table
-            lp_root = create_empty("LampRoot", gltf_loc=(0.0, 3.05, 0.0))
-            for o in build_pendant_lamp(mats):
-                if o.parent is None:
-                    o.parent = lp_root
+            _import_exported_glb(out_dir, "revolver", loc_gltf=(0.40, 0.942, 0.30), rot_euler_bl=(0.0, math.pi * 0.5, -0.65))
+            _import_exported_glb(out_dir, "whiskey_glass", loc_gltf=(-0.52, 0.900, 0.40))
+            _import_exported_glb(out_dir, "whiskey_glass", loc_gltf=(0.62, 0.900, -0.32))
+            _import_exported_glb(out_dir, "ashtray", loc_gltf=(-0.34, 0.900, 0.26))
+            _import_exported_glb(out_dir, "bottle_whiskey", loc_gltf=(-0.55, 0.900, -0.45))
+            _import_exported_glb(out_dir, "bottle_absinthe", loc_gltf=(-0.38, 0.900, -0.52))
+            _import_exported_glb(out_dir, "bottle_wine", loc_gltf=(0.56, 0.900, -0.48))
+            _import_exported_glb(out_dir, "pendant_lamp", loc_gltf=(0.0, 3.05, 0.0))
 
             add_studio_lights_and_floor((0.0, 0.95, 0.0), radius=2.1)
-            set_camera_look_at((1.75, 1.98, 2.45), (0.0, 0.98, -0.10), lens_mm=36.0)
+            if mode == "ensemble":
+                set_camera_look_at((1.75, 1.98, 2.45), (0.0, 0.98, -0.10), lens_mm=34.0)
+            else:
+                set_camera_look_at((0.52, 1.48, 0.98), (0.04, 0.98, 0.04), lens_mm=44.0)
 
         tile_path = os.path.join(tmp_dir, f"tile_{idx}.png")
         bpy.context.scene.render.filepath = tile_path
         bpy.ops.render.render(write_still=True)
 
         tile_img = Image.open(tile_path).convert("RGB")
-        col_i = idx % 3
-        row_i = idx // 3
+        col_i = idx % 4
+        row_i = idx // 4
         x0, y0 = col_i * tile_w, row_i * tile_h
         sheet.paste(tile_img, (x0, y0))
 
-        # Subtle dark translucent caption bar + gold border around tile
         bar = Image.new("RGBA", (tile_w, 28), (12, 8, 6, 200))
         sheet.paste(bar.convert("RGB"), (x0, y0 + tile_h - 28))
         draw.rectangle((x0, y0, x0 + tile_w - 1, y0 + tile_h - 1), outline=(146, 108, 44), width=1)
@@ -2503,7 +4063,7 @@ def render_showcase_contact_sheet(out_dir: str, showcase_out: str, tmp_dir: str)
 
     os.makedirs(os.path.dirname(os.path.abspath(showcase_out)), exist_ok=True)
     sheet.save(showcase_out, "PNG")
-    print(f"[SHOWCASE] Saved 1440x900 contact sheet to {showcase_out}")
+    print(f"[SHOWCASE] Saved 1920x1080 4x3 contact sheet to {showcase_out}")
 
 
 # ---------------------------------------------------------------------------
@@ -2516,9 +4076,11 @@ def parse_args():
         argv = argv[argv.index("--") + 1:]
     else:
         argv = []
-    parser = argparse.ArgumentParser(description="Build Crook's Bar 3D GLB Props")
+    parser = argparse.ArgumentParser(description="Build Crook's Bar 3D GLB Props (Tripo + Blender hybrid)")
     parser.add_argument("--out-dir", required=True, help="Output directory for .glb files")
-    parser.add_argument("--showcase-out", default="", help="Optional path for 1440x900 props_showcase.png")
+    parser.add_argument("--raw-dir", default="", help="Optional directory containing Tripo raw prop .glb files")
+    parser.add_argument("--only", default="", help="Optional comma-separated subset of prop names to rebuild")
+    parser.add_argument("--showcase-out", default="", help="Optional path for 1920x1080 props_showcase.png")
     parser.add_argument("--skip-showcase", action="store_true", help="Skip rendering showcase PNG")
     return parser.parse_args(argv)
 
@@ -2526,19 +4088,31 @@ def parse_args():
 def main() -> None:
     args = parse_args()
     os.makedirs(args.out_dir, exist_ok=True)
+    only_set = {s.strip() for s in args.only.split(",") if s.strip()} if args.only else None
 
     with tempfile.TemporaryDirectory(prefix="crooks_props_") as tmp_dir:
         report = []
         for prop_name, builder_fn in PROP_BUILDERS:
+            if only_set is not None and prop_name not in only_set:
+                continue
             clear_scene()
             mats = make_materials(tmp_dir)
-            builder_fn(mats)
+            raw_path = os.path.join(args.raw_dir, f"{prop_name}.glb") if args.raw_dir else ""
+            source = "BLENDER"
+            if raw_path and os.path.isfile(raw_path) and prop_name in TRIPO_PROCESSORS:
+                print(f"[TRIPO] Ingesting raw Tripo GLB for {prop_name}: {raw_path}")
+                TRIPO_PROCESSORS[prop_name](raw_path, mats)
+                source = "TRIPO+BLENDER"
+            else:
+                builder_fn(mats)
             out_path = os.path.join(args.out_dir, f"{prop_name}.glb")
             export_glb(out_path)
             info = inspect_glb(out_path)
+            info["source"] = source
             report.append(info)
             print(
-                f"[GLB] {info['file']:20s} | {info['bytes']:8d} B | imgs={info['images']} | "
+                f"[GLB] {info['file']:20s} | {source:13s} | {info['bytes']/1024:7.1f} KB | "
+                f"tris={info['tris']:5d} | imgs={info['images']} | "
                 f"min={info['bounds_min']} max={info['bounds_max']}"
             )
             if prop_name == "mystery_box":
@@ -2547,8 +4121,15 @@ def main() -> None:
             if prop_name == "revolver":
                 assert "Cylinder" in info["nodes"], "MISSING Cylinder in revolver.glb!"
                 assert "Hammer" in info["nodes"], "MISSING Hammer in revolver.glb!"
+                assert "Trigger" in info["nodes"], "MISSING Trigger in revolver.glb!"
+                assert "Muzzle" in info["nodes"], "MISSING Muzzle in revolver.glb!"
                 print(f"      -> Cylinder: {info['nodes']['Cylinder']}")
                 print(f"      -> Hammer:   {info['nodes']['Hammer']}")
+                print(f"      -> Trigger:  {info['nodes']['Trigger']}")
+                print(f"      -> Muzzle:   {info['nodes']['Muzzle']}")
+            if prop_name == "bomb_prop":
+                assert "FuseTip" in info["nodes"], "MISSING FuseTip in bomb_prop.glb!"
+                print(f"      -> FuseTip:  {info['nodes']['FuseTip']}")
 
         report_path = os.path.join(args.out_dir, "_build_report.json")
         with open(report_path, "w", encoding="utf-8") as f:

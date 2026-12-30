@@ -3,48 +3,118 @@ extends Node3D
 
 ## Native Godot 4 Forward+ Speakeasy World for Crook's Bar:
 ## - Pure FPS mouse head-look (zero camera tug-of-war!)
-## - Exact 2-bone analytical arm IK so ALL 4 rigged characters raise the Revolver cleanly to their own temple
-## - Zero high-frequency jitter/twitching; calm organic breathing & head tracking
+## - Exact 2-bone analytical arm IK so ALL 4 rigged characters raise the Revolver, Crystal Glass, and Lit Cigar cleanly
+## - Anti-ADHD Grounded Character Acting Architecture: calm 0.25-0.31 Hz breathing, critically-damped gaze springs,
+##   one-at-a-time global table choreography with crisp 3-phase Ease-In -> Clean Hold -> Ease-Out beats, ZERO bobblehead jitter!
 ## - Poly Haven CC0 2K scanned PBR textures + real interior HDRI IBL lighting + Blender Victorian architecture
 
 const TABLE_Y := 0.90
+const TABLE_RIM_Y := 0.909
+const EXPR_KEYS := ["blink", "shock", "smirk", "jaw_open", "angry", "panic", "dead", "grip_r"]
+
+# Full-Body Character Rig Contract (synced with @model-3d #7):
+# Standing rest pose: feet planted at Y=0.0m, centered X=0, facing +Z.
+# Seated calibration for saloon_chair.glb (cushion world Y=0.44m, table rim world Y=0.909m).
+const CHAR_STANDING_HEIGHTS := {
+	"don-porky": 1.58,
+	"clucky": 1.78,
+	"madame-foxy": 1.66,
+	"deadpan-shiba": 1.38,
+	"landlord-owl": 1.72,
+}
+const SEATED_HIP_TARGET_Y := {
+	"don-porky": 0.55,
+	"clucky": 0.62,
+	"madame-foxy": 0.57,
+	"deadpan-shiba": 0.65,
+}
+const SEATED_Z_OFFSET := {
+	"don-porky": 0.06,
+	"clucky": 0.03,
+	"madame-foxy": 0.04,
+	"deadpan-shiba": 0.00,
+}
+# Seated resting wrists in seat-root space (reaches cleanly forward onto the mahogany table rim y>0.93m; X is +Left, -Right)
+const SEATED_REST_WRIST := {
+	"don-porky": Vector3(0.320, 0.945, 0.385),
+	"clucky": Vector3(0.250, 0.942, 0.375),
+	"madame-foxy": Vector3(0.240, 0.942, 0.380),
+	"deadpan-shiba": Vector3(0.310, 0.942, 0.310),
+}
+
+# Liar's Bar-Style Standing Character Lineup Stage (Title Screen)
+const LINEUP_CAM_POS := Vector3(0.0, 1.04, 3.56)
+const LINEUP_CAM_TARGET := Vector3(0.0, 0.80, -0.24)
+const LINEUP_CAM_FOV := 44.0
+const LINEUP_SLOTS := {
+	"don-porky": {"pos": Vector3(-1.54, 0.0, -0.14), "rot_y": 0.20},
+	"clucky": {"pos": Vector3(-0.50, 0.0, -0.34), "rot_y": 0.06},
+	"madame-foxy": {"pos": Vector3(0.50, 0.0, -0.34), "rot_y": -0.06},
+	"deadpan-shiba": {"pos": Vector3(1.54, 0.0, -0.14), "rot_y": -0.20},
+}
+
+# Right-hand palm-grip mount constants (exact specs synced with @rig-polish Hand_R standardized frame:
+# +Y = wrist->fingertips, +Z = thumb/barrel-top UP, +X = outward dorsal, -X = inward palm)
+const REVOLVER_HAND_LOCAL_POS := Vector3(-0.024, 0.068, -0.004)
+const DRINK_HAND_LOCAL_POS := Vector3(-0.098, 0.088, 0.030)
+const CIGAR_HAND_LOCAL_POS := Vector3(-0.044, 0.126, 0.026)
+const COIN_HAND_LOCAL_POS := Vector3(-0.056, 0.148, 0.068)
+
+# Exact Blender-verified per-character Head-bone-local mouth contact coordinates (synced with @face-rig-fix #120):
+# +X = character left, +Y = up along Head bone, +Z = forward out of face.
+const CHAR_MOUTH_HEAD_LOCAL := {
+	"don-porky": Vector3(0.0011, 0.1037, 0.2458),
+	"clucky": Vector3(-0.0086, 0.1072, 0.2184),
+	"madame-foxy": Vector3(-0.0015, 0.0632, 0.2207),
+	"deadpan-shiba": Vector3(-0.0004, 0.0864, 0.3155),
+	"landlord-owl": Vector3(0.0005, 0.1401, 0.3628),
+}
+
+# Exact lower-lip / lower-beak drinking rim contact coordinates in Head-bone-local space (synced with @model-3d #36)
+const CHAR_DRINK_MOUTH_HEAD_LOCAL := {
+	"don-porky": Vector3(0.0011, 0.0966, 0.2464),
+	"clucky": Vector3(-0.0089, 0.0985, 0.2182),
+	"madame-foxy": Vector3(-0.0016, 0.0579, 0.2184),
+	"deadpan-shiba": Vector3(-0.0004, 0.0761, 0.3146),
+	"landlord-owl": Vector3(0.0005, 0.1279, 0.3580),
+}
 
 const SEATS := [
 	{
 		"seat": 0,
-		"pos": Vector3(0.0, 0.0, 1.56),
+		"pos": Vector3(0.0, 0.035, 1.58),
 		"rot_y": PI,
-		"box": Vector3(0.0, TABLE_Y, 0.54),
-		"revolver": Vector3(0.0, TABLE_Y + 0.16, 0.86),
-		"chips": Vector3(-0.56, TABLE_Y + 0.004, 0.72),
-		"glass": Vector3(0.64, TABLE_Y + 0.002, 0.68),
+		"box": Vector3(0.0, TABLE_Y, 0.44),
+		"revolver": Vector3(0.0, TABLE_Y + 0.16, 0.84),
+		"chips": Vector3(-0.44, TABLE_Y + 0.002, 0.78),
+		"glass": Vector3(0.66, TABLE_Y + 0.002, 0.66),
 	},
 	{
 		"seat": 1,
-		"pos": Vector3(-1.46, 0.0, -0.20),
+		"pos": Vector3(-1.54, 0.035, -0.16),
 		"rot_y": PI * 0.42,
-		"box": Vector3(-0.58, TABLE_Y, -0.06),
+		"box": Vector3(-0.48, TABLE_Y, -0.06),
 		"revolver": Vector3(-0.88, TABLE_Y + 0.24, -0.14),
-		"chips": Vector3(-0.78, TABLE_Y + 0.004, -0.52),
-		"glass": Vector3(-0.84, TABLE_Y + 0.002, 0.44),
+		"chips": Vector3(-0.78, TABLE_Y + 0.002, -0.44),
+		"glass": Vector3(-0.90, TABLE_Y + 0.002, 0.24),
 	},
 	{
 		"seat": 2,
-		"pos": Vector3(0.0, 0.0, -1.52),
+		"pos": Vector3(0.0, 0.035, -1.58),
 		"rot_y": 0.0,
-		"box": Vector3(0.0, TABLE_Y, -0.58),
+		"box": Vector3(0.0, TABLE_Y, -0.48),
 		"revolver": Vector3(0.0, TABLE_Y + 0.24, -0.88),
-		"chips": Vector3(0.54, TABLE_Y + 0.004, -0.78),
-		"glass": Vector3(-0.58, TABLE_Y + 0.002, -0.76),
+		"chips": Vector3(0.44, TABLE_Y + 0.002, -0.78),
+		"glass": Vector3(-0.40, TABLE_Y + 0.002, -0.84),
 	},
 	{
 		"seat": 3,
-		"pos": Vector3(1.46, 0.0, -0.20),
+		"pos": Vector3(1.54, 0.035, -0.16),
 		"rot_y": -PI * 0.42,
-		"box": Vector3(0.58, TABLE_Y, -0.06),
+		"box": Vector3(0.48, TABLE_Y, -0.06),
 		"revolver": Vector3(0.88, TABLE_Y + 0.24, -0.14),
-		"chips": Vector3(0.78, TABLE_Y + 0.004, 0.46),
-		"glass": Vector3(0.82, TABLE_Y + 0.002, -0.52),
+		"chips": Vector3(0.76, TABLE_Y + 0.002, 0.42),
+		"glass": Vector3(0.84, TABLE_Y + 0.002, -0.42),
 	},
 ]
 
@@ -53,7 +123,62 @@ var fp_roulette_pivot := Node3D.new()
 var fp_arm_holder := Node3D.new()
 var fp_revolver_mount := Node3D.new()
 var fp_light := OmniLight3D.new()
+var fp_death_smoke := GPUParticles3D.new()
 var fp_raise_t := 0.0
+
+# First-person Social Emote rigs (camera-mounted sculpted arms + props, zero duplicate table glasses!)
+var fp_drink_pivot := Node3D.new()
+var fp_drink_glass: Node3D = null
+var fp_drink_arm_has_model := false
+var fp_drink_light := OmniLight3D.new()
+var fp_smoke_pivot := Node3D.new()
+var fp_smoke_arm_has_model := false
+var fp_smoke_light := OmniLight3D.new()
+var fp_cigar_node: Props3D.LitCigarNode = null
+var fp_point_pivot := Node3D.new()
+var fp_point_arm_has_model := false
+var fp_point_index_tip: Node3D = null
+var fp_point_light := OmniLight3D.new()
+var fp_coin_pivot := Node3D.new()
+var fp_coin_arm_has_model := false
+var fp_coin_mount: Node3D = null
+var fp_held_coin: Node3D = null
+var fp_coin_light := OmniLight3D.new()
+var _fp_social_act := ""      # "" | "drink" | "smoke" | "slam_point" | "laugh" | "coin_flip"
+var _fp_social_t := 0.0
+var _fp_social_dur := 3.2
+var _fp_social_target_yaw := 0.0
+var _fp_smoke_puff1 := false
+var _fp_smoke_puff2 := false
+var _fp_smoke_puff3 := false
+var _fp_smoke_ash_done := false
+var _fp_emote_ev1 := false
+var _fp_emote_ev2 := false
+var _fp_emote_ev3 := false
+var _fp_social_pitch := 0.0
+var _fp_social_roll := 0.0
+var _fp_social_fwd := 0.0
+var _fp_drink_pos_cur := Vector3(0.32, -0.44, -0.50)
+var _fp_drink_rot_cur := Vector3(0.08, -0.22, 0.10)
+var _fp_smoke_pos_cur := Vector3(0.34, -0.44, -0.48)
+var _fp_smoke_rot_cur := Vector3(0.14, -0.34, 0.12)
+var _fp_point_pos_cur := Vector3(0.30, -0.44, -0.46)
+var _fp_point_rot_cur := Vector3(0.14, -0.10, 0.08)
+var _fp_coin_pos_cur := Vector3(0.28, -0.44, -0.46)
+var _fp_coin_rot_cur := Vector3(0.08, -0.12, 0.06)
+
+# Global Table Choreography Coordinator: at most ONE idle actor performs a deliberate beat at a time!
+var _table_beat_owner: String = ""
+var _table_beat_cooldown: float = 4.6
+var _table_beat_last_pid: String = ""
+
+var seat_glasses: Dictionary = {}      # seat_idx -> Node3D (actual table whiskey glass)
+var seat_glass_home: Dictionary = {}   # seat_idx -> Vector3 (exact home pos on felt)
+var social_vfx_root := Node3D.new()
+var _smoke_puff_list: Array = []       # Active auto-cleaning 3D volumetric smoke wisps
+var _smoke_ring_list: Array = []       # Active auto-cleaning 3D curling O-ring smoke rings
+var _coin_vfx_list: Array = []         # Active auto-cleaning 3D spinning gold coins for [5] coin_flip
+var _smoke_cloud_tex: Texture2D = null
 
 var lamp_pivot := Node3D.new()
 var main_lamp_light := SpotLight3D.new()
@@ -63,22 +188,60 @@ var revolver := Props3D.RevolverNode.new()
 var revolver_world_holder := Node3D.new()
 var revolver_hand_pivot := Node3D.new()
 
+var table_proj_root := Node3D.new()
+var proj_title_lbl := Label3D.new()
+var proj_sub_lbl := Label3D.new()
+var proj_pointer_pivot := Node3D.new()
+var proj_pointer_mesh := MeshInstance3D.new()
+var proj_pointer_mat: StandardMaterial3D = null
+
 var landlord_root := Node3D.new()
 var landlord_skel: Skeleton3D = null
 var landlord_bones: Dictionary = {}
+var landlord_blends: Array = []
+var landlord_expr_cur: Dictionary = {}
+var landlord_expr_tgt: Dictionary = {}
+var landlord_expr_override: Dictionary = {}
+var landlord_blink_timer := 3.2
+var landlord_blink_t := 0.0
 var landlord_light := OmniLight3D.new()
 var landlord_rent_mode := false
 var landlord_swivel := 0.0
+var landlord_lean := 0.0
 
 var wood_tex: Texture2D
 var players_root := Node3D.new()
 var cards_root := Node3D.new()
+var card_vfx_root := Node3D.new()
+
+# Match-only tabletop nodes hidden during Title Screen Standing Lineup mode
+var _tavern_table_node: Node3D = null
+var _ashtray_node: Node3D = null
+var _ashtray_smoke_node: GPUParticles3D = null
+var _neon_sign_node: MeshInstance3D = null
+
+# Dedicated Title Screen Full-Body Standing Lineup Stage (Liar's Bar style)
+var lineup_stage_root := Node3D.new()
+var lineup_rigs: Dictionary = {}            # char_id -> Dictionary
+var lineup_overhead_spot := SpotLight3D.new()
+var lineup_select_spot := SpotLight3D.new()
+var lineup_rim_light := OmniLight3D.new()
+var lineup_floor_halo := MeshInstance3D.new()
+var _title_lineup_mode := false
+var _lineup_built := false
+var _lineup_selected_id := "deadpan-shiba"
+var _lineup_hovered_id := ""
+var _lineup_spot_pos_cur := Vector3(1.42, 0.95, -0.14)
+var _lineup_halo_pos_cur := Vector3(1.42, 0.006, -0.14)
 
 var char_rigs: Dictionary = {}       # player_id -> Dictionary
 var chip_stacks: Dictionary = {}     # player_id -> ChipStackNode
 var nameplates_3d: Dictionary = {}   # player_id -> Label3D
 var status_stamps_3d: Dictionary = {} # player_id -> Label3D (Rent Night diegetic stamp!)
 var table_cards: Array = []          # Array[TableCardNode]
+var _flick_vfx_list: Array = []      # Transient 3D flicking card animations
+var _deal_vfx_list: Array = []       # Transient 3D flying card-dealing choreography
+var _deal_deck_node: Node3D = null   # Subtle center tarot deck shown while dealing
 
 var elapsed := 0.0
 var screen_shake := 0.0
@@ -93,26 +256,68 @@ var current_fov := 54.0
 var cam_base_pos := Vector3(0.0, 1.68, 1.90)
 var current_cam_pos := Vector3(0.0, 1.68, 1.90)
 
+# Multiplayer-ready Spectator Camera state (Overview "" or seat POV "p0".."p3")
+var spectator_mode := false
+var spectator_target_pid: String = ""
+var _spectator_yaw_offset := 0.0
+var _spectator_pitch_offset := 0.0
+var _spectator_seat_names: Dictionary = {}
+var _spectator_alive_pids: Array = []
+
 var snipe_highlight_id: String = ""
 var _active_actor_id: String = ""
+var _current_phase: String = "TITLE"
+var _merchant_id: String = ""
+var _roulette_target_id: String = ""
+var _last_asking_price: int = 450
 var _human_is_merchant := false
 var _human_is_buyer := false
 var _human_is_sniper := false
 var _human_is_roulette := false
+var _human_dead := false
 var _any_roulette := false
 var _revolver_attached_pid := ""
 var _revolver_in_fp := false
+var hold_roulette_visuals := false
+var _fp_stage := "ready"   # "ready" | "cock" | "temple" | "fire_click" | "fire_bang"
+var _fp_stage_t := 0.0
+var _fp_recoil := 0.0
+var _fp_head_roll := 0.0
+var _fp_head_pitch := 0.0
+var _fp_cam_drop := 0.0
+var _fp_cam_side := 0.0
+var _fp_cam_fwd := 0.0
+var _fp_arc_t := 1.0
+var _fp_pos_cur := Vector3(0.36, -0.44, -0.48)
+var _fp_rot_cur := Vector3(0.35, -0.55, 0.25)
+
+var _proj_title := ""
+var _proj_sub := ""
+var _proj_color := Color(0.988, 0.886, 0.608)
+var _proj_seat_idx := -1
+var _proj_custom_yaw := NAN
+var _proj_fade := 0.0
+var _proj_scale_pop := 1.0
+var _proj_pointer_yaw := 0.0
+var _proj_z_cur := 0.04
 
 func _ready() -> void:
 	wood_tex = ProceduralTextures.make_wood_texture()
 
 	_build_environment()
 	_build_tavern_room()
+	_build_table_projection()
 	_build_camera()
 
 	add_child(players_root)
 	add_child(cards_root)
+	add_child(card_vfx_root)
+	add_child(social_vfx_root)
 	add_child(revolver_world_holder)
+
+	_build_lineup_stage_lights()
+	lineup_stage_root.visible = false
+	add_child(lineup_stage_root)
 
 	mystery_box.setup(wood_tex)
 	mystery_box.position = Vector3(0.0, TABLE_Y, 0.0)
@@ -227,18 +432,184 @@ func _build_camera() -> void:
 	fp_roulette_pivot.add_child(fp_arm_holder)
 	fp_roulette_pivot.add_child(fp_revolver_mount)
 
+	var fp_scale := 0.84
+	var fp_mount_pos := Vector3(0.0, 0.088 * fp_scale, 0.125 * fp_scale)
+	var fp_mount_basis := Basis.IDENTITY
 	if ResourceLoader.exists("res://assets/models/rigged/fp_revolver_arm.glb"):
 		var fp_arm := Props3D._instantiate_glb("res://assets/models/rigged/fp_revolver_arm.glb")
-		fp_arm.scale = Vector3(0.76, 0.76, 0.76)
+		fp_arm.scale = Vector3(fp_scale, fp_scale, fp_scale)
 		fp_arm_holder.add_child(fp_arm)
-	fp_revolver_mount.position = Vector3(0.0, 0.095 * 0.76, 0.102 * 0.76)
+		var mount_node := Props3D._find_named_node3d(fp_arm, ["RevolverMount", "GripAnchor", "HandSocket", "WeaponSocket"])
+		if mount_node != null:
+			var m_xf := Props3D._local_xform_in_ancestor(mount_node, fp_arm)
+			fp_mount_pos = m_xf.origin * fp_arm.scale
+			fp_mount_basis = m_xf.basis.orthonormalized()
+	fp_revolver_mount.position = fp_mount_pos
+	fp_revolver_mount.basis = fp_mount_basis
 
-	fp_light.position = Vector3(0.08, 0.04, -0.20)
-	fp_light.light_color = Color(1.0, 0.84, 0.58)
-	fp_light.light_energy = 1.85
-	fp_light.omni_range = 1.8
+	# First-Person Drink Rig (sculpted fp_drink_arm.glb gripping cut-crystal whiskey_glass.glb + soft warm amber glow)
+	fp_drink_pivot.visible = false
+	fp_drink_pivot.position = _fp_drink_pos_cur
+	fp_drink_pivot.rotation = _fp_drink_rot_cur
+	camera.add_child(fp_drink_pivot)
+	var fp_drink_bundle := Props3D.build_fp_drink_arm()
+	var fp_drink_root: Node3D = fp_drink_bundle["root"]
+	fp_drink_glass = fp_drink_bundle["glass"] as Node3D
+	fp_drink_arm_has_model = bool(fp_drink_bundle["has_arm"])
+	fp_drink_pivot.add_child(fp_drink_root)
+	fp_drink_light.position = Vector3(-0.14, 0.10, 0.14)
+	fp_drink_light.light_color = Color(1.0, 0.68, 0.24)
+	fp_drink_light.omni_range = 0.80
+	fp_drink_light.light_energy = 0.0
+	fp_drink_pivot.add_child(fp_drink_light)
+
+	# First-Person Smoke Rig (sculpted fp_cigar_arm.glb V-pinching sculpted lit_cigar.glb + warm ember leather-glove glow)
+	fp_smoke_pivot.visible = false
+	fp_smoke_pivot.position = _fp_smoke_pos_cur
+	fp_smoke_pivot.rotation = _fp_smoke_rot_cur
+	camera.add_child(fp_smoke_pivot)
+	var fp_cigar_bundle := Props3D.build_fp_cigar_hand()
+	var fp_cigar_hand: Node3D = fp_cigar_bundle["root"]
+	fp_cigar_node = fp_cigar_bundle["cigar"] as Props3D.LitCigarNode
+	fp_smoke_arm_has_model = bool(fp_cigar_bundle["has_arm"])
+	fp_cigar_node.set_emitting(false)
+	fp_smoke_pivot.add_child(fp_cigar_hand)
+	fp_smoke_light.position = Vector3(-0.08, 0.06, -0.06)
+	fp_smoke_light.light_color = Color(1.0, 0.44, 0.12)
+	fp_smoke_light.omni_range = 0.65
+	fp_smoke_light.light_energy = 0.0
+	fp_smoke_pivot.add_child(fp_smoke_light)
+
+	# First-Person Sculpted Pointing Arm (for [3] slam_point & [4] laugh mocking rim-slap)
+	fp_point_pivot.visible = false
+	fp_point_pivot.position = _fp_point_pos_cur
+	fp_point_pivot.rotation = _fp_point_rot_cur
+	camera.add_child(fp_point_pivot)
+	var fp_point_bundle := Props3D.build_fp_point_arm()
+	fp_point_pivot.add_child(fp_point_bundle["root"])
+	fp_point_arm_has_model = bool(fp_point_bundle["has_arm"])
+	fp_point_index_tip = fp_point_bundle["index_tip"] as Node3D
+	fp_point_light.position = Vector3(-0.10, 0.12, 0.10)
+	fp_point_light.light_color = Color(1.0, 0.80, 0.50)
+	fp_point_light.omni_range = 0.72
+	fp_point_light.light_energy = 0.0
+	fp_point_pivot.add_child(fp_point_light)
+
+	# First-Person Sculpted Coin-Flip Arm (for [5] coin_flip with CoinMount + held gold_coin.glb)
+	fp_coin_pivot.visible = false
+	fp_coin_pivot.position = _fp_coin_pos_cur
+	fp_coin_pivot.rotation = _fp_coin_rot_cur
+	camera.add_child(fp_coin_pivot)
+	var fp_coin_bundle := Props3D.build_fp_coin_arm()
+	fp_coin_pivot.add_child(fp_coin_bundle["root"])
+	fp_coin_arm_has_model = bool(fp_coin_bundle["has_arm"])
+	fp_coin_mount = fp_coin_bundle["coin_mount"] as Node3D
+	fp_held_coin = fp_coin_bundle["held_coin"] as Node3D
+	fp_coin_light.position = Vector3(-0.08, 0.14, 0.08)
+	fp_coin_light.light_color = Color(1.0, 0.84, 0.42)
+	fp_coin_light.omni_range = 0.78
+	fp_coin_light.light_energy = 0.0
+	fp_coin_pivot.add_child(fp_coin_light)
+
+	fp_light.position = Vector3(-0.14, 0.18, -0.28)
+	fp_light.light_color = Color(1.0, 0.82, 0.56)
+	fp_light.light_energy = 0.62
+	fp_light.omni_range = 1.6
 	fp_light.visible = false
 	camera.add_child(fp_light)
+
+	# Lingering wispy gun-smoke rising across the camera lens on first-person live gunshot (volumetric FBM shader!)
+	fp_death_smoke.position = Vector3(0.06, -0.06, -0.45)
+	fp_death_smoke.one_shot = true
+	fp_death_smoke.emitting = false
+	fp_death_smoke.explosiveness = 0.28
+	fp_death_smoke.amount = 16
+	fp_death_smoke.lifetime = 2.0
+	fp_death_smoke.local_coords = false
+	var fpm := ParticleProcessMaterial.new()
+	fpm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	fpm.emission_sphere_radius = 0.06
+	fpm.direction = Vector3(-0.12, 1.0, 0.05)
+	fpm.spread = 24.0
+	fpm.initial_velocity_min = 0.08
+	fpm.initial_velocity_max = 0.20
+	fpm.gravity = Vector3(-0.04, 0.22, 0.0)
+	fpm.scale_min = 0.70
+	fpm.scale_max = 1.60
+	fpm.angle_min = -180.0
+	fpm.angle_max = 180.0
+	fpm.color = Color(0.80, 0.84, 0.90, 0.88)
+	fp_death_smoke.process_material = fpm
+	var fp_sq := QuadMesh.new()
+	fp_sq.size = Vector2(0.22, 0.22)
+	fp_sq.material = Props3D.make_cigar_smoke_material(0, 0.26, 4.1, true)
+	fp_death_smoke.draw_pass_1 = fp_sq
+	camera.add_child(fp_death_smoke)
+
+func _build_table_projection() -> void:
+	# Diegetic light-projected typography lying flat on the emerald baize felt (Liar's Bar refs 12, 21, 22)
+	table_proj_root.position = Vector3(0.0, TABLE_Y + 0.005, 0.04)
+	table_proj_root.visible = false
+	add_child(table_proj_root)
+
+	var game_font := UiAssets.get_game_font()
+	proj_title_lbl.font = game_font
+	proj_title_lbl.position = Vector3(0.0, 0.0, -0.02)
+	proj_title_lbl.rotation.x = -PI * 0.5
+	proj_title_lbl.pixel_size = 0.0022
+	proj_title_lbl.font_size = 38
+	proj_title_lbl.shaded = false
+	proj_title_lbl.double_sided = false
+	proj_title_lbl.outline_size = 8
+	proj_title_lbl.outline_modulate = Color(0.03, 0.02, 0.01, 0.62)
+	proj_title_lbl.modulate = Color(0.988, 0.886, 0.608, 0.0)
+	table_proj_root.add_child(proj_title_lbl)
+
+	proj_sub_lbl.font = game_font
+	proj_sub_lbl.position = Vector3(0.0, 0.0, 0.14)
+	proj_sub_lbl.rotation.x = -PI * 0.5
+	proj_sub_lbl.pixel_size = 0.0018
+	proj_sub_lbl.font_size = 24
+	proj_sub_lbl.shaded = false
+	proj_sub_lbl.double_sided = false
+	proj_sub_lbl.outline_size = 6
+	proj_sub_lbl.outline_modulate = Color(0.03, 0.02, 0.01, 0.58)
+	proj_sub_lbl.modulate = Color(0.96, 0.90, 0.76, 0.0)
+	table_proj_root.add_child(proj_sub_lbl)
+
+	# Sleek glowing dart chevron orbiting the table center to point toward the active seat
+	proj_pointer_pivot.position = Vector3(0.0, 0.002, 0.0)
+	proj_pointer_pivot.visible = false
+	table_proj_root.add_child(proj_pointer_pivot)
+
+	var arr_mesh := ArrayMesh.new()
+	var verts := PackedVector3Array([
+		Vector3(0.0, 0.0, 0.60),
+		Vector3(-0.072, 0.0, 0.48),
+		Vector3(0.0, 0.0, 0.515),
+		Vector3(0.0, 0.0, 0.60),
+		Vector3(0.0, 0.0, 0.515),
+		Vector3(0.072, 0.0, 0.48),
+	])
+	var normals := PackedVector3Array([
+		Vector3.UP, Vector3.UP, Vector3.UP,
+		Vector3.UP, Vector3.UP, Vector3.UP,
+	])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arr_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+
+	proj_pointer_mat = StandardMaterial3D.new()
+	proj_pointer_mat.albedo_color = Color(0.988, 0.886, 0.608, 0.0)
+	proj_pointer_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	proj_pointer_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	proj_pointer_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	proj_pointer_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	proj_pointer_mesh.mesh = arr_mesh
+	proj_pointer_mesh.material_override = proj_pointer_mat
+	proj_pointer_pivot.add_child(proj_pointer_mesh)
 
 func _build_tavern_room() -> void:
 	# Floor with real Poly Haven 2K scanned dark oak planks (fallback to procedural wood)
@@ -263,14 +634,22 @@ func _build_tavern_room() -> void:
 		"mahogany": {"slot": "mahogany", "replace_albedo": true, "tint": Color(0.48, 0.32, 0.24), "rough": 0.68, "normal_scale": 0.75},
 	})
 	add_child(table_glb)
+	_tavern_table_node = table_glb
 
+	seat_glasses.clear()
+	seat_glass_home.clear()
 	for s in SEATS:
+		var seat_idx: int = int(s["seat"])
+		var gpos: Vector3 = s["glass"]
 		var wg := Props3D.build_whiskey_glass()
-		wg.position = s["glass"]
+		wg.position = gpos
 		add_child(wg)
+		seat_glasses[seat_idx] = wg
+		seat_glass_home[seat_idx] = gpos
 	var ashtray := Props3D.build_ashtray()
-	ashtray.position = Vector3(-0.48, TABLE_Y + 0.002, 0.42)
+	ashtray.position = Vector3(-0.50, TABLE_Y + 0.002, 0.42)
 	add_child(ashtray)
+	_ashtray_node = ashtray
 
 	_build_particles()
 
@@ -358,9 +737,9 @@ func _build_tavern_room() -> void:
 		shelf_glow.omni_range = 2.2
 		add_child(shelf_glow)
 
-		# Real Hand-Crafted Poly Haven Industrial Vintage Wall Sconce (intimate pool of amber, dark walls around!)
-		var sc_path := "res://assets/polyhaven/models/industrial_wall_sconce.glb"
-		var sc := Props3D._instantiate_glb(sc_path if ResourceLoader.exists(sc_path) else "res://assets/models/props/wall_sconce.glb")
+		# Rebuilt Tripo Victorian wrought-iron & amber glass wall sconce (fallback to Poly Haven)
+		var sc_path := "res://assets/models/props/wall_sconce.glb"
+		var sc := Props3D._instantiate_glb(sc_path if ResourceLoader.exists(sc_path) else "res://assets/polyhaven/models/industrial_wall_sconce.glb")
 		sc.position = Vector3(side * 2.48, 2.46, -3.62)
 		add_child(sc)
 		var sl := OmniLight3D.new()
@@ -395,6 +774,7 @@ void fragment() {
 		smat.set_shader_parameter("neon_tex", neon_tex)
 		sign_mesh.material_override = smat
 		add_child(sign_mesh)
+		_neon_sign_node = sign_mesh
 
 		var sign_glow := OmniLight3D.new()
 		sign_glow.position = Vector3(0.0, 2.82, -3.18)
@@ -460,10 +840,13 @@ func _mount_polyhaven_hero_props() -> void:
 		clk.rotation.y = 0.14
 		add_child(clk)
 
-	# 4. Matching Poly Haven industrial sconces on the left & right side walls (subtle dim edge glow)
-	if ResourceLoader.exists("res://assets/polyhaven/models/industrial_wall_sconce.glb"):
+	# 4. Matching rebuilt Victorian wall sconces on the left & right side walls (subtle dim edge glow)
+	var side_sc_path := "res://assets/models/props/wall_sconce.glb"
+	if not ResourceLoader.exists(side_sc_path):
+		side_sc_path = "res://assets/polyhaven/models/industrial_wall_sconce.glb"
+	if ResourceLoader.exists(side_sc_path):
 		for side in [-1.0, 1.0]:
-			var sw := Props3D._instantiate_glb("res://assets/polyhaven/models/industrial_wall_sconce.glb")
+			var sw := Props3D._instantiate_glb(side_sc_path)
 			sw.position = Vector3(side * 4.26, 2.32, -2.45)
 			sw.rotation.y = -side * PI * 0.5
 			add_child(sw)
@@ -502,28 +885,37 @@ func _build_particles() -> void:
 
 	var smoke := GPUParticles3D.new()
 	smoke.position = Vector3(-0.50, TABLE_Y + 0.05, 0.45)
-	smoke.amount = 9
-	smoke.lifetime = 2.8
+	smoke.amount = 10
+	smoke.lifetime = 3.2
 	var spm := ParticleProcessMaterial.new()
 	spm.direction = Vector3(0, 1, 0)
-	spm.spread = 10.0
-	spm.gravity = Vector3(0.012, 0.035, 0.0)
-	spm.initial_velocity_min = 0.05
-	spm.initial_velocity_max = 0.09
-	spm.scale_min = 0.45
-	spm.scale_max = 1.0
+	spm.spread = 9.0
+	spm.gravity = Vector3(0.012, 0.038, 0.0)
+	spm.initial_velocity_min = 0.045
+	spm.initial_velocity_max = 0.085
+	spm.scale_min = 0.55
+	spm.scale_max = 1.35
+	spm.angle_min = -180.0
+	spm.angle_max = 180.0
+	var sgrad := Gradient.new()
+	sgrad.offsets = PackedFloat32Array([0.0, 0.22, 0.72, 1.0])
+	sgrad.colors = PackedColorArray([
+		Color(0.84, 0.86, 0.90, 0.0),
+		Color(0.82, 0.85, 0.90, 0.78),
+		Color(0.74, 0.78, 0.86, 0.36),
+		Color(0.68, 0.72, 0.80, 0.0),
+	])
+	var sgtex := GradientTexture1D.new()
+	sgtex.gradient = sgrad
+	spm.color_ramp = sgtex
 	smoke.process_material = spm
 
 	var squad := QuadMesh.new()
-	squad.size = Vector2(0.09, 0.09)
-	var smat := StandardMaterial3D.new()
-	smat.albedo_texture = ProceduralTextures.make_soft_circle_texture(Color(0.84, 0.78, 0.72, 0.11))
-	smat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	smat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	squad.material = smat
+	squad.size = Vector2(0.11, 0.14)
+	squad.material = Props3D.make_cigar_smoke_material(0, 0.16, 2.3, true)
 	smoke.draw_pass_1 = squad
 	add_child(smoke)
+	_ashtray_smoke_node = smoke
 
 func _find_skeleton(node: Node) -> Skeleton3D:
 	if node is Skeleton3D:
@@ -538,20 +930,209 @@ func _cache_bones(skel: Skeleton3D) -> Dictionary:
 	var out: Dictionary = {}
 	if skel == null:
 		return out
-	for bname in ["Root", "Spine", "Neck", "Head", "UpperArm_L", "Forearm_L", "Hand_L", "UpperArm_R", "Forearm_R", "Hand_R"]:
-		var idx := skel.find_bone(bname)
+	# Canonical bone names supporting both new @rig-master hierarchy and legacy GLB aliases
+	var bone_specs := {
+		"Root": ["Root"],
+		"Hips": ["Hips", "Pelvis"],
+		"Spine": ["Spine"],
+		"Chest": ["Chest", "Spine1", "UpperChest"],
+		"Neck": ["Neck"],
+		"Head": ["Head"],
+		"Jaw": ["Jaw", "Mouth", "Beak"],
+		"Shoulder_L": ["Shoulder_L", "Clavicle_L"],
+		"UpperArm_L": ["UpperArm_L"],
+		"ForeArm_L": ["ForeArm_L", "Forearm_L"],
+		"Hand_L": ["Hand_L"],
+		"Shoulder_R": ["Shoulder_R", "Clavicle_R"],
+		"UpperArm_R": ["UpperArm_R"],
+		"ForeArm_R": ["ForeArm_R", "Forearm_R"],
+		"Hand_R": ["Hand_R"],
+		"Thigh_L": ["Thigh_L", "UpperLeg_L", "Leg_L"],
+		"Shin_L": ["Shin_L", "LowerLeg_L", "Calf_L"],
+		"Foot_L": ["Foot_L"],
+		"Thigh_R": ["Thigh_R", "UpperLeg_R", "Leg_R"],
+		"Shin_R": ["Shin_R", "LowerLeg_R", "Calf_R"],
+		"Foot_R": ["Foot_R"],
+		"Ear_L": ["Ear_L"],
+		"Ear_R": ["Ear_R"],
+		"Comb": ["Comb", "Crest"],
+	}
+	for canonical in bone_specs.keys():
+		var aliases: Array = bone_specs[canonical]
+		var idx := -1
+		var matched_name := ""
+		for cand in aliases:
+			idx = skel.find_bone(str(cand))
+			if idx >= 0:
+				matched_name = str(cand)
+				break
 		if idx >= 0:
 			var rest := skel.get_bone_rest(idx)
 			var grest := skel.get_bone_global_rest(idx)
-			out[bname] = {
+			var parent_idx := skel.get_bone_parent(idx)
+			var parent_grest_rot := Quaternion.IDENTITY
+			if parent_idx >= 0:
+				parent_grest_rot = skel.get_bone_global_rest(parent_idx).basis.get_rotation_quaternion()
+			out[canonical] = {
 				"idx": idx,
+				"raw_name": matched_name,
+				"parent_idx": parent_idx,
 				"rest_rot": rest.basis.get_rotation_quaternion(),
 				"rest_pos": rest.origin,
 				"rest_scale": rest.basis.get_scale(),
 				"grest_pos": grest.origin,
 				"grest_rot": grest.basis.get_rotation_quaternion(),
+				"parent_grest_rot": parent_grest_rot,
 			}
 	return out
+
+func _cache_blend_shapes(node: Node) -> Array:
+	var targets: Array = []
+	_collect_blend_shape_meshes(node, targets)
+	return targets
+
+func _collect_blend_shape_meshes(node: Node, targets: Array) -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		var cnt := mi.get_blend_shape_count()
+		if cnt > 0:
+			var bmap: Dictionary = {}
+			if mi.mesh is ArrayMesh:
+				var am := mi.mesh as ArrayMesh
+				for i in range(cnt):
+					var bname := String(am.get_blend_shape_name(i)).to_lower()
+					bmap[bname] = i
+			for k in EXPR_KEYS:
+				if not bmap.has(k):
+					var idx := mi.find_blend_shape_by_name(StringName(k))
+					if idx >= 0:
+						bmap[k] = idx
+			if not bmap.is_empty():
+				targets.append({"mi": mi, "map": bmap})
+	for ch in node.get_children():
+		_collect_blend_shape_meshes(ch, targets)
+
+func _make_empty_expr_dict() -> Dictionary:
+	var d: Dictionary = {}
+	for k in EXPR_KEYS:
+		d[k] = 0.0
+	return d
+
+func _apply_blend_values(blend_targets: Array, weights: Dictionary) -> void:
+	if blend_targets.is_empty():
+		return
+	for entry in blend_targets:
+		var mi: MeshInstance3D = entry["mi"]
+		if not is_instance_valid(mi):
+			continue
+		var bmap: Dictionary = entry["map"]
+		for k in EXPR_KEYS:
+			if bmap.has(k):
+				mi.set_blend_shape_value(int(bmap[k]), clampf(float(weights.get(k, 0.0)), 0.0, 1.0))
+
+func _quat_from_to(from_v: Vector3, to_v: Vector3) -> Quaternion:
+	var a := from_v.normalized()
+	var b := to_v.normalized()
+	var d := a.dot(b)
+	if d > 0.9999:
+		return Quaternion.IDENTITY
+	if d < -0.9999:
+		var axis := Vector3.UP.cross(a)
+		if axis.length_squared() < 0.0001:
+			axis = Vector3.RIGHT.cross(a)
+		return Quaternion(axis.normalized(), PI)
+	return Quaternion(a, b)
+
+## 2nd-order damped harmonic spring step for weighty, organic motion & follow-through.
+## Returns Vector2(new_value, new_velocity).
+func _spring_step(val: float, vel: float, target: float, freq: float, damp: float, dt: float) -> Vector2:
+	var h := minf(dt, 0.045)
+	var omega := freq * TAU * 0.16
+	var f := 1.0 + 2.0 * h * damp * omega
+	var oo := omega * omega
+	var hoo := h * oo
+	var hhoo := h * hoo
+	var det_inv := 1.0 / (f + hhoo)
+	var new_val := (f * val + h * vel + hhoo * target) * det_inv
+	var new_vel := (vel + hoo * (target - val)) * det_inv
+	return Vector2(new_val, new_vel)
+
+func _smoothstep(edge0: float, edge1: float, x: float) -> float:
+	if absf(edge1 - edge0) < 0.00001:
+		return 1.0 if x >= edge1 else 0.0
+	var t := clampf((x - edge0) / (edge1 - edge0), 0.0, 1.0)
+	return t * t * (3.0 - 2.0 * t)
+
+func _ease_in_out_cubic(u: float) -> float:
+	var t := clampf(u, 0.0, 1.0)
+	if t < 0.5:
+		return 4.0 * t * t * t
+	return 1.0 - pow(-2.0 * t + 2.0, 3.0) * 0.5
+
+func _ease_out_back(u: float, overshoot := 1.35) -> float:
+	var t := clampf(u, 0.0, 1.0) - 1.0
+	return 1.0 + (overshoot + 1.0) * t * t * t + overshoot * t * t
+
+## 3-phase acting beat envelope: Ease-In -> 100% Flat Clean Hold (ZERO wobble!) -> Ease-Out
+func _trapezoid_beat(t: float, ease_in: float, hold: float, ease_out: float) -> float:
+	if t <= 0.0:
+		return 0.0
+	var ei := maxf(0.05, ease_in)
+	var eo := maxf(0.05, ease_out)
+	var h := maxf(0.0, hold)
+	if t < ei:
+		return _ease_in_out_cubic(t / ei)
+	if t < ei + h:
+		return 1.0
+	var t_out := t - ei - h
+	if t_out < eo:
+		return 1.0 - _ease_in_out_cubic(t_out / eo)
+	return 0.0
+
+## Exact ergonomic local basis for props mounted rigidly inside standardized Hand_R:
+## Hand_R local axes (@rig-polish): +Y = wrist->fingertips, +Z = thumb/barrel-top UP, -X = inward palm.
+## Maps prop +X (left) -> -X_hand (palm), prop +Y (up) -> +Z_hand (thumb), prop +Z (forward/barrel) -> +Y_hand (fingers).
+func _revolver_hand_local_basis() -> Basis:
+	return Basis(Vector3(-1.0, 0.0, 0.0), Vector3(0.0, 0.0, 1.0), Vector3(0.0, 1.0, 0.0))
+
+func _drink_hand_local_basis() -> Basis:
+	return Basis(Vector3(-1.0, 0.0, 0.0), Vector3(0.0, 0.0, 1.0), Vector3(0.0, 1.0, 0.0))
+
+func _cigar_hand_local_basis() -> Basis:
+	# Cigar pinched ergonomically across the V of index/middle fingers (~64 deg from forearm axis),
+	# keeping the wrist cleanly outside the right cheek while the filter tip meets the lips directly!
+	var base := Basis(Vector3(-1.0, 0.0, 0.0), Vector3(0.0, 0.0, 1.0), Vector3(0.0, 1.0, 0.0))
+	return base * Basis(Vector3.UP, -1.12) * Basis(Vector3.RIGHT, 0.10)
+
+## Natural ergonomic thumb-up / 42-deg cupped hand basis for 3rd-person [5] coin_flip (ZERO candy-wrapper wrist twist!):
+## Derived directly from zero-twist thumb-up frame (_point_hand_local_basis), where +Y_hand = fingertips, +Z_hand = thumb UP, -X_hand = inward palm.
+func _coin_hand_local_basis() -> Basis:
+	return Basis(Vector3(-1.0, 0.0, 0.0), Vector3(0.0, 0.0, 1.0), Vector3(0.0, 1.0, 0.0))
+
+## Palm-down hand basis for 3rd-person [3] slam & [4] laugh table slap: prop +Y (UP) -> +X_hand (dorsal), prop +Z -> +Y_hand (fingertips)
+func _palm_down_hand_local_basis() -> Basis:
+	return Basis(Vector3(0.0, 0.0, 1.0), Vector3(1.0, 0.0, 0.0), Vector3(0.0, 1.0, 0.0))
+
+## Pointing hand basis for 3rd-person [3] slam_point Beat 3: prop +Z -> +Y_hand (extended fingertips), prop +Y -> +Z_hand (thumb UP)
+func _point_hand_local_basis() -> Basis:
+	return Basis(Vector3(-1.0, 0.0, 0.0), Vector3(0.0, 0.0, 1.0), Vector3(0.0, 1.0, 0.0))
+
+## Orient Hand_R bone itself so a prop rigidly mounted at prop_local_basis aligns seamlessly
+## with desired_prop_world_basis — keeping the closed fist and revolver/glass/cigar locked as ONE ergonomic unit!
+func _aim_hand_bone_with_prop(skel: Skeleton3D, bones: Dictionary, prop_local_basis: Basis, desired_prop_world_basis: Basis, blend: float) -> void:
+	if skel == null or blend <= 0.001 or not (bones.has("Hand_R") and bones.has("ForeArm_R")):
+		return
+	var hand_info: Dictionary = bones["Hand_R"]
+	var forearm_info: Dictionary = bones["ForeArm_R"]
+	var hand_idx: int = int(hand_info["idx"])
+	var forearm_idx: int = int(forearm_info["idx"])
+	var skel_gbasis := skel.global_transform.basis.orthonormalized()
+	var desired_hand_skel_basis := skel_gbasis.inverse() * desired_prop_world_basis.orthonormalized() * prop_local_basis.inverse()
+	var forearm_gbasis := skel.get_bone_global_pose(forearm_idx).basis.orthonormalized()
+	var hand_goal_local := (forearm_gbasis.inverse() * desired_hand_skel_basis).orthonormalized()
+	var rest_q: Quaternion = hand_info["rest_rot"]
+	var goal_q := hand_goal_local.get_rotation_quaternion()
+	skel.set_bone_pose_rotation(hand_idx, rest_q.slerp(goal_q, clampf(blend, 0.0, 1.0)))
 
 func _fix_character_materials(node: Node) -> void:
 	if node is MeshInstance3D:
@@ -562,7 +1143,8 @@ func _fix_character_materials(node: Node) -> void:
 				if mat is StandardMaterial3D:
 					var sm := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
 					sm.cull_mode = BaseMaterial3D.CULL_DISABLED
-					if sm.metallic > 0.25:
+					# Preserve real region-painted PBR metallic/roughness textures (glossy eyes, metallic gold/brass, matte fur/cloth)!
+					if sm.metallic_texture == null and sm.roughness_texture == null and sm.metallic > 0.25:
 						sm.metallic = 0.04
 						sm.roughness = maxf(sm.roughness, 0.78)
 					mi.set_surface_override_material(s, sm)
@@ -582,56 +1164,157 @@ func _set_bone_euler(skel: Skeleton3D, bones: Dictionary, bname: String, euler: 
 	else:
 		skel.set_bone_pose_scale(idx, info["rest_scale"])
 
-## Exact 2-bone analytical IK for UpperArm_R -> Forearm_R in character/skeleton space!
-## Guarantees EVERY character (Don Porky, Clucky, Madame Foxy, Deadpan Shiba) smoothly
-## brings Hand_R cleanly to their own temple — ZERO sky-pointing arm bugs!
-func _solve_right_arm_ik(skel: Skeleton3D, bones: Dictionary, target_wrist: Vector3, blend: float) -> void:
+## Apply an Euler rotation expressed in character/skeleton space (+X pitch, +Y yaw, +Z roll),
+## automatically converting into the bone's parent rest frame (critical for Shoulder/UpperArm chains!).
+func _set_bone_skeleton_euler(skel: Skeleton3D, bones: Dictionary, bname: String, euler: Vector3) -> void:
+	if skel == null or not bones.has(bname):
+		return
+	var info: Dictionary = bones[bname]
+	var idx: int = info["idx"]
+	var base_q: Quaternion = info["rest_rot"]
+	var p_grot: Quaternion = info["parent_grest_rot"]
+	var q_skel := Quaternion.from_euler(euler)
+	var delta_local: Quaternion = p_grot.inverse() * q_skel * p_grot
+	skel.set_bone_pose_rotation(idx, delta_local * base_q)
+	skel.set_bone_pose_scale(idx, info["rest_scale"])
+
+## Exact 2-bone analytical IK for UpperArm_{L,R} -> ForeArm_{L,R} in character/skeleton space!
+## Reads the CURRENT posed shoulder position & parent orientation so Spine/Chest/Shoulder tilts
+## never pull Hand off its target (millimeter-accurate lip/mouth contact & seated tabletop hands!).
+func _solve_arm_ik(skel: Skeleton3D, bones: Dictionary, side: String, target_wrist: Vector3, blend: float, pole_hint := Vector3.ZERO) -> void:
 	if skel == null or blend <= 0.001:
 		return
-	if not (bones.has("UpperArm_R") and bones.has("Forearm_R") and bones.has("Hand_R")):
+	var u_key := "UpperArm_" + side
+	var f_key := "ForeArm_" + side
+	var h_key := "Hand_" + side
+	if not (bones.has(u_key) and bones.has(f_key) and bones.has(h_key)):
 		return
 
-	var sh_info: Dictionary = bones["UpperArm_R"]
-	var el_info: Dictionary = bones["Forearm_R"]
-	var wr_info: Dictionary = bones["Hand_R"]
+	var sh_info: Dictionary = bones[u_key]
+	var el_info: Dictionary = bones[f_key]
+	var wr_info: Dictionary = bones[h_key]
 
-	var p_sh: Vector3 = sh_info["grest_pos"]
-	var p_el: Vector3 = el_info["grest_pos"]
-	var p_wr: Vector3 = wr_info["grest_pos"]
+	var p_sh_rest: Vector3 = sh_info["grest_pos"]
+	var p_el_rest: Vector3 = el_info["grest_pos"]
+	var p_wr_rest: Vector3 = wr_info["grest_pos"]
 
-	var l1 := p_sh.distance_to(p_el)
-	var l2 := p_el.distance_to(p_wr)
+	var l1 := p_sh_rest.distance_to(p_el_rest)
+	var l2 := p_el_rest.distance_to(p_wr_rest)
+	if l1 < 0.01 or l2 < 0.01:
+		return
+
+	var sh_idx: int = int(sh_info["idx"])
+	var sh_parent_idx: int = int(sh_info["parent_idx"])
+	var p_sh: Vector3 = skel.get_bone_global_pose(sh_idx).origin
+	var cur_u_parent_grot: Quaternion = (
+		skel.get_bone_global_pose(sh_parent_idx).basis.get_rotation_quaternion()
+		if sh_parent_idx >= 0
+		else Quaternion.IDENTITY
+	)
+
 	var to_t := target_wrist - p_sh
-	var dist := clampf(to_t.length(), absf(l1 - l2) + 0.02, (l1 + l2) * 0.96)
+	var dist := clampf(to_t.length(), absf(l1 - l2) + 0.015, (l1 + l2) * 0.985)
 	var dir_t := to_t.normalized()
 
-	# Outward-and-slightly-forward elbow pole vector (anatomical right elbow = -X)
-	var pole := Vector3(-1.0, -0.08, 0.22).normalized()
-	var ortho := (pole - dir_t * pole.dot(dir_t)).normalized()
+	var eff_pole := pole_hint
+	if eff_pole.length_squared() < 0.0001:
+		eff_pole = Vector3(0.74, -0.56, 0.36) if side == "L" else Vector3(-0.74, -0.56, 0.36)
+	var pole := eff_pole.normalized()
+	var ortho_v := pole - dir_t * pole.dot(dir_t)
+	if ortho_v.length_squared() < 0.0001:
+		ortho_v = Vector3.DOWN.cross(dir_t)
+	var ortho := ortho_v.normalized()
 	var cos_a := clampf((l1 * l1 + dist * dist - l2 * l2) / (2.0 * l1 * dist), -1.0, 1.0)
 	var sin_a := sqrt(maxf(0.0, 1.0 - cos_a * cos_a))
 	var solved_el := p_sh + dir_t * (l1 * cos_a) + ortho * (l1 * sin_a)
 
-	# UpperArm_R: rotate from rest direction (p_el - p_sh) to (solved_el - p_sh)
-	var rest_u_dir := (p_el - p_sh).normalized()
+	# UpperArm: align posed-parent rest arm vector to (solved_el - p_sh)
+	var sh_rest_q: Quaternion = sh_info["rest_rot"]
+	var sh_grest_q: Quaternion = sh_info["grest_rot"]
+	var u_dir_local := (sh_grest_q.inverse() * (p_el_rest - p_sh_rest).normalized()).normalized()
+	var cur_u_grot_at_rest: Quaternion = cur_u_parent_grot * sh_rest_q
+	var cur_u_rest_dir := (cur_u_grot_at_rest * u_dir_local).normalized()
 	var targ_u_dir := (solved_el - p_sh).normalized()
-	var q_u_world := Quaternion(rest_u_dir, targ_u_dir)
-	var q_u_goal: Quaternion = q_u_world * sh_info["rest_rot"]
-	var q_u_pose: Quaternion = sh_info["rest_rot"].slerp(q_u_goal, blend)
-	skel.set_bone_pose_rotation(int(sh_info["idx"]), q_u_pose)
+	var q_u_world := _quat_from_to(cur_u_rest_dir, targ_u_dir)
+	var q_u_local_delta: Quaternion = cur_u_parent_grot.inverse() * q_u_world * cur_u_parent_grot
+	var q_u_goal: Quaternion = q_u_local_delta * sh_rest_q
+	var q_u_pose: Quaternion = sh_rest_q.slerp(q_u_goal, blend)
+	skel.set_bone_pose_rotation(sh_idx, q_u_pose)
 
-	# Forearm_R: compute its current global direction after UpperArm_R rotated, then align to (target_wrist - solved_el)
-	var rest_f_dir := (p_wr - p_el).normalized()
-	var cur_f_dir := (q_u_world * rest_f_dir).normalized()
+	# ForeArm: align forearm vector after UpperArm rotation to (target_wrist - solved_el)
+	var el_rest_q: Quaternion = el_info["rest_rot"]
+	var el_grest_q: Quaternion = el_info["grest_rot"]
+	var f_dir_local := (el_grest_q.inverse() * (p_wr_rest - p_el_rest).normalized()).normalized()
+	var f_parent_grot: Quaternion = cur_u_parent_grot * q_u_goal
+	var cur_f_dir := ((f_parent_grot * el_rest_q) * f_dir_local).normalized()
 	var targ_f_dir := (target_wrist - solved_el).normalized()
-	var q_f_world := Quaternion(cur_f_dir, targ_f_dir)
-
-	# Convert world delta into Forearm_R's parent (UpperArm_R posed) local frame!
-	var parent_grot: Quaternion = q_u_world * sh_info["grest_rot"]
-	var q_f_local_delta: Quaternion = parent_grot.inverse() * q_f_world * parent_grot
-	var q_f_goal: Quaternion = q_f_local_delta * el_info["rest_rot"]
-	var q_f_pose: Quaternion = el_info["rest_rot"].slerp(q_f_goal, blend)
+	var q_f_world := _quat_from_to(cur_f_dir, targ_f_dir)
+	var q_f_local_delta: Quaternion = f_parent_grot.inverse() * q_f_world * f_parent_grot
+	var q_f_goal: Quaternion = q_f_local_delta * el_rest_q
+	var q_f_pose: Quaternion = el_rest_q.slerp(q_f_goal, blend)
 	skel.set_bone_pose_rotation(int(el_info["idx"]), q_f_pose)
+
+func _solve_right_arm_ik(skel: Skeleton3D, bones: Dictionary, target_wrist: Vector3, blend: float, pole_hint := Vector3(-0.74, -0.56, 0.36)) -> void:
+	_solve_arm_ik(skel, bones, "R", target_wrist, blend, pole_hint)
+
+## Procedural seated leg posing for full-body standing rigs (synced with @model-3d #7):
+## Thigh_L/R: X = -88 deg (-1.536 rad) pitches forward (+Z) with slight ±6 deg outward knee splay.
+## Shin_L/R:  X = +88 deg (+1.536 rad) bends knees vertically down (-Y).
+## Foot_L/R:  level & flat on tavern floor.
+func _apply_seated_legs(skel: Skeleton3D, bones: Dictionary, cid: String, dead_g := 0.0) -> void:
+	if skel == null or not (bones.has("Thigh_L") and bones.has("Shin_L")):
+		return
+	var splay_z := 0.10 if cid == "don-porky" else 0.087
+	var thigh_x := -1.536 + dead_g * 0.06
+	var shin_x := 1.536 - dead_g * 0.08
+	_set_bone_skeleton_euler(skel, bones, "Thigh_L", Vector3(thigh_x, 0.0, splay_z))
+	_set_bone_skeleton_euler(skel, bones, "Thigh_R", Vector3(thigh_x, 0.0, -splay_z))
+	_set_bone_skeleton_euler(skel, bones, "Shin_L", Vector3(shin_x, 0.0, -splay_z * 0.35))
+	_set_bone_skeleton_euler(skel, bones, "Shin_R", Vector3(shin_x, 0.0, splay_z * 0.35))
+	_set_bone_skeleton_euler(skel, bones, "Foot_L", Vector3.ZERO)
+	_set_bone_skeleton_euler(skel, bones, "Foot_R", Vector3.ZERO)
+
+## Returns seated resting wrist target in Skeleton3D space (above TABLE_RIM_Y = 0.909m).
+## Seamlessly supports BOTH new full-body standing rigs AND legacy pre-seated rigs!
+func _get_seated_rest_wrist(r: Dictionary, side: String) -> Vector3:
+	var bones: Dictionary = r["bones"]
+	var h_key := "Hand_" + side
+	if not bool(r.get("has_legs", false)):
+		if bones.has(h_key):
+			return bones[h_key]["grest_pos"]
+		return Vector3(0.24 if side == "L" else -0.24, 0.94, 0.25)
+	var cid: String = str(r["cid"])
+	var root: Node3D = r["root"]
+	var seat_off: Vector3 = r.get("seat_base_pos", Vector3.ZERO)
+	var wspec: Vector3 = SEATED_REST_WRIST.get(cid, Vector3(0.23, 0.942, 0.252))
+	var wx: float = wspec.x if side == "L" else -wspec.x
+	var wy_skel: float = wspec.y - root.position.y - seat_off.y
+	var wz_skel: float = wspec.z - seat_off.z
+	return Vector3(wx, wy_skel, wz_skel)
+
+## Minimum Y coordinate in Skeleton3D space that clears the tabletop rim (world Y = 0.920m).
+func _get_rim_min_skel_y(r: Dictionary, world_clearance_y := 0.920) -> float:
+	if not bool(r.get("has_legs", false)):
+		return world_clearance_y
+	var root: Node3D = r["root"]
+	var seat_off: Vector3 = r.get("seat_base_pos", Vector3.ZERO)
+	return world_clearance_y - root.position.y - seat_off.y
+
+## Dynamic posed mouth/lips/beak coordinate in Skeleton3D space (tracks Head tilt, lean & yaw every frame!).
+func _get_character_mouth_skel_pos(r: Dictionary, for_drink := false) -> Vector3:
+	var skel: Skeleton3D = r["skel"]
+	var bones: Dictionary = r["bones"]
+	var cid: String = str(r["cid"])
+	var local_off: Vector3
+	if for_drink:
+		local_off = r.get("drink_mouth_head_local", CHAR_DRINK_MOUTH_HEAD_LOCAL.get(cid, Vector3(0.0, 0.095, 0.275)))
+	else:
+		local_off = r.get("mouth_head_local", CHAR_MOUTH_HEAD_LOCAL.get(cid, Vector3(0.0, 0.105, 0.275)))
+	if skel != null and bones.has("Head"):
+		var h_idx: int = int(bones["Head"]["idx"])
+		var head_pose: Transform3D = skel.get_bone_global_pose(h_idx)
+		return head_pose * local_off
+	return Vector3(0.0, 1.26, 0.30)
 
 func _build_landlord_owl() -> void:
 	landlord_root.position = Vector3(0.58, 0.14, -3.12)
@@ -643,7 +1326,14 @@ func _build_landlord_owl() -> void:
 	landlord_root.add_child(inst)
 	landlord_skel = _find_skeleton(inst)
 	landlord_bones = _cache_bones(landlord_skel)
+	# Full-body standing Landlord Owl stands cleanly behind the bar counter (Y=1.04m) with bow tie & waistcoat fully visible!
+	if landlord_bones.has("Thigh_L"):
+		landlord_root.position = Vector3(0.58, 0.18, -3.20)
+	landlord_blends = _cache_blend_shapes(inst)
+	landlord_expr_cur = _make_empty_expr_dict()
+	landlord_expr_tgt = _make_empty_expr_dict()
 	landlord_swivel = 0.0
+	landlord_lean = 0.0
 
 	landlord_light.position = Vector3(0, 1.85, -0.85)
 	landlord_light.light_color = Color(1.0, 0.76, 0.36)
@@ -651,14 +1341,506 @@ func _build_landlord_owl() -> void:
 	landlord_light.omni_range = 2.4
 	landlord_root.add_child(landlord_light)
 
+## ---------- LIAR'S BAR-STYLE STANDING CHARACTER LINEUP STAGE (TITLE SCREEN) ----------
+func _build_lineup_stage_lights() -> void:
+	# 1. Broad warm overhead tavern wash illuminating all 4 standing full-body silhouettes cleanly
+	lineup_overhead_spot.position = Vector3(0.0, 3.65, 0.72)
+	lineup_overhead_spot.light_color = Color(1.0, 0.80, 0.56)
+	lineup_overhead_spot.light_energy = 5.4
+	lineup_overhead_spot.light_volumetric_fog_energy = 1.6
+	lineup_overhead_spot.spot_range = 8.5
+	lineup_overhead_spot.spot_angle = 54.0
+	lineup_overhead_spot.spot_angle_attenuation = 1.15
+	lineup_overhead_spot.shadow_enabled = false
+	lineup_overhead_spot.visible = false
+	add_child(lineup_overhead_spot)
+	lineup_overhead_spot.look_at(Vector3(0.0, 0.82, -0.24), Vector3.UP)
+
+	# 2. Tight golden-amber hero spotlight that smoothly tracks the selected character!
+	lineup_select_spot.position = Vector3(1.42, 3.35, 1.15)
+	lineup_select_spot.light_color = Color(1.0, 0.86, 0.58)
+	lineup_select_spot.light_energy = 7.2
+	lineup_select_spot.light_volumetric_fog_energy = 2.8
+	lineup_select_spot.spot_range = 7.5
+	lineup_select_spot.spot_angle = 20.5
+	lineup_select_spot.spot_angle_attenuation = 1.35
+	lineup_select_spot.shadow_enabled = true
+	lineup_select_spot.visible = false
+	add_child(lineup_select_spot)
+
+	# 3. Warm brass rim light gliding behind the selected character to carve out their silhouette
+	lineup_rim_light.position = Vector3(1.42, 1.65, -0.95)
+	lineup_rim_light.light_color = Color(1.0, 0.72, 0.34)
+	lineup_rim_light.light_energy = 2.4
+	lineup_rim_light.omni_range = 2.8
+	lineup_rim_light.visible = false
+	add_child(lineup_rim_light)
+
+	# 4. Subtle warm kerosene spotlight pool on the floorboards under the selected character's feet
+	var halo_q := PlaneMesh.new()
+	halo_q.size = Vector2(1.22, 1.22)
+	lineup_floor_halo.mesh = halo_q
+	lineup_floor_halo.position = Vector3(1.42, 0.006, -0.14)
+	var hsh := Shader.new()
+	hsh.code = """
+shader_type spatial;
+render_mode unshaded, blend_add, cull_disabled, depth_draw_never;
+uniform vec4 tint : source_color = vec4(0.95, 0.72, 0.32, 0.34);
+void fragment() {
+	vec2 d = UV * 2.0 - 1.0;
+	float r = length(d);
+	float core = smoothstep(0.92, 0.08, r);
+	float ring = exp(-pow((r - 0.64) / 0.055, 2.0)) * 0.42;
+	float a = clamp(core * 0.52 + ring, 0.0, 1.0) * tint.a;
+	ALBEDO = tint.rgb * (0.85 + ring * 0.75);
+	ALPHA = a;
+}
+"""
+	var hmat := ShaderMaterial.new()
+	hmat.shader = hsh
+	lineup_floor_halo.material_override = hmat
+	lineup_floor_halo.visible = false
+	lineup_stage_root.add_child(lineup_floor_halo)
+
+func rebuild_lineup_stage() -> void:
+	for k in lineup_rigs.keys():
+		var old_root: Node3D = lineup_rigs[k].get("root", null)
+		if is_instance_valid(old_root):
+			old_root.queue_free()
+	lineup_rigs.clear()
+
+	for i in range(GameCore.CHARACTER_ORDER.size()):
+		var cid: String = GameCore.CHARACTER_ORDER[i]
+		var prof: Dictionary = GameCore.CHARACTERS[cid]
+		var slot: Dictionary = LINEUP_SLOTS.get(cid, {"pos": Vector3(-1.42 + float(i) * 0.95, 0.0, -0.24), "rot_y": 0.0})
+
+		var r_root := Node3D.new()
+		var base_pos: Vector3 = slot["pos"]
+		var base_rot_y: float = float(slot["rot_y"])
+		r_root.position = base_pos
+		r_root.rotation.y = base_rot_y
+		lineup_stage_root.add_child(r_root)
+
+		var char_inst := Props3D._instantiate_glb(prof["model"])
+		_fix_character_materials(char_inst)
+		r_root.add_child(char_inst)
+
+		var skel := _find_skeleton(char_inst)
+		var bones := _cache_bones(skel)
+		var blends := _cache_blend_shapes(char_inst)
+		var has_legs := bones.has("Thigh_L") and bones.has("Shin_L")
+
+		# Dedicated subtle front/face fill so unselected characters stay warmly readable
+		var fill := OmniLight3D.new()
+		fill.position = Vector3(0.0, 1.38, 0.95)
+		fill.light_color = Color(1.0, 0.82, 0.56)
+		fill.light_energy = 0.55 if cid == _lineup_selected_id else 0.24
+		fill.omni_range = 2.2
+		r_root.add_child(fill)
+
+		lineup_rigs[cid] = {
+			"cid": cid,
+			"slot_idx": i,
+			"root": r_root,
+			"char_inst": char_inst,
+			"skel": skel,
+			"bones": bones,
+			"blends": blends,
+			"has_legs": has_legs,
+			"fill_light": fill,
+			"base_pos": base_pos,
+			"base_rot_y": base_rot_y,
+			"cur_step": 1.0 if cid == _lineup_selected_id else 0.0,
+			"cur_hover": 0.0,
+			"react_t": 0.0,
+			"react_dur": 1.45,
+			"expr_cur": _make_empty_expr_dict(),
+			"expr_tgt": _make_empty_expr_dict(),
+			"blink_timer": randf_range(1.4, 4.2),
+			"blink_t": 0.0,
+			"blink_dur": 0.16,
+			"double_blink_queued": false,
+			"phase_off": float(i) * 1.65,
+			"height": float(CHAR_STANDING_HEIGHTS.get(cid, 1.65)),
+		}
+	_lineup_built = true
+	if lineup_rigs.has(_lineup_selected_id):
+		var sp: Vector3 = lineup_rigs[_lineup_selected_id]["base_pos"]
+		_lineup_spot_pos_cur = sp + Vector3(0.0, 0.95, 0.24)
+		_lineup_halo_pos_cur = sp + Vector3(0.0, 0.006, 0.24)
+
+func _apply_stage_visibility() -> void:
+	var lineup_on := _title_lineup_mode
+	lineup_stage_root.visible = lineup_on
+	lineup_overhead_spot.visible = lineup_on
+	lineup_select_spot.visible = lineup_on
+	lineup_rim_light.visible = lineup_on
+	lineup_floor_halo.visible = lineup_on
+
+	var match_on := not lineup_on
+	if is_instance_valid(_tavern_table_node):
+		_tavern_table_node.visible = match_on
+	if is_instance_valid(_ashtray_node):
+		_ashtray_node.visible = match_on
+	if is_instance_valid(_ashtray_smoke_node):
+		_ashtray_smoke_node.visible = match_on
+	if is_instance_valid(_neon_sign_node):
+		# Hide 3D back-wall neon logo during Title Lineup so the 2D top header crest reads crisply without double-logo overlap!
+		_neon_sign_node.visible = match_on
+	for wg in seat_glasses.values():
+		if is_instance_valid(wg):
+			wg.visible = match_on
+	players_root.visible = match_on
+	cards_root.visible = match_on
+	card_vfx_root.visible = match_on
+	mystery_box.visible = match_on
+	if lineup_on:
+		revolver.visible = false
+		table_proj_root.visible = false
+		snipe_spotlight.visible = false
+
+func set_title_lineup_mode(enabled: bool, instant := false) -> void:
+	_title_lineup_mode = enabled
+	is_title_mode = enabled
+	if enabled:
+		_detach_revolver_to_world()
+		_cancel_fp_social()
+		set_spectator_mode(false)
+		landlord_rent_mode = false
+		if not _lineup_built:
+			rebuild_lineup_stage()
+		_apply_stage_visibility()
+		if instant:
+			var d := (LINEUP_CAM_TARGET - LINEUP_CAM_POS).normalized()
+			current_cam_pos = LINEUP_CAM_POS
+			current_yaw = atan2(-d.x, -d.z)
+			current_pitch = asin(clampf(d.y, -0.95, 0.95))
+			current_fov = LINEUP_CAM_FOV
+			_fp_head_roll = 0.0
+			_fp_head_pitch = 0.0
+			camera.position = current_cam_pos
+			camera.rotation = Vector3(current_pitch, current_yaw, 0.0)
+			camera.fov = current_fov
+	else:
+		_lineup_hovered_id = ""
+		_apply_stage_visibility()
+		if instant:
+			current_cam_pos = cam_base_pos
+			current_yaw = look_yaw
+			current_pitch = look_pitch
+			current_fov = 54.0
+			camera.position = current_cam_pos
+			camera.rotation = Vector3(current_pitch, current_yaw, 0.0)
+			camera.fov = current_fov
+
+func set_lineup_selected(char_id: String, trigger_reaction := true) -> void:
+	if not GameCore.CHARACTERS.has(char_id):
+		return
+	var changed := (_lineup_selected_id != char_id)
+	_lineup_selected_id = char_id
+	if not _lineup_built and _title_lineup_mode:
+		rebuild_lineup_stage()
+	if lineup_rigs.has(char_id) and (trigger_reaction or changed):
+		var lr: Dictionary = lineup_rigs[char_id]
+		lr["react_t"] = float(lr.get("react_dur", 1.45))
+
+func set_lineup_hovered(char_id: String) -> void:
+	if char_id != "" and not GameCore.CHARACTERS.has(char_id):
+		char_id = ""
+	_lineup_hovered_id = char_id
+
+## Returns projected 2D screen anchors & bounding rects for all 4 standing lineup characters.
+func get_lineup_screen_anchors() -> Dictionary:
+	var out: Dictionary = {}
+	if not _title_lineup_mode or not _lineup_built or not is_instance_valid(camera):
+		return out
+	var vp := get_viewport().get_visible_rect().size
+	if vp.x < 10.0 or vp.y < 10.0:
+		return out
+	for cid in GameCore.CHARACTER_ORDER:
+		if not lineup_rigs.has(cid):
+			continue
+		var lr: Dictionary = lineup_rigs[cid]
+		var r_root: Node3D = lr["root"]
+		if not is_instance_valid(r_root):
+			continue
+		var h: float = float(lr.get("height", 1.65))
+		var hw: float = 0.42 if cid == "don-porky" else 0.34
+		var base_w := r_root.global_position
+		var foot_w := base_w + Vector3(0.0, 0.0, 0.06)
+		var head_w := base_w + Vector3(0.0, h + 0.04, 0.0)
+		var behind := camera.is_position_behind(base_w + Vector3(0.0, h * 0.5, 0.0))
+		if behind:
+			out[cid] = {"visible": false, "foot": Vector2.ZERO, "head": Vector2.ZERO, "rect": Rect2()}
+			continue
+		var foot_2d := camera.unproject_position(foot_w)
+		var head_2d := camera.unproject_position(head_w)
+		var left_2d := camera.unproject_position(base_w + Vector3(-hw, h * 0.52, 0.0))
+		var right_2d := camera.unproject_position(base_w + Vector3(hw, h * 0.52, 0.0))
+		var min_x := minf(left_2d.x, right_2d.x)
+		var max_x := maxf(left_2d.x, right_2d.x)
+		var min_y := minf(head_2d.y, foot_2d.y)
+		var max_y := maxf(head_2d.y, foot_2d.y)
+		var rect := Rect2(Vector2(min_x, min_y), Vector2(maxf(40.0, max_x - min_x), maxf(80.0, max_y - min_y)))
+		out[cid] = {
+			"visible": true,
+			"foot": foot_2d,
+			"head": head_2d,
+			"rect": rect,
+		}
+	return out
+
+## 3D screen-space picking for clicking/hovering directly on any standing character!
+func pick_lineup_character(screen_pos: Vector2) -> String:
+	var anchors := get_lineup_screen_anchors()
+	var best_cid := ""
+	var best_dist := INF
+	for cid in anchors.keys():
+		var info: Dictionary = anchors[cid]
+		if not bool(info.get("visible", false)):
+			continue
+		var rect: Rect2 = info["rect"]
+		# Slightly generous horizontal/vertical pad for effortless clicking
+		var padded := rect.grow_individual(14.0, 12.0, 14.0, 26.0)
+		if padded.has_point(screen_pos):
+			var center := rect.get_center()
+			var d := absf(screen_pos.x - center.x)
+			if d < best_dist:
+				best_dist = d
+				best_cid = str(cid)
+	return best_cid
+
+func _tick_lineup_stage(dt: float) -> void:
+	if not _lineup_built:
+		rebuild_lineup_stage()
+
+	# Smoothly glide hero spotlight, rim light, and floor pool to the selected character
+	if lineup_rigs.has(_lineup_selected_id):
+		var sel_lr: Dictionary = lineup_rigs[_lineup_selected_id]
+		var sel_root: Node3D = sel_lr["root"]
+		var sel_h: float = float(sel_lr.get("height", 1.65))
+		var target_focus := sel_root.global_position + Vector3(0.0, sel_h * 0.56, 0.0)
+		var target_halo := Vector3(sel_root.global_position.x, 0.006, sel_root.global_position.z)
+		var lk := 1.0 - exp(-dt * 7.5)
+		_lineup_spot_pos_cur = _lineup_spot_pos_cur.lerp(target_focus, lk)
+		_lineup_halo_pos_cur = _lineup_halo_pos_cur.lerp(target_halo, lk)
+		lineup_select_spot.position = lineup_select_spot.position.lerp(
+			Vector3(_lineup_spot_pos_cur.x * 0.86, 3.32, _lineup_spot_pos_cur.z + 1.28),
+			lk
+		)
+		lineup_select_spot.look_at(_lineup_spot_pos_cur, Vector3.UP)
+		lineup_rim_light.position = lineup_rim_light.position.lerp(
+			Vector3(_lineup_spot_pos_cur.x, sel_h * 0.94, _lineup_spot_pos_cur.z - 0.82),
+			lk
+		)
+		lineup_floor_halo.position = _lineup_halo_pos_cur
+		var halo_pulse := 1.0 + sin(elapsed * 2.2) * 0.04
+		lineup_floor_halo.scale = Vector3(halo_pulse, 1.0, halo_pulse)
+
+	for cid in lineup_rigs.keys():
+		var lr: Dictionary = lineup_rigs[cid]
+		var is_sel: bool = (cid == _lineup_selected_id)
+		var is_hov: bool = (cid == _lineup_hovered_id and not is_sel)
+		var r_root: Node3D = lr["root"]
+		var skel: Skeleton3D = lr["skel"]
+		var bones: Dictionary = lr["bones"]
+		var fill: OmniLight3D = lr["fill_light"]
+		var off: float = float(lr["phase_off"])
+
+		# Step forward smoothly when selected, tiny lean-in when hovered
+		var step_tgt := 1.0 if is_sel else 0.0
+		var hov_tgt := 1.0 if is_hov else 0.0
+		lr["cur_step"] = lerpf(float(lr["cur_step"]), step_tgt, 1.0 - exp(-dt * 6.5))
+		lr["cur_hover"] = lerpf(float(lr["cur_hover"]), hov_tgt, 1.0 - exp(-dt * 8.0))
+		var step_f: float = float(lr["cur_step"])
+		var hov_f: float = float(lr["cur_hover"])
+
+		var react_t := float(lr.get("react_t", 0.0))
+		var react_dur := maxf(0.1, float(lr.get("react_dur", 1.45)))
+		var react_env := 0.0
+		var react_u := 0.0
+		if react_t > 0.0:
+			react_t = maxf(0.0, react_t - dt)
+			lr["react_t"] = react_t
+			var react_elapsed := react_dur - react_t
+			react_u = clampf(react_elapsed / react_dur, 0.0, 1.0)
+			react_env = _trapezoid_beat(react_elapsed, 0.20, 0.68, 0.57)
+
+		# Plant feet cleanly on Y=0.0m, subtle comedic hop ONLY for Clucky's startled selection reaction!
+		var base_pos: Vector3 = lr["base_pos"]
+		var base_rot_y: float = float(lr["base_rot_y"])
+		var fwd_z := step_f * 0.26 + hov_f * 0.06
+		var hop_y := 0.0
+		if cid == "clucky" and react_t > 0.0 and react_u < 0.34:
+			hop_y = sin((react_u / 0.34) * PI) * 0.065
+		r_root.position = base_pos + Vector3(0.0, hop_y, fwd_z)
+		r_root.rotation.y = lerpf(base_rot_y, base_rot_y * 0.32, step_f * 0.85 + hov_f * 0.25)
+
+		# Lighting contrast: selected pops brightly, hovered brightens subtly, unselected warmly visible
+		var target_fill := 0.72 if is_sel else (0.42 if is_hov else 0.20)
+		fill.light_energy = lerpf(fill.light_energy, target_fill, 1.0 - exp(-dt * 7.0))
+
+		if skel == null:
+			continue
+
+		# Full-body standing comedic idle + selection gesture per character!
+		var has_chest := bones.has("Chest")
+		var breath := sin(elapsed * (0.32 if cid == "clucky" else 0.25) * TAU + off)
+		var sway := sin(elapsed * 0.16 * TAU + off)
+		var hips_rot := Vector3.ZERO
+		var spine_rot := Vector3(breath * 0.018, 0.0, sway * 0.015)
+		var chest_rot := Vector3(breath * 0.020, 0.0, -sway * 0.012)
+		var neck_rot := Vector3.ZERO
+		var head_rot := Vector3.ZERO
+		var neck_stretch := 1.0
+		var arm_l_rot := Vector3(0.03, 0.0, 0.02)
+		var arm_r_rot := Vector3(0.03, 0.0, -0.02)
+		var fore_l_rot := Vector3(-0.08, 0.0, 0.0)
+		var fore_r_rot := Vector3(-0.08, 0.0, 0.0)
+		var thigh_l_rot := Vector3.ZERO
+		var thigh_r_rot := Vector3.ZERO
+		var shin_l_rot := Vector3.ZERO
+		var shin_r_rot := Vector3.ZERO
+
+		var tgt: Dictionary = lr["expr_tgt"]
+		for k in EXPR_KEYS:
+			tgt[k] = 0.0
+
+		match cid:
+			"don-porky":
+				# Confident mob-boss belly sway, cocky smirk, puffs chest & double chin-nod on pick!
+				hips_rot = Vector3(-0.02, sway * 0.06, sway * 0.035)
+				spine_rot = Vector3(-0.05 + breath * 0.022 - 0.10 * react_env, sway * 0.04, -sway * 0.02)
+				chest_rot = Vector3(-0.04 + breath * 0.025 - 0.08 * react_env, 0.0, 0.0)
+				head_rot = Vector3(-0.05 + sin(react_u * TAU * 1.5) * 0.10 * react_env, -sway * 0.08, 0.06 * step_f)
+				arm_l_rot = Vector3(-0.04 - 0.12 * react_env, 0.0, 0.14 + 0.08 * react_env)
+				arm_r_rot = Vector3(-0.04 - 0.34 * react_env, 0.0, -0.14 - 0.12 * react_env)
+				fore_l_rot = Vector3(-0.14 - 0.12 * react_env, 0.0, 0.0)
+				fore_r_rot = Vector3(-0.14 - 0.45 * react_env, 0.0, 0.0)
+				tgt["smirk"] = 0.46 + 0.48 * react_env + 0.14 * step_f
+				tgt["jaw_open"] = 0.14 * react_env
+			"clucky":
+				# Neurotic goofy rooster: twitchy periodic glance left/right, startling double-take & wing flap on pick!
+				var glance_wave := sin(elapsed * 0.38 + off)
+				var glance_step := _smoothstep(0.55, 0.85, glance_wave) - _smoothstep(0.55, 0.85, -glance_wave)
+				spine_rot = Vector3(0.05 + breath * 0.020 - 0.12 * react_env, glance_step * 0.06, 0.03 * sin(elapsed * 1.1 + off))
+				neck_rot = Vector3(0.06 - 0.12 * react_env, glance_step * 0.24, -glance_step * 0.08)
+				head_rot = Vector3(-0.04 - 0.14 * react_env, glance_step * 0.32 + sin(react_u * TAU * 2.0) * 0.22 * react_env, 0.12 * (1.0 - step_f) - 0.16 * react_env)
+				neck_stretch = 1.0 + 0.14 * react_env + 0.04 * absf(glance_step)
+				var flap := sin(react_u * TAU * 3.0) * react_env
+				arm_l_rot = Vector3(-0.08, 0.0, 0.18 + 0.32 * react_env + 0.16 * flap)
+				arm_r_rot = Vector3(-0.08, 0.0, -0.18 - 0.32 * react_env - 0.16 * flap)
+				fore_l_rot = Vector3(-0.22 - 0.25 * react_env, 0.0, 0.0)
+				fore_r_rot = Vector3(-0.22 - 0.25 * react_env, 0.0, 0.0)
+				tgt["panic"] = 0.26 + 0.56 * react_env
+				tgt["shock"] = 0.52 * react_env
+			"madame-foxy":
+				# Sassy feline hip-cock, sleek shoulder poise, coy head tilt & mischievous wink/smirk on pick!
+				hips_rot = Vector3(0.0, -0.08 + sway * 0.05, 0.06 + sway * 0.03)
+				spine_rot = Vector3(-0.03 + breath * 0.016, 0.06 - 0.10 * react_env, -0.05 - sway * 0.02)
+				chest_rot = Vector3(-0.02 + breath * 0.018, 0.06 - 0.14 * react_env, -0.03)
+				head_rot = Vector3(0.02 + 0.06 * react_env, -0.08 + 0.14 * react_env, -0.10 - 0.10 * react_env)
+				arm_l_rot = Vector3(-0.06, 0.0, 0.12 + 0.16 * step_f)
+				fore_l_rot = Vector3(-0.24 - 0.22 * step_f, 0.0, -0.12 * step_f)
+				arm_r_rot = Vector3(-0.08 - 0.18 * react_env, 0.0, -0.08 - 0.10 * react_env)
+				fore_r_rot = Vector3(-0.18 - 0.32 * react_env, 0.0, 0.0)
+				tgt["smirk"] = 0.62 + 0.34 * react_env + 0.12 * step_f
+			"deadpan-shiba":
+				# Meme-worthy stone-cold detective: ultra-still upright posture, slow unbothered side-eye, single deadpan nod on pick!
+				var side_eye := _smoothstep(0.68, 0.92, sin(elapsed * 0.26 + off))
+				spine_rot = Vector3(0.01 + breath * 0.010, 0.0, 0.0)
+				head_rot = Vector3(0.14 * sin(clampf(react_u * 1.4, 0.0, 1.0) * PI) * react_env, -0.24 * side_eye * (1.0 - step_f), -0.03 * react_env)
+				arm_l_rot = Vector3(0.02, 0.0, 0.04)
+				arm_r_rot = Vector3(0.02, 0.0, -0.04)
+				fore_l_rot = Vector3(-0.08, 0.0, 0.0)
+				fore_r_rot = Vector3(-0.08, 0.0, 0.0)
+				tgt["smirk"] = 0.18 * react_env
+
+		# Apply standing pose bones cleanly (keeping feet planted solidly on floorboards!)
+		_set_bone_euler(skel, bones, "Hips", hips_rot)
+		if has_chest:
+			_set_bone_euler(skel, bones, "Spine", spine_rot)
+			_set_bone_euler(skel, bones, "Chest", chest_rot)
+		else:
+			_set_bone_euler(skel, bones, "Spine", spine_rot + chest_rot)
+		_set_bone_euler(skel, bones, "Neck", neck_rot, Vector3(1.0, neck_stretch, 1.0))
+		_set_bone_euler(skel, bones, "Head", head_rot)
+		_set_bone_skeleton_euler(skel, bones, "UpperArm_L", arm_l_rot)
+		_set_bone_skeleton_euler(skel, bones, "UpperArm_R", arm_r_rot)
+		_set_bone_euler(skel, bones, "ForeArm_L", fore_l_rot)
+		_set_bone_euler(skel, bones, "ForeArm_R", fore_r_rot)
+		_set_bone_euler(skel, bones, "Hand_L", Vector3.ZERO)
+		_set_bone_euler(skel, bones, "Hand_R", Vector3.ZERO)
+		if bool(lr.get("has_legs", false)):
+			# Tiny counter-knee soften during Clucky's hop or Porky's sway
+			if hop_y > 0.002:
+				thigh_l_rot = Vector3(-0.22, 0.04, 0.0)
+				thigh_r_rot = Vector3(-0.22, -0.04, 0.0)
+				shin_l_rot = Vector3(0.42, 0.0, 0.0)
+				shin_r_rot = Vector3(0.42, 0.0, 0.0)
+			_set_bone_skeleton_euler(skel, bones, "Thigh_L", thigh_l_rot)
+			_set_bone_skeleton_euler(skel, bones, "Thigh_R", thigh_r_rot)
+			_set_bone_skeleton_euler(skel, bones, "Shin_L", shin_l_rot)
+			_set_bone_skeleton_euler(skel, bones, "Shin_R", shin_r_rot)
+			_set_bone_skeleton_euler(skel, bones, "Foot_L", Vector3.ZERO)
+			_set_bone_skeleton_euler(skel, bones, "Foot_R", Vector3.ZERO)
+
+		# Secondary ear/comb bounce
+		var ear_perk := float(tgt["shock"]) * 0.28 + float(tgt["smirk"]) * 0.06
+		_set_bone_skeleton_euler(skel, bones, "Ear_L", Vector3(-ear_perk * 0.4, 0.0, -ear_perk))
+		_set_bone_skeleton_euler(skel, bones, "Ear_R", Vector3(-ear_perk * 0.4, 0.0, ear_perk))
+		_set_bone_skeleton_euler(skel, bones, "Comb", Vector3(-0.18 * react_env, 0.0, sin(elapsed * 3.5 + off) * 0.08 * react_env))
+
+		# Natural blink + Madame Foxy coy selection wink
+		var blink_v := _step_character_blink(lr, dt, float(tgt["shock"]) > 0.45)
+		if cid == "madame-foxy" and react_t > 0.0 and react_u >= 0.24 and react_u <= 0.56:
+			blink_v = maxf(blink_v, sin(((react_u - 0.24) / 0.32) * PI) * 0.72)
+		tgt["blink"] = blink_v
+
+		var cur: Dictionary = lr["expr_cur"]
+		for k in EXPR_KEYS:
+			var cv := float(cur.get(k, 0.0))
+			var tv := clampf(float(tgt.get(k, 0.0)), 0.0, 1.0)
+			cur[k] = lerpf(cv, tv, 1.0 - exp(-dt * (14.0 if k == "blink" else 9.0)))
+		_apply_blend_values(lr["blends"], cur)
+		_set_bone_euler(skel, bones, "Jaw", Vector3(clampf(float(cur.get("jaw_open", 0.0)) * 0.16, 0.0, 0.16), 0.0, 0.0))
+
 func setup_players(players: Array) -> void:
 	_detach_revolver_to_world()
+	_cancel_fp_social()
+	_restore_all_seat_glasses()
+	set_spectator_mode(false)
+	_human_dead = false
+	_fp_cam_drop = 0.0
+	_fp_cam_side = 0.0
+	_fp_cam_fwd = 0.0
+	_fp_head_roll = 0.0
+	_fp_head_pitch = 0.0
+	_fp_social_pitch = 0.0
+	_fp_social_roll = 0.0
+	_fp_arc_t = 1.0
+	fp_death_smoke.emitting = false
+	for ch in card_vfx_root.get_children():
+		ch.queue_free()
+	_flick_vfx_list.clear()
+	_deal_vfx_list.clear()
+	_deal_deck_node = null
+	for ch in social_vfx_root.get_children():
+		ch.queue_free()
+	_smoke_puff_list.clear()
+	_smoke_ring_list.clear()
+	_coin_vfx_list.clear()
+	_table_beat_owner = ""
+	_table_beat_cooldown = randf_range(4.4, 6.2)
+	_table_beat_last_pid = ""
 	for ch in players_root.get_children():
 		ch.queue_free()
 	char_rigs.clear()
 	chip_stacks.clear()
 	nameplates_3d.clear()
 	status_stamps_3d.clear()
+	_spectator_seat_names.clear()
+	_spectator_alive_pids.clear()
 
 	var crest_tex := load("res://assets/branding/logo-crest-badge.jpg") as Texture2D
 	var game_font := UiAssets.get_game_font()
@@ -672,6 +1854,9 @@ func setup_players(players: Array) -> void:
 		var layout: Dictionary = SEATS[seat_i]
 		var cid: String = p["character_id"]
 		var prof: Dictionary = GameCore.CHARACTERS[cid]
+		_spectator_seat_names[str(p["id"])] = str(prof.get("name", p.get("name", p["id"])))
+		if bool(p.get("alive", true)):
+			_spectator_alive_pids.append(str(p["id"]))
 
 		var cs := Props3D.ChipStackNode.new()
 		cs.setup(crest_tex)
@@ -690,7 +1875,13 @@ func setup_players(players: Array) -> void:
 
 		var chair := Props3D._instantiate_glb("res://assets/models/props/saloon_chair.glb")
 		_apply_polyhaven_surface_upgrade(chair, chair_rules)
-		chair.position = Vector3(0, 0, -0.04)
+		chair.position = Vector3(0, -0.035, -0.04)
+		if cid == "don-porky":
+			# Roomier Boss chair & deeper recess so Don Porky's broad pinstripe coat & elbows NEVER clip armrests/backrest
+			chair.position = Vector3(0, -0.035, -0.095)
+			chair.scale = Vector3(1.14, 1.02, 1.10)
+		# saloon_chair.glb exports facing +X (backrest at -X); -PI*0.5 aligns backrest cleanly behind character (-Z)!
+		chair.rotation.y = -PI * 0.5
 		root.add_child(chair)
 
 		var char_inst := Props3D._instantiate_glb(prof["model"])
@@ -698,12 +1889,82 @@ func setup_players(players: Array) -> void:
 		root.add_child(char_inst)
 		var skel := _find_skeleton(char_inst)
 		var bones := _cache_bones(skel)
+		var blends := _cache_blend_shapes(char_inst)
+		var has_legs := bones.has("Thigh_L") and bones.has("Shin_L") and bones.has("Thigh_R") and bones.has("Shin_R")
+		var seat_base_pos := Vector3.ZERO
+		if has_legs and bones.has("Hips"):
+			var target_hip_world_y: float = float(SEATED_HIP_TARGET_Y.get(cid, 0.51))
+			var hips_rest_y: float = float((bones["Hips"]["grest_pos"] as Vector3).y)
+			var drop_y: float = target_hip_world_y - float(layout["pos"].y) - hips_rest_y
+			var z_off: float = float(SEATED_Z_OFFSET.get(cid, 0.04))
+			seat_base_pos = Vector3(0.0, drop_y, z_off)
+			char_inst.position = seat_base_pos
+			_apply_seated_legs(skel, bones, cid, 0.0)
+		var mouth_head_local: Vector3 = CHAR_MOUTH_HEAD_LOCAL.get(cid, Vector3(0.0, 0.105, 0.275))
+		var drink_mouth_head_local: Vector3 = CHAR_DRINK_MOUTH_HEAD_LOCAL.get(cid, mouth_head_local + Vector3(0.0, -0.008, 0.002))
+		var mouth_marker := Props3D._find_named_node3d(char_inst, ["MouthContact", "MouthAnchor", "Mouth_Anchor", "MouthMarker", "MouthTip"])
+		if mouth_marker != null and skel != null and bones.has("Head"):
+			var h_idx: int = int(bones["Head"]["idx"])
+			var h_grest: Transform3D = skel.get_bone_global_rest(h_idx)
+			var m_pos_in_char := Props3D._local_pos_in_ancestor(mouth_marker, char_inst)
+			var skel_xf_in_char := Props3D._local_xform_in_ancestor(skel, char_inst)
+			var m_pos_in_skel := skel_xf_in_char.affine_inverse() * m_pos_in_char
+			var detected_local := h_grest.affine_inverse() * m_pos_in_skel
+			var lip_delta := drink_mouth_head_local - mouth_head_local
+			mouth_head_local = detected_local
+			drink_mouth_head_local = detected_local + lip_delta
 
 		var hand_attach: BoneAttachment3D = null
+		var head_anchor: Node3D = null
+		var drink_hand_pivot: Node3D = null
+		var cigar_hand_pivot: Node3D = null
+		var cigar_node: Props3D.LitCigarNode = null
+		var coin_hand_pivot: Node3D = null
+		var coin_node: Node3D = null
+		if skel != null and bones.has("Head"):
+			var head_ba := BoneAttachment3D.new()
+			head_ba.bone_name = str(bones["Head"]["raw_name"])
+			skel.add_child(head_ba)
+			head_anchor = head_ba
+		else:
+			head_anchor = Node3D.new()
+			head_anchor.position = Vector3(0.0, 1.48, 0.08)
+			root.add_child(head_anchor)
 		if skel != null and bones.has("Hand_R"):
 			hand_attach = BoneAttachment3D.new()
-			hand_attach.bone_name = "Hand_R"
+			hand_attach.bone_name = str(bones["Hand_R"]["raw_name"])
 			skel.add_child(hand_attach)
+
+			drink_hand_pivot = Node3D.new()
+			drink_hand_pivot.position = DRINK_HAND_LOCAL_POS + (Vector3(-0.014, 0.014, 0.004) if cid == "don-porky" else Vector3.ZERO)
+			drink_hand_pivot.basis = _drink_hand_local_basis()
+			hand_attach.add_child(drink_hand_pivot)
+
+			cigar_hand_pivot = Node3D.new()
+			cigar_hand_pivot.position = CIGAR_HAND_LOCAL_POS + (Vector3(-0.018, 0.020, 0.008) if cid == "don-porky" else Vector3.ZERO)
+			cigar_hand_pivot.basis = _cigar_hand_local_basis()
+			hand_attach.add_child(cigar_hand_pivot)
+
+			cigar_node = Props3D.build_lit_cigar()
+			# Project cigar barrel + crimson-gold band + ash + EmberTip cleanly OUT beyond fingertips for 3rd-person readability!
+			cigar_node.position = Vector3(0.0, 0.0, 0.036)
+			cigar_node.scale = Vector3(1.38, 1.38, 1.38)
+			cigar_node.visible = false
+			cigar_node.set_emitting(false)
+			cigar_hand_pivot.add_child(cigar_node)
+
+			# 3rd-person Gold Coin perched cleanly on top of Hand_R thumb/index launch pad (zero mesh clipping!)
+			coin_hand_pivot = Node3D.new()
+			coin_hand_pivot.position = COIN_HAND_LOCAL_POS + (Vector3(-0.016, 0.018, 0.010) if cid == "don-porky" else Vector3.ZERO)
+			coin_hand_pivot.basis = _coin_hand_local_basis()
+			hand_attach.add_child(coin_hand_pivot)
+
+			coin_node = Props3D.build_gold_coin(false)
+			coin_node.position = Vector3(0.0, 0.008, 0.0)
+			coin_node.rotation = Vector3(0.0, 0.0, -0.42)
+			coin_node.scale = Vector3(1.28, 1.28, 1.28)
+			coin_node.visible = false
+			coin_hand_pivot.add_child(coin_node)
 
 		var rim := OmniLight3D.new()
 		rim.position = Vector3(0, 1.66, 0.78)
@@ -740,13 +2001,13 @@ func setup_players(players: Array) -> void:
 		speech_lbl.visible = false
 		root.add_child(speech_lbl)
 
-		# Minimal 1-line opponent status (HIDDEN at rest; shown ONLY for active actor, Snipe target, or TAB!)
+		# Minimal 1-line opponent status positioned cleanly near chest/table edge (never collides with top HUD!)
 		var tag_lbl := Label3D.new()
 		tag_lbl.font = game_font
-		tag_lbl.position = Vector3(0, 1.72, 0.22)
+		tag_lbl.position = Vector3(0, 1.08, 0.42)
 		tag_lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		tag_lbl.pixel_size = 0.0015
-		tag_lbl.font_size = 22
+		tag_lbl.pixel_size = 0.0014
+		tag_lbl.font_size = 21
 		tag_lbl.modulate = Color(0.99, 0.90, 0.58)
 		tag_lbl.outline_modulate = Color(0.02, 0.01, 0.005, 0.96)
 		tag_lbl.outline_size = 10
@@ -754,27 +2015,127 @@ func setup_players(players: Array) -> void:
 		root.add_child(tag_lbl)
 		nameplates_3d[p["id"]] = tag_lbl
 
+		var b_hz := 0.25
+		var b_amp := 0.016
+		match cid:
+			"don-porky":
+				b_hz = 0.25
+				b_amp = 0.017
+			"clucky":
+				b_hz = 0.31
+				b_amp = 0.015
+			"madame-foxy":
+				b_hz = 0.27
+				b_amp = 0.016
+			"deadpan-shiba":
+				b_hz = 0.25
+				b_amp = 0.014
+
 		char_rigs[p["id"]] = {
 			"seat": seat_i,
 			"cid": cid,
 			"root": root,
+			"char_inst": char_inst,
 			"skel": skel,
 			"bones": bones,
+			"blends": blends,
+			"has_legs": has_legs,
+			"seat_base_pos": seat_base_pos,
+			"mouth_head_local": mouth_head_local,
+			"drink_mouth_head_local": drink_mouth_head_local,
+			"expr_cur": _make_empty_expr_dict(),
+			"expr_tgt": _make_empty_expr_dict(),
+			"expr_override": {},
+			"blink_timer": randf_range(1.6, 4.2),
+			"blink_t": 0.0,
+			"blink_dur": 0.16,
+			"double_blink_queued": false,
+			"breath_hz": b_hz,
+			"breath_amp": b_amp,
+			"idle_act": "none",
+			"idle_act_t": 0.0,
+			"idle_act_in": 0.55,
+			"idle_act_hold": 1.80,
+			"idle_act_out": 0.65,
+			"idle_act_dur": 3.00,
+			"idle_act_dir": 1.0,
+			"idle_act_blink_done": false,
+			"idle_expr_smirk": 0.0,
+			"idle_expr_angry": 0.0,
+			"idle_expr_panic": 0.0,
+			"price_react_t": 0.0,
+			"price_react_dur": 1.05,
+			"price_react_cd": 0.0,
+			"price_react_dir": 0.0,
 			"hand_attach": hand_attach,
+			"head_anchor": head_anchor,
+			"drink_hand_pivot": drink_hand_pivot,
+			"cigar_hand_pivot": cigar_hand_pivot,
+			"cigar_node": cigar_node,
+			"coin_hand_pivot": coin_hand_pivot,
+			"coin_node": coin_node,
+			"social_act": "",
+			"social_t": 0.0,
+			"social_dur": 3.20,
+			"social_target_yaw": 0.0,
+			"social_holding_glass": false,
+			"social_puff1": false,
+			"social_puff2": false,
+			"social_ev1": false,
+			"social_ev2": false,
+			"social_ev3": false,
+			"voice_rms_target": 0.0,
+			"voice_rms_cur": 0.0,
+			"remote_look_active": false,
+			"remote_look_yaw": 0.0,
+			"remote_look_pitch": -0.18,
 			"rim": rim,
 			"speech": speech_lbl,
 			"speech_timer": 0.0,
 			"mood": "idle",
 			"mood_timer": 0.0,
+			"cur_mood_time": 0.0,
+			"roulette_stage": "raise_mid",
 			"dead_t": 0.0,
+			"dead_delay": 0.0,
+			"dead_thud_done": false,
+			"relief_t": 0.0,
 			"look_target": Vector3(0, 1.18, 0),
 			"cur_yaw": 0.0,
+			"vel_yaw": 0.0,
 			"cur_pitch": 0.0,
+			"vel_pitch": 0.0,
+			"cur_head_roll": 0.0,
+			"vel_head_roll": 0.0,
 			"cur_spine_x": 0.0,
+			"vel_spine_x": 0.0,
+			"cur_spine_y": 0.0,
+			"vel_spine_y": 0.0,
+			"cur_spine_z": 0.0,
+			"vel_spine_z": 0.0,
+			"cur_chest_x": 0.0,
+			"vel_chest_x": 0.0,
+			"cur_chest_y": 0.0,
+			"vel_chest_y": 0.0,
+			"cur_chest_z": 0.0,
+			"vel_chest_z": 0.0,
 			"cur_neck_stretch": 1.0,
 			"cur_arm_raise": 0.0,
 			"cur_arm_slam": 0.0,
-			"phase_off": randf() * TAU,
+			"cur_arm_point": 0.0,
+			"cur_shoulder_lift": 0.0,
+			"vel_shoulder_lift": 0.0,
+			"cur_arm_l": Vector3.ZERO,
+			"cur_forearm_l": Vector3.ZERO,
+			"cur_arm_r": Vector3.ZERO,
+			"cur_forearm_r": Vector3.ZERO,
+			"cur_hand_l": Vector3.ZERO,
+			"cur_hand_r": Vector3.ZERO,
+			"shot_kick": 0.0,
+			"shot_snap": 0.0,
+			"shot_flinch": 0.0,
+			"flinch_dir": 0.0,
+			"phase_off": float(seat_i) * 1.45,
 		}
 
 func _detach_revolver_to_world() -> void:
@@ -792,10 +2153,13 @@ func _detach_revolver_to_world() -> void:
 	revolver.scale = Vector3.ONE
 	_revolver_attached_pid = ""
 	_revolver_in_fp = false
+	_fp_cam_drop = 0.0
+	_fp_cam_side = 0.0
 	fp_roulette_pivot.visible = false
 	fp_light.visible = false
 
 func _attach_revolver_to_fp() -> void:
+	_cancel_fp_social()
 	if _revolver_in_fp:
 		fp_roulette_pivot.visible = true
 		fp_light.visible = true
@@ -809,12 +2173,22 @@ func _attach_revolver_to_fp() -> void:
 	fp_roulette_pivot.visible = true
 	fp_light.visible = true
 	fp_raise_t = 0.0
+	_fp_stage = "ready"
+	_fp_stage_t = 0.0
+	_fp_recoil = 0.0
+	_fp_head_roll = 0.0
+	_fp_head_pitch = 0.0
+	_fp_pos_cur = Vector3(0.34, -0.44, -0.48)
+	_fp_rot_cur = Vector3(0.24, -2.72, 0.28)
+	fp_roulette_pivot.position = _fp_pos_cur
+	fp_roulette_pivot.rotation = _fp_rot_cur
 	_revolver_in_fp = true
 
 func _attach_revolver_to_hand(pid: String) -> void:
 	if not char_rigs.has(pid):
 		_detach_revolver_to_world()
 		return
+	_cancel_ai_social(pid)
 	var attach: BoneAttachment3D = char_rigs[pid]["hand_attach"]
 	if attach == null:
 		_detach_revolver_to_world()
@@ -822,39 +2196,1130 @@ func _attach_revolver_to_hand(pid: String) -> void:
 	if _revolver_attached_pid == pid:
 		return
 	_detach_revolver_to_world()
-	# Mount revolver_hand_pivot at the character's palm center (along Hand_R +Y),
-	# and offset revolver inside it so the ROSEWOOD GRIP sits squarely INSIDE the character's hand!
+	# Mount revolver_hand_pivot RIGIDLY inside the curled Hand_R palm so fist + revolver act as ONE natural gripped unit!
 	attach.add_child(revolver_hand_pivot)
-	revolver_hand_pivot.position = Vector3(0.0, 0.055, 0.0)
+	revolver_hand_pivot.position = REVOLVER_HAND_LOCAL_POS
+	revolver_hand_pivot.basis = _revolver_hand_local_basis()
 	revolver_world_holder.remove_child(revolver)
 	revolver_hand_pivot.add_child(revolver)
-	# Exact grip-to-origin offset matching fp_revolver_arm (0.76x glb scale -> grip is at (0, -0.072, -0.077))
-	revolver.position = Vector3(0.0, 0.068, 0.074)
+	# Exact grip-to-origin offset matching rebuilt 0.340m revolver (0.84x in RevolverNode -> 0.84 * (0, 0.088, 0.125))
+	revolver.position = Vector3(0.0, 0.074, 0.105)
 	revolver.rotation = Vector3.ZERO
-	revolver.scale = Vector3(0.84, 0.84, 0.84)
+	revolver.scale = Vector3.ONE
 	_revolver_attached_pid = pid
 
-func show_speech(actor_id: String, text: String) -> void:
-	if char_rigs.has(actor_id):
-		var r: Dictionary = char_rigs[actor_id]
-		var lbl: Label3D = r["speech"]
-		lbl.text = "“%s”" % text
-		lbl.visible = true
-		r["speech_timer"] = 4.2
+## ---------- SEAT GLASS MANAGEMENT & SOCIAL ACTIONS (DRINK / SMOKE / 3D SMOKE PUFFS) ----------
+func _restore_seat_glass(seat_i: int) -> void:
+	if not seat_glasses.has(seat_i):
+		return
+	var wg: Node3D = seat_glasses[seat_i]
+	if not is_instance_valid(wg):
+		return
+	var par := wg.get_parent()
+	if par != self:
+		if par != null:
+			par.remove_child(wg)
+		add_child(wg)
+	wg.position = seat_glass_home.get(seat_i, SEATS[seat_i]["glass"])
+	wg.rotation = Vector3.ZERO
+	wg.scale = Vector3.ONE
+	wg.visible = true
+	Props3D._set_coaster_visible(wg, true)
+
+func _restore_all_seat_glasses() -> void:
+	for seat_i in seat_glasses.keys():
+		_restore_seat_glass(int(seat_i))
+
+func _cancel_fp_social() -> void:
+	if _fp_social_act == "drink":
+		_restore_seat_glass(0)
+	_fp_social_act = ""
+	_fp_social_t = 0.0
+	_fp_social_target_yaw = 0.0
+	_fp_social_fwd = 0.0
+	_fp_smoke_puff1 = false
+	_fp_smoke_puff2 = false
+	_fp_smoke_puff3 = false
+	_fp_smoke_ash_done = false
+	_fp_emote_ev1 = false
+	_fp_emote_ev2 = false
+	_fp_emote_ev3 = false
+	fp_drink_pivot.visible = false
+	fp_drink_light.light_energy = 0.0
+	fp_smoke_pivot.visible = false
+	fp_smoke_light.light_energy = 0.0
+	fp_point_pivot.visible = false
+	fp_point_light.light_energy = 0.0
+	fp_coin_pivot.visible = false
+	fp_coin_light.light_energy = 0.0
+	if fp_held_coin != null:
+		fp_held_coin.visible = false
+	if fp_cigar_node != null:
+		fp_cigar_node.set_inhale(0.0)
+		fp_cigar_node.set_emitting(false)
+
+func _cancel_ai_social(pid: String) -> void:
+	if not char_rigs.has(pid):
+		return
+	var r: Dictionary = char_rigs[pid]
+	if bool(r.get("social_holding_glass", false)):
+		_restore_seat_glass(int(r["seat"]))
+		r["social_holding_glass"] = false
+	var cn: Props3D.LitCigarNode = r.get("cigar_node", null)
+	if cn != null:
+		cn.visible = false
+		cn.set_inhale(0.0)
+		cn.set_emitting(false)
+	var coin_n: Node3D = r.get("coin_node", null)
+	if coin_n != null:
+		coin_n.visible = false
+	r["social_act"] = ""
+	r["social_t"] = 0.0
+	r["social_target_yaw"] = 0.0
+	r["social_puff1"] = false
+	r["social_puff2"] = false
+	r["social_ev1"] = false
+	r["social_ev2"] = false
+	r["social_ev3"] = false
+
+func is_social_action_busy(pid: String) -> bool:
+	if pid == "p0":
+		return _human_dead or _revolver_in_fp or _human_is_roulette or _fp_social_act != ""
+	if not char_rigs.has(pid):
+		return true
+	var r: Dictionary = char_rigs[pid]
+	if str(r["mood"]) == "dead" or str(r["mood"]) == "roulette" or _revolver_attached_pid == pid:
+		return true
+	return str(r.get("social_act", "")) != ""
+
+## Unified Viral Friend-Play Emote API:
+## emote_id: "drink" | "smoke" | "slam_point" | "laugh" | "coin_flip"
+## target_yaw: player look yaw in radians (0.0 = straight across table, + = left, - = right).
+func play_social_emote(pid: String, emote_id: String, target_yaw: float = 0.0) -> void:
+	var eid := emote_id.strip_edges().to_lower()
+	if not (eid in ["drink", "smoke", "slam_point", "laugh", "coin_flip"]):
+		return
+	if is_social_action_busy(pid):
+		return
+	if pid == "p0":
+		_fp_social_act = eid
+		_fp_social_t = 0.0
+		_fp_social_target_yaw = clampf(target_yaw, -1.25, 1.25)
+		_fp_smoke_puff1 = false
+		_fp_smoke_puff2 = false
+		_fp_smoke_puff3 = false
+		_fp_smoke_ash_done = false
+		_fp_emote_ev1 = false
+		_fp_emote_ev2 = false
+		_fp_emote_ev3 = false
+		match eid:
+			"drink":
+				_fp_social_dur = 3.20
+				_fp_drink_pos_cur = Vector3(0.32, -0.44, -0.50)
+				_fp_drink_rot_cur = Vector3(0.08, -0.22, 0.10)
+				fp_drink_pivot.position = _fp_drink_pos_cur
+				fp_drink_pivot.rotation = _fp_drink_rot_cur
+				fp_drink_pivot.visible = true
+				if seat_glasses.has(0) and is_instance_valid(seat_glasses[0]):
+					seat_glasses[0].visible = false
+			"smoke":
+				_fp_social_dur = 4.00
+				_fp_smoke_pos_cur = Vector3(0.34, -0.44, -0.48)
+				_fp_smoke_rot_cur = Vector3(0.14, -0.34, 0.12)
+				fp_smoke_pivot.position = _fp_smoke_pos_cur
+				fp_smoke_pivot.rotation = _fp_smoke_rot_cur
+				fp_smoke_pivot.visible = true
+				if fp_cigar_node != null:
+					fp_cigar_node.set_inhale(0.18)
+					fp_cigar_node.set_emitting(true)
+			"slam_point":
+				_fp_social_dur = 2.20
+				_fp_point_pos_cur = Vector3(0.30, -0.44, -0.46)
+				_fp_point_rot_cur = Vector3(0.14, -0.10, 0.08)
+				fp_point_pivot.position = _fp_point_pos_cur
+				fp_point_pivot.rotation = _fp_point_rot_cur
+				fp_point_pivot.visible = true
+			"laugh":
+				_fp_social_dur = 2.50
+				_fp_point_pos_cur = Vector3(0.30, -0.44, -0.46)
+				_fp_point_rot_cur = Vector3(0.10, -0.14, 0.12)
+				fp_point_pivot.position = _fp_point_pos_cur
+				fp_point_pivot.rotation = _fp_point_rot_cur
+				fp_point_pivot.visible = true
+			"coin_flip":
+				_fp_social_dur = 2.30
+				_fp_coin_pos_cur = Vector3(0.28, -0.44, -0.46)
+				_fp_coin_rot_cur = Vector3(0.08, -0.12, 0.06)
+				fp_coin_pivot.position = _fp_coin_pos_cur
+				fp_coin_pivot.rotation = _fp_coin_rot_cur
+				fp_coin_pivot.visible = true
+				if fp_held_coin != null:
+					fp_held_coin.visible = true
+		return
+
+	if not char_rigs.has(pid):
+		return
+	var r: Dictionary = char_rigs[pid]
+	r["social_act"] = eid
+	r["social_t"] = 0.0
+	r["social_target_yaw"] = clampf(target_yaw, -1.05, 1.05)
+	r["social_holding_glass"] = false
+	r["social_puff1"] = false
+	r["social_puff2"] = false
+	r["social_ev1"] = false
+	r["social_ev2"] = false
+	r["social_ev3"] = false
+	r["idle_act"] = "none"
+	if _table_beat_owner == pid:
+		_table_beat_owner = ""
+	match eid:
+		"drink":
+			r["social_dur"] = 3.30
+		"smoke":
+			r["social_dur"] = 4.10
+			var cn: Props3D.LitCigarNode = r.get("cigar_node", null)
+			if cn != null:
+				cn.visible = true
+				cn.set_inhale(0.18)
+				cn.set_emitting(true)
+		"slam_point":
+			r["social_dur"] = 2.25
+		"laugh":
+			r["social_dur"] = 2.50
+		"coin_flip":
+			r["social_dur"] = 2.30
+			var coin_n: Node3D = r.get("coin_node", null)
+			if coin_n != null:
+				coin_n.visible = true
+
+func trigger_drink(pid: String) -> void:
+	play_social_emote(pid, "drink", 0.0)
+
+func trigger_smoke(pid: String) -> void:
+	play_social_emote(pid, "smoke", 0.0)
+
+## ---------- MULTIPLAYER VOICE LIP-SYNC, REMOTE HEAD-LOOK & SPATIAL AUDIO HEAD ANCHOR ----------
+func set_player_voice_level(pid: String, rms: float) -> void:
+	if not char_rigs.has(pid):
+		return
+	char_rigs[pid]["voice_rms_target"] = clampf(rms, 0.0, 1.0)
+
+func set_remote_look(pid: String, yaw: float, pitch: float) -> void:
+	if not char_rigs.has(pid):
+		return
+	var r: Dictionary = char_rigs[pid]
+	r["remote_look_active"] = true
+	r["remote_look_yaw"] = clampf(yaw, -1.25, 1.25)
+	r["remote_look_pitch"] = clampf(pitch, -0.68, 0.42)
+
+func clear_remote_look(pid: String) -> void:
+	if not char_rigs.has(pid):
+		return
+	char_rigs[pid]["remote_look_active"] = false
+
+func get_player_head_node(pid: String) -> Node3D:
+	if pid == "p0":
+		return camera
+	if char_rigs.has(pid):
+		var anchor: Node3D = char_rigs[pid].get("head_anchor", null)
+		if is_instance_valid(anchor):
+			return anchor
+		return char_rigs[pid].get("root", null) as Node3D
+	return null
+
+## Spawn realistic wispy curling volumetric smoke tendrils using custom cigar_smoke.gdshader (ZERO blurry white circle blobs!)
+func spawn_smoke_puff(origin_world: Vector3, dir_world: Vector3, is_fp := false) -> void:
+	var puff := GPUParticles3D.new()
+	puff.position = origin_world
+	puff.one_shot = true
+	puff.emitting = true
+	puff.explosiveness = 0.36
+	puff.amount = 14 if is_fp else 11
+	puff.lifetime = 3.5
+	puff.local_coords = false
+
+	var d := dir_world.normalized()
+	if d.length_squared() < 0.01:
+		d = Vector3(0.0, 0.20, -1.0).normalized()
+
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	pm.emission_sphere_radius = 0.024 if is_fp else 0.020
+	pm.direction = Vector3(d.x, d.y + 0.14, d.z).normalized()
+	pm.spread = 20.0 if is_fp else 18.0
+	pm.initial_velocity_min = 0.38 if is_fp else 0.32
+	pm.initial_velocity_max = 0.72 if is_fp else 0.58
+	pm.gravity = Vector3(0.016, 0.135, -0.010)
+	pm.damping_min = 0.62
+	pm.damping_max = 1.15
+	pm.scale_min = 0.62
+	pm.scale_max = 1.48
+	pm.angle_min = -180.0
+	pm.angle_max = 180.0
+
+	var curve := Curve.new()
+	curve.add_point(Vector2(0.0, 0.42))
+	curve.add_point(Vector2(0.32, 0.96))
+	curve.add_point(Vector2(0.76, 1.46))
+	curve.add_point(Vector2(1.0, 1.88))
+	var ctex := CurveTexture.new()
+	ctex.curve = curve
+	pm.scale_curve = ctex
+
+	# Vertex color alpha drives shader fade; shader density caps visible opacity strictly to delicate 0.14-0.28 wispy bands!
+	var grad := Gradient.new()
+	grad.offsets = PackedFloat32Array([0.0, 0.16, 0.58, 1.0])
+	grad.colors = PackedColorArray([
+		Color(0.84, 0.86, 0.92, 0.0),
+		Color(0.86, 0.88, 0.94, 0.92),
+		Color(0.78, 0.82, 0.88, 0.52),
+		Color(0.70, 0.74, 0.82, 0.0),
+	])
+	var gtex := GradientTexture1D.new()
+	gtex.gradient = grad
+	pm.color_ramp = gtex
+	puff.process_material = pm
+
+	var q := QuadMesh.new()
+	q.size = Vector2(0.18, 0.22) if is_fp else Vector2(0.16, 0.19)
+	q.material = Props3D.make_cigar_smoke_material(0, 0.24 if is_fp else 0.26, randf() * 17.0, true)
+	puff.draw_pass_1 = q
+
+	social_vfx_root.add_child(puff)
+	_smoke_puff_list.append({"node": puff, "t": 0.0, "dur": 4.2})
+
+## Spawn an actual expanding 3D curling smoke O-ring (hybrid volumetric TorusMesh + lacy curl-FBM ring quad)
+## that drifts forward & gently upward across the emerald felt into the overhead pendant spotlight!
+func spawn_smoke_ring(origin_world: Vector3, dir_world: Vector3, is_fp := false, ring_scale := 1.0) -> void:
+	var d := dir_world.normalized()
+	if d.length_squared() < 0.01:
+		d = Vector3(0.0, 0.15, -1.0).normalized()
+
+	var ring_root := Node3D.new()
+	ring_root.position = origin_world
+	# Orient ring_root so local -Z faces travel direction `d` (XY plane is strictly perpendicular to flight!)
+	var up_ref := Vector3.UP if absf(d.dot(Vector3.UP)) < 0.94 else Vector3.RIGHT
+	ring_root.basis = Basis.looking_at(d, up_ref)
+	social_vfx_root.add_child(ring_root)
+
+	var rng_seed := randf() * 23.0
+
+	# 1. 3D Toroidal Smoke Ring (gives crisp hollow O-ring silhouette from EVERY 3D camera angle!)
+	var torus_mi := MeshInstance3D.new()
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.044
+	torus.outer_radius = 0.068
+	torus.rings = 24
+	torus.ring_segments = 12
+	torus_mi.mesh = torus
+	torus_mi.rotation.x = PI * 0.5
+	var mat_torus := Props3D.make_cigar_smoke_material(2, 0.36 if is_fp else 0.42, rng_seed, false)
+	mat_torus.set_shader_parameter("age_progress", 0.06)
+	torus_mi.material_override = mat_torus
+	ring_root.add_child(torus_mi)
+
+	# 2. Lacy Curling FBM Ring Quad (adds delicate wispy swirling filaments radiating off the ring!)
+	var quad_mi := MeshInstance3D.new()
+	var qm := QuadMesh.new()
+	qm.size = Vector2(0.185, 0.185)
+	quad_mi.mesh = qm
+	var mat_quad := Props3D.make_cigar_smoke_material(1, 0.34 if is_fp else 0.38, rng_seed + 4.3, false)
+	mat_quad.set_shader_parameter("age_progress", 0.06)
+	mat_quad.set_shader_parameter("ring_radius", 0.31)
+	mat_quad.set_shader_parameter("ring_thickness", 0.085)
+	quad_mi.material_override = mat_quad
+	ring_root.add_child(quad_mi)
+
+	var base_s := (0.46 if is_fp else 0.42) * ring_scale
+	ring_root.scale = Vector3(base_s, base_s, base_s)
+
+	_smoke_ring_list.append({
+		"node": ring_root,
+		"mat_torus": mat_torus,
+		"mat_quad": mat_quad,
+		"dir": d,
+		"speed": (0.78 if is_fp else 0.72) * ring_scale,
+		"scale_start": base_s,
+		"scale_end": (2.25 if is_fp else 2.05) * ring_scale,
+		"roll_vel": randf_range(-0.65, 0.65),
+		"sway_phase": randf() * TAU,
+		"t": 0.0,
+		"dur": 2.85,
+	})
+
+func _tick_smoke_rings(dt: float) -> void:
+	if _smoke_ring_list.is_empty():
+		return
+	var keep: Array = []
+	for item in _smoke_ring_list:
+		var node: Node3D = item["node"]
+		if not is_instance_valid(node):
+			continue
+		item["t"] = float(item["t"]) + dt
+		var t: float = float(item["t"])
+		var dur: float = float(item["dur"])
+		if t >= dur:
+			node.queue_free()
+			continue
+		var u := clampf(t / dur, 0.0, 1.0)
+		var d: Vector3 = item["dir"]
+		var spd: float = float(item["speed"]) * exp(-t * 1.10)
+		var sway_p: float = float(item["sway_phase"])
+		var drift := Vector3(sin(t * 2.1 + sway_p) * 0.05, 0.135 + u * 0.08, cos(t * 1.7 + sway_p) * 0.04)
+		node.position += (d * spd + drift) * dt
+		# Gently expand ring & tilt slightly upward toward the pendant lantern as it rises
+		var sc := lerpf(float(item["scale_start"]), float(item["scale_end"]), 1.0 - pow(1.0 - u, 1.65))
+		node.scale = Vector3(sc, sc, sc * lerpf(1.0, 0.75, u))
+		node.rotate_object_local(Vector3.FORWARD, float(item["roll_vel"]) * dt)
+		node.rotate_object_local(Vector3.RIGHT, 0.18 * dt)
+		var mt: ShaderMaterial = item["mat_torus"]
+		var mq: ShaderMaterial = item["mat_quad"]
+		if mt != null:
+			mt.set_shader_parameter("age_progress", u)
+		if mq != null:
+			mq.set_shader_parameter("age_progress", u)
+		keep.append(item)
+	_smoke_ring_list = keep
+
+## Synchronous world position of a character's Hand_R coin pad (100% exact inside both live frames & synchronous QA loops!)
+func _get_coin_hand_world_pos(r: Dictionary) -> Vector3:
+	var skel: Skeleton3D = r.get("skel", null)
+	var bones: Dictionary = r.get("bones", {})
+	if skel != null and bones.has("Hand_R"):
+		var h_idx: int = int(bones["Hand_R"]["idx"])
+		var h_xform: Transform3D = skel.global_transform * skel.get_bone_global_pose(h_idx)
+		var cid: String = str(r.get("cid", ""))
+		var local_p := COIN_HAND_LOCAL_POS + (Vector3(-0.016, 0.018, 0.010) if cid == "don-porky" else Vector3.ZERO) + Vector3(0.0, 0.0, 0.008)
+		return h_xform * local_p
+	var coin_piv: Node3D = r.get("coin_hand_pivot", null)
+	if coin_piv != null and is_instance_valid(coin_piv):
+		return coin_piv.global_position
+	return (r["root"] as Node3D).global_position + Vector3(0.0, 1.15, 0.42)
+
+## Spawn tactile felt dust burst particles radially across the baize tabletop on [3] slam & [4] laugh slaps!
+func spawn_table_dust_puff(impact_world: Vector3, intensity := 1.0) -> void:
+	var dust := GPUParticles3D.new()
+	dust.position = Vector3(impact_world.x, TABLE_Y + 0.018, impact_world.z)
+	dust.one_shot = true
+	dust.emitting = true
+	dust.explosiveness = 0.90
+	dust.preprocess = 0.10
+	dust.amount = 18
+	dust.lifetime = 0.85
+	dust.local_coords = false
+
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_RING
+	pm.emission_ring_axis = Vector3.UP
+	pm.emission_ring_height = 0.012
+	pm.emission_ring_radius = 0.055
+	pm.emission_ring_inner_radius = 0.018
+	pm.direction = Vector3(0.0, 0.42, 0.0)
+	pm.spread = 82.0
+	pm.initial_velocity_min = 0.28 * intensity
+	pm.initial_velocity_max = 0.68 * intensity
+	pm.gravity = Vector3(0.0, -0.22, 0.0)
+	pm.damping_min = 1.4
+	pm.damping_max = 2.4
+	pm.scale_min = 0.55
+	pm.scale_max = 1.35
+	pm.angle_min = -180.0
+	pm.angle_max = 180.0
+
+	var grad := Gradient.new()
+	grad.offsets = PackedFloat32Array([0.0, 0.16, 0.62, 1.0])
+	grad.colors = PackedColorArray([
+		Color(0.92, 0.84, 0.66, 0.0),
+		Color(0.92, 0.84, 0.66, 0.92),
+		Color(0.78, 0.72, 0.58, 0.46),
+		Color(0.66, 0.62, 0.52, 0.0),
+	])
+	var gtex := GradientTexture1D.new()
+	gtex.gradient = grad
+	pm.color_ramp = gtex
+	dust.process_material = pm
+
+	var q := QuadMesh.new()
+	q.size = Vector2(0.115, 0.115)
+	var dmat := Props3D.make_cigar_smoke_material(0, clampf(0.32 * intensity, 0.18, 0.42), randf() * 19.0, true)
+	dmat.set_shader_parameter("smoke_color_cool", Color(0.84, 0.78, 0.62))
+	dmat.set_shader_parameter("smoke_color_warm", Color(0.98, 0.86, 0.60))
+	q.material = dmat
+	dust.draw_pass_1 = q
+
+	social_vfx_root.add_child(dust)
+	_smoke_puff_list.append({"node": dust, "t": 0.0, "dur": 1.15})
+
+## Spawn spinning gleaming 3D gold coin arc for [5] coin_flip (works in BOTH FP & 3rd-person!)
+## Dynamically tracks catch_node or catch_pid so the coin always launches straight from fingers and lands right back into palm!
+func spawn_coin_flip_vfx(start_world: Vector3, apex_height := 0.42, dur := 1.18, is_fp := false, catch_node: Node3D = null, mid_drift := Vector3.ZERO, catch_pid := "") -> void:
+	var coin := Props3D.build_gold_coin(true)
+	coin.position = start_world
+	var cscale := 0.94 if is_fp else 1.24
+	coin.scale = Vector3(cscale, cscale, cscale)
+	social_vfx_root.add_child(coin)
+	_coin_vfx_list.append({
+		"node": coin,
+		"start": start_world,
+		"end_fallback": start_world,
+		"catch_node": catch_node,
+		"catch_pid": catch_pid,
+		"apex": apex_height,
+		"drift": mid_drift,
+		"t": 0.0,
+		"dur": dur,
+	})
+
+func _tick_coin_vfx(dt: float) -> void:
+	if _coin_vfx_list.is_empty():
+		return
+	var keep: Array = []
+	for item in _coin_vfx_list:
+		var coin: Node3D = item["node"]
+		if not is_instance_valid(coin):
+			continue
+		item["t"] = float(item["t"]) + dt
+		var t: float = float(item["t"])
+		var dur: float = float(item["dur"])
+		if t >= dur:
+			coin.queue_free()
+			continue
+		var u := clampf(t / dur, 0.0, 1.0)
+		var start_p: Vector3 = item["start"]
+		var end_p: Vector3 = item["end_fallback"]
+		var cpid: String = str(item.get("catch_pid", ""))
+		if cpid != "" and char_rigs.has(cpid):
+			end_p = _get_coin_hand_world_pos(char_rigs[cpid])
+			item["end_fallback"] = end_p
+		else:
+			var cnode: Node3D = item.get("catch_node", null)
+			if cnode != null and is_instance_valid(cnode):
+				end_p = cnode.global_position
+				item["end_fallback"] = end_p
+		var apex_h: float = float(item["apex"])
+		var base_p := start_p.lerp(end_p, u)
+		var arc_y := 4.0 * u * (1.0 - u) * apex_h
+		coin.position = base_p + Vector3(0.0, arc_y, 0.0) + (item["drift"] as Vector3) * sin(u * PI)
+		coin.rotation.x += dt * 22.0
+		coin.rotation.y += dt * 4.6
+		coin.rotation.z += dt * 3.0
+		keep.append(item)
+	_coin_vfx_list = keep
+
+func _tick_smoke_puffs(dt: float) -> void:
+	if _smoke_puff_list.is_empty():
+		return
+	var keep: Array = []
+	for item in _smoke_puff_list:
+		var node: GPUParticles3D = item["node"]
+		if not is_instance_valid(node):
+			continue
+		item["t"] = float(item["t"]) + dt
+		if float(item["t"]) >= float(item["dur"]):
+			node.queue_free()
+			continue
+		keep.append(item)
+	_smoke_puff_list = keep
+
+## ---------- QA POSE HOOKS (for deterministic @scene-qa screenshot capture) ----------
+func qa_clear_poses() -> void:
+	hold_roulette_visuals = false
+	_detach_revolver_to_world()
+	_cancel_fp_social()
+	_clear_card_deal_vfx()
+	for ch in social_vfx_root.get_children():
+		ch.queue_free()
+	_smoke_puff_list.clear()
+	_smoke_ring_list.clear()
+	_coin_vfx_list.clear()
+	set_spectator_mode(false)
+	for pid in char_rigs.keys():
+		_cancel_ai_social(pid)
+		var r: Dictionary = char_rigs[pid]
+		r["voice_rms_target"] = 0.0
+		r["voice_rms_cur"] = 0.0
+		r["remote_look_active"] = false
+		if str(r["mood"]) != "dead":
+			r["mood"] = "idle"
+			r["mood_timer"] = 0.0
+			r["cur_arm_raise"] = 0.0
+	revolver.visible = false
+
+func qa_pose_gun(pid: String, stage := "aim_temple") -> void:
+	hold_roulette_visuals = true
+	revolver.visible = true
+	if pid == "p0":
+		_attach_revolver_to_fp()
+		set_fp_roulette_stage(stage)
+		_fp_arc_t = 1.0
+		var target_tf := _get_fp_gun_stage_pose(stage)
+		_fp_pos_cur = target_tf["pos"]
+		_fp_rot_cur = target_tf["rot"]
+		fp_roulette_pivot.position = _fp_pos_cur
+		fp_roulette_pivot.rotation = _fp_rot_cur
+		return
+	if not char_rigs.has(pid):
+		return
+	_attach_revolver_to_hand(pid)
+	var r: Dictionary = char_rigs[pid]
+	r["mood"] = "roulette"
+	r["mood_timer"] = 12.0
+	r["roulette_stage"] = stage
+	r["cur_arm_raise"] = 0.56 if stage == "raise_mid" else 1.0
+	(r["expr_cur"] as Dictionary)["grip_r"] = 1.0
+
+## Unified deterministic QA pose hook for all 5 social emotes ("drink"|"smoke"|"slam_point"|"laugh"|"coin_flip").
+func qa_pose_emote(pid: String, emote_id: String, phase := 0.60, target_yaw := 0.0) -> void:
+	var eid := emote_id.strip_edges().to_lower()
+	var p := clampf(phase, 0.0, 0.98)
+	if pid == "p0":
+		_detach_revolver_to_world()
+		_cancel_fp_social()
+		play_social_emote("p0", eid, target_yaw)
+		var target_t := p * _fp_social_dur
+		var steps := maxi(20, int(ceil(target_t / 0.04)))
+		var step_dt := target_t / float(steps)
+		for _i in range(steps):
+			_tick_fp_social(step_dt)
+			# Sync FP camera pitch/roll/forward immediately so QA captures match live gameplay 1:1 even with _process off!
+			_fp_head_pitch = lerpf(_fp_head_pitch, _fp_social_pitch, 1.0 - exp(-step_dt * 10.0))
+			_fp_head_roll = lerpf(_fp_head_roll, _fp_social_roll, 1.0 - exp(-step_dt * 10.0))
+			_fp_cam_fwd = lerpf(_fp_cam_fwd, _fp_social_fwd, 1.0 - exp(-step_dt * 10.0))
+			camera.position = cam_base_pos + Vector3(0.0, 0.0, _fp_cam_fwd)
+			camera.rotation = Vector3(current_pitch + _fp_head_pitch, current_yaw, _fp_head_roll)
+			_tick_smoke_puffs(step_dt)
+			_tick_smoke_rings(step_dt)
+			_tick_coin_vfx(step_dt)
+		if eid == "smoke" and _smoke_ring_list.is_empty() and p >= 0.45:
+			var fwd := -camera.global_transform.basis.z
+			spawn_smoke_ring(camera.global_position + fwd * 0.42 + Vector3(-0.04, -0.02, 0.0), fwd + Vector3(0.0, 0.10, 0.0), true, 1.0)
+			spawn_smoke_ring(camera.global_position + fwd * 0.68 + Vector3(0.06, 0.05, 0.0), fwd + Vector3(0.03, 0.14, 0.0), true, 1.18)
+			spawn_smoke_puff(camera.global_position + fwd * 0.34 + Vector3(0.0, -0.05, 0.0), fwd + Vector3(0.0, 0.12, 0.0), true)
+			_tick_smoke_rings(0.42)
+		if fp_cigar_node != null and eid == "smoke":
+			for _j in range(10):
+				fp_cigar_node.tick(0.05, elapsed)
+		return
+
+	if not char_rigs.has(pid):
+		return
+	if _revolver_attached_pid == pid:
+		_detach_revolver_to_world()
+	_cancel_ai_social(pid)
+	play_social_emote(pid, eid, target_yaw)
+	var r: Dictionary = char_rigs[pid]
+	var target_ai_t := p * float(r["social_dur"])
+	var steps_ai := maxi(24, int(ceil(target_ai_t / 0.035)))
+	var step_ai_dt := target_ai_t / float(steps_ai)
+	for _i in range(steps_ai):
+		_tick_character(pid, r, step_ai_dt)
+		_tick_smoke_puffs(step_ai_dt)
+		_tick_smoke_rings(step_ai_dt)
+		_tick_coin_vfx(step_ai_dt)
+	# Ensure smoke rings are clearly visible mid-flight if captured near exhale!
+	if eid == "smoke" and _smoke_ring_list.is_empty() and p >= 0.45:
+		var skel: Skeleton3D = r["skel"]
+		var root: Node3D = r["root"]
+		var mouth_w := skel.global_transform * _get_character_mouth_skel_pos(r, false)
+		var fdir := (root.global_transform.basis.z + Vector3(0.0, 0.14, 0.0)).normalized()
+		spawn_smoke_ring(mouth_w + fdir * 0.18, fdir, false, 1.0)
+		spawn_smoke_ring(mouth_w + fdir * 0.42 + Vector3(0.0, 0.06, 0.0), fdir + Vector3(0.04, 0.10, 0.0), false, 1.15)
+		spawn_smoke_puff(mouth_w + fdir * 0.08, fdir, false)
+		_tick_smoke_rings(0.35)
+
+func qa_pose_drink(pid: String, progress := 0.50) -> void:
+	qa_pose_emote(pid, "drink", progress, 0.0)
+
+func qa_pose_smoke(pid: String, progress := 0.64) -> void:
+	qa_pose_emote(pid, "smoke", progress, 0.0)
+
+## Snap one or all seated AI characters cleanly to peak comedic Liar's Bar shock hold for QA inspection.
+func qa_pose_shock(pid: String = "") -> void:
+	var targets: Array = [pid] if (pid != "" and char_rigs.has(pid)) else char_rigs.keys()
+	for tid in targets:
+		var r: Dictionary = char_rigs[tid]
+		if str(r["mood"]) == "dead":
+			continue
+		_cancel_ai_social(tid)
+		r["mood"] = "shock"
+		r["mood_timer"] = 8.0
+		r["cur_mood_time"] = 0.36
+		r["look_target"] = Vector3(0.0, TABLE_Y + 0.16, 0.0)
+	for _i in range(28):
+		for tid in targets:
+			var r: Dictionary = char_rigs[tid]
+			r["cur_mood_time"] = 0.36
+			_tick_character(tid, r, 0.04)
+
+## Spawn & freeze physical 3D dealt tarot cards cleanly mid-flight across the green felt for QA capture.
+func qa_pose_card_deal(deals: Array = [], progress := 0.45) -> void:
+	var dlist := deals
+	if dlist.is_empty():
+		dlist = [
+			{"pid": "p0", "seat": 0, "card_type": "PEEK"},
+			{"pid": "p1", "seat": 1, "card_type": "SWAP"},
+			{"pid": "p2", "seat": 2, "card_type": "PEEK"},
+			{"pid": "p3", "seat": 3, "card_type": "SWAP"},
+		]
+	play_deal_cards_animation(dlist)
+	var total_t := clampf(progress, 0.05, 0.95) * (0.40 + float(maxi(0, dlist.size() - 1)) * 0.14)
+	var steps := maxi(1, int(ceil(total_t / 0.02)))
+	var step_dt := total_t / float(steps)
+	for _i in range(steps):
+		_tick_card_deal_vfx(step_dt)
+
+## Snap camera immediately to Spectator Mode ("" / -1 = elevated Overview; "p1".."p3" / 1..3 = seat POV) for QA capture.
+func qa_pose_spectator(target_pid = "") -> void:
+	is_title_mode = false
+	set_spectator_mode(true, target_pid)
+	var goal := _compute_spectator_camera_goal()
+	current_cam_pos = goal["pos"]
+	current_yaw = float(goal["yaw"])
+	current_pitch = float(goal["pitch"])
+	current_fov = float(goal["fov"])
+	_fp_head_roll = 0.0
+	_fp_head_pitch = 0.0
+	camera.position = current_cam_pos
+	camera.rotation = Vector3(current_pitch, current_yaw, 0.0)
+	camera.fov = current_fov
+	camera.current = true
+
+func show_speech(_actor_id: String, _text: String) -> void:
+	# Speech text captions disabled so the table stays clean for upcoming voice acting / voice chat.
+	pass
+
+func set_table_projection(title: String, sub: String = "", col: Color = Color(0.988, 0.886, 0.608), seat_idx: int = -1) -> void:
+	var changed := (title != _proj_title) or (sub != _proj_sub) or (not col.is_equal_approx(_proj_color))
+	_proj_title = title
+	_proj_sub = sub
+	_proj_color = col
+	_proj_seat_idx = seat_idx
+	_proj_custom_yaw = NAN
+	proj_title_lbl.text = title
+	proj_sub_lbl.text = sub
+	proj_sub_lbl.visible = sub != ""
+	if changed:
+		_proj_fade = 0.0
+		_proj_scale_pop = 0.88
+
+func set_ai_roulette_stage(pid: String, stage: String) -> void:
+	if not char_rigs.has(pid):
+		return
+	var r: Dictionary = char_rigs[pid]
+	if r["mood"] == "dead":
+		return
+	r["roulette_stage"] = stage
+	r["mood"] = "roulette"
+	r["mood_timer"] = 8.0
+
+func trigger_nearby_flinch(shooter_pid: String) -> void:
+	var shooter_pos := Vector3.ZERO
+	if shooter_pid == "p0":
+		shooter_pos = SEATS[0]["pos"]
+	elif char_rigs.has(shooter_pid):
+		shooter_pos = char_rigs[shooter_pid]["root"].global_position
+	for pid in char_rigs.keys():
+		if pid == shooter_pid:
+			continue
+		var r: Dictionary = char_rigs[pid]
+		if r["mood"] == "dead":
+			continue
+		var local_shot: Vector3 = r["root"].to_local(shooter_pos)
+		r["flinch_dir"] = -1.0 if local_shot.x >= 0.0 else 1.0
+		set_mood(pid, "flinch_nearby", 1.35)
+
+func trigger_card_flick(card_type: String, actor_pid: String = "p0") -> void:
+	var seat_i := _pid_to_seat(actor_pid)
+	var spawn_pos := Vector3(0.24, TABLE_Y + 0.015, 0.82)
+	var spawn_yaw := -0.22
+	var target_pos := Vector3(mystery_box.position.x, TABLE_Y + 0.15, mystery_box.position.z)
+	if seat_i == 0:
+		for tc in table_cards:
+			if tc.card_type == card_type:
+				tc.trigger_flick()
+				spawn_pos = tc.global_position
+				spawn_yaw = tc.rotation.y
+				break
+	elif seat_i >= 1 and seat_i < SEATS.size():
+		var seat_land := _get_deal_seat_landing(seat_i, 0)
+		spawn_pos = seat_land["pos"]
+		spawn_yaw = float(seat_land["yaw"])
+	# Spawn a self-cleaning 3D flick card flourish in card_vfx_root so the animation survives _sync_table_cards()!
+	var vfx_card := Props3D.TableCardNode.new()
+	vfx_card.setup(card_type, 0)
+	vfx_card.click_area.monitoring = false
+	vfx_card.click_area.monitorable = false
+	vfx_card.position = spawn_pos + Vector3(0.0, 0.015, 0.0)
+	vfx_card.base_pos = spawn_pos + Vector3(0.0, 0.015, 0.0)
+	vfx_card.rotation.y = spawn_yaw
+	vfx_card.usable = true
+	vfx_card.armed = (card_type == "SWAP")
+	vfx_card.trigger_flick()
+	card_vfx_root.add_child(vfx_card)
+
+	var burst_light := OmniLight3D.new()
+	burst_light.position = Vector3(0.0, 0.09, 0.0)
+	burst_light.light_color = Color(1.0, 0.34, 0.24) if card_type == "SWAP" else Color(1.0, 0.86, 0.42)
+	burst_light.omni_range = 1.45
+	burst_light.light_energy = 3.2
+	vfx_card.add_child(burst_light)
+
+	_flick_vfx_list.append({
+		"node": vfx_card,
+		"light": burst_light,
+		"start_pos": spawn_pos,
+		"end_pos": spawn_pos.lerp(target_pos, 0.42),
+		"start_yaw": spawn_yaw,
+		"t": 0.0,
+		"dur": 0.56,
+	})
+
+func _pid_to_seat(pid_val) -> int:
+	if pid_val is int:
+		return clampi(int(pid_val), 0, SEATS.size() - 1)
+	var s := str(pid_val)
+	if s.begins_with("p") and s.length() >= 2:
+		var parsed := s.substr(1).to_int()
+		return clampi(parsed, 0, SEATS.size() - 1)
+	if char_rigs.has(s):
+		return int(char_rigs[s]["seat"])
+	return 0
+
+func _get_deal_seat_landing(seat_i: int, slot_idx: int) -> Dictionary:
+	match seat_i:
+		0:
+			var x_off := 0.16 + float(slot_idx) * 0.19
+			var z_off := 0.84 - float(slot_idx) * 0.02
+			return {
+				"pos": Vector3(x_off, TABLE_Y + 0.008, z_off),
+				"yaw": -0.16 - float(slot_idx) * 0.12,
+				"face_up": true,
+				"tuck_dir": Vector3(0.0, 0.0, 0.18),
+			}
+		1:
+			return {
+				"pos": Vector3(-0.76, TABLE_Y + 0.008, 0.08 + float(slot_idx) * 0.16),
+				"yaw": PI * 0.42,
+				"face_up": false,
+				"tuck_dir": Vector3(-0.26, 0.0, -0.04),
+			}
+		2:
+			return {
+				"pos": Vector3(0.14 - float(slot_idx) * 0.18, TABLE_Y + 0.008, -0.78),
+				"yaw": 0.08,
+				"face_up": false,
+				"tuck_dir": Vector3(0.0, 0.0, -0.26),
+			}
+		_:
+			return {
+				"pos": Vector3(0.76, TABLE_Y + 0.008, -0.08 - float(slot_idx) * 0.16),
+				"yaw": -PI * 0.42,
+				"face_up": false,
+				"tuck_dir": Vector3(0.26, 0.0, -0.04),
+			}
+
+func _clear_card_deal_vfx() -> void:
+	for item in _deal_vfx_list:
+		var node: Node = item.get("node", null)
+		if is_instance_valid(node):
+			node.queue_free()
+	_deal_vfx_list.clear()
+	if is_instance_valid(_deal_deck_node):
+		_deal_deck_node.queue_free()
+	_deal_deck_node = null
+
+func _ensure_deal_deck(origin: Vector3) -> void:
+	if is_instance_valid(_deal_deck_node):
+		_deal_deck_node.position = origin
+		return
+	var deck := Node3D.new()
+	deck.position = origin
+	var brass := Props3D._make_std_mat(Color(0.72, 0.56, 0.26), 0.36, 0.78)
+	var back_tex := load("res://assets/branding/logo-crest-badge.jpg") as Texture2D
+	var back_mat := Props3D._make_std_mat(Color(0.38, 0.14, 0.12), 0.50, 0.22, back_tex)
+	for k in range(5):
+		var y_k := 0.003 + float(k) * 0.0045
+		var card_b := Props3D._add_box(deck, Vector3(0.148, 0.004, 0.218), Vector3(0.0, y_k, 0.0), brass)
+		card_b.rotation.y = float(k - 2) * 0.025
+		var top_p := MeshInstance3D.new()
+		var q := PlaneMesh.new()
+		q.size = Vector2(0.138, 0.208)
+		top_p.mesh = q
+		top_p.position = Vector3(0.0, y_k + 0.0024, 0.0)
+		top_p.rotation.y = card_b.rotation.y
+		top_p.material_override = back_mat
+		deck.add_child(top_p)
+	card_vfx_root.add_child(deck)
+	_deal_deck_node = deck
+
+## Tactile 3D Card-Dealing Choreography: launches physical tarot cards from center felt deck
+## in staggered spinning arcs (0.40s flight, 0.14s stagger per seat) to every dealt player!
+## Accepts Array of {"pid": String, "seat": int, "card_type": String} (or bare pids/seats).
+func play_deal_cards_animation(deals: Array) -> void:
+	if deals.is_empty():
+		return
+	_clear_card_deal_vfx()
+
+	# Place deck cleanly at center felt (offset left slightly if Mystery Box occupies dead-center)
+	var box_at_center := (mystery_box.position.x * mystery_box.position.x + mystery_box.position.z * mystery_box.position.z) < 0.09
+	var deck_origin := Vector3(-0.34, TABLE_Y + 0.006, 0.04) if box_at_center else Vector3(0.0, TABLE_Y + 0.006, -0.04)
+	_ensure_deal_deck(deck_origin)
+
+	var seat_slot_counts: Dictionary = {}
+	for i in range(deals.size()):
+		var entry = deals[i]
+		var seat_i := 0
+		var ctype := "PEEK"
+		if entry is Dictionary:
+			if entry.has("seat"):
+				seat_i = clampi(int(entry["seat"]), 0, SEATS.size() - 1)
+			elif entry.has("pid"):
+				seat_i = _pid_to_seat(entry["pid"])
+			ctype = str(entry.get("card_type", "PEEK"))
+		else:
+			seat_i = _pid_to_seat(entry)
+
+		var slot_idx := int(seat_slot_counts.get(seat_i, 0))
+		seat_slot_counts[seat_i] = slot_idx + 1
+		if seat_i == 0 and table_cards.size() > 0:
+			# Match existing Seat 0 hand slot index when bonus card is dealt mid-night
+			slot_idx = mini(1, maxi(slot_idx, table_cards.size() - 1))
+
+		var landing := _get_deal_seat_landing(seat_i, slot_idx)
+		var card := Props3D.TableCardNode.new()
+		card.setup(ctype, slot_idx)
+		card.click_area.monitoring = false
+		card.click_area.monitorable = false
+		var start_p := deck_origin + Vector3(0.0, 0.024 + float(deals.size() - i) * 0.003, 0.0)
+		card.position = start_p
+		card.base_pos = start_p
+		card.rotation = Vector3(PI, 0.0, 0.0) # starts face-down on deck
+		card.visible = false
+		card_vfx_root.add_child(card)
+
+		var land_light := OmniLight3D.new()
+		land_light.position = Vector3(0.0, 0.08, 0.0)
+		land_light.light_color = Color(1.0, 0.86, 0.42) if seat_i == 0 else Color(0.95, 0.72, 0.36)
+		land_light.omni_range = 1.15 if seat_i == 0 else 0.65
+		land_light.light_energy = 0.0
+		card.add_child(land_light)
+
+		_deal_vfx_list.append({
+			"node": card,
+			"light": land_light,
+			"seat": seat_i,
+			"card_type": ctype,
+			"start_pos": start_p,
+			"end_pos": landing["pos"],
+			"end_yaw": float(landing["yaw"]),
+			"face_up": bool(landing["face_up"]),
+			"tuck_dir": landing["tuck_dir"],
+			"delay": float(i) * 0.14,
+			"t": 0.0,
+			"dur": 0.40,
+			"hold_dur": 0.55 if seat_i == 0 else 0.42,
+			"fade_dur": 0.28,
+			"landed": false,
+		})
+
+## ---------- MULTIPLAYER-READY SPECTATOR CAMERA SYSTEM ----------
+func _normalize_spectator_pid(target_pid) -> String:
+	if target_pid == null:
+		return ""
+	if target_pid is int:
+		if int(target_pid) < 0:
+			return ""
+		return "p%d" % clampi(int(target_pid), 0, SEATS.size() - 1)
+	if target_pid is Dictionary:
+		return str(target_pid.get("id", ""))
+	var s := str(target_pid).strip_edges()
+	if s == "" or s == "-1":
+		return ""
+	return s
+
+func set_spectator_mode(enabled: bool, target_pid = "") -> void:
+	if enabled:
+		spectator_mode = true
+		spectator_target_pid = _normalize_spectator_pid(target_pid)
+		_spectator_yaw_offset = 0.0
+		_spectator_pitch_offset = 0.0
+		_cancel_fp_social()
+		if _revolver_in_fp:
+			_detach_revolver_to_world()
+	else:
+		var was_spectating := spectator_mode
+		spectator_mode = false
+		spectator_target_pid = ""
+		_spectator_yaw_offset = 0.0
+		_spectator_pitch_offset = 0.0
+		if was_spectating:
+			look_yaw = 0.0
+			look_pitch = -0.18
+			current_yaw = 0.0
+			current_pitch = -0.18
+			current_fov = 54.0
+			_fp_cam_drop = 0.0
+			_fp_cam_side = 0.0
+			_fp_cam_fwd = 0.0
+			_fp_head_roll = 0.0
+			_fp_head_pitch = 0.0
+			current_cam_pos = cam_base_pos
+			camera.position = current_cam_pos
+			camera.rotation = Vector3(current_pitch, current_yaw, 0.0)
+			camera.fov = current_fov
+
+func cycle_spectator_view(dir: int, alive_pids: Array) -> String:
+	var views: Array[String] = [""]
+	for item in alive_pids:
+		var npid := _normalize_spectator_pid(item)
+		if npid != "" and not views.has(npid):
+			views.append(npid)
+	var cur_idx := views.find(spectator_target_pid)
+	if cur_idx < 0:
+		cur_idx = 0
+	var step := 1 if dir >= 0 else -1
+	var next_idx := (cur_idx + step + views.size()) % views.size()
+	spectator_mode = true
+	spectator_target_pid = views[next_idx]
+	_spectator_yaw_offset = 0.0
+	_spectator_pitch_offset = 0.0
+	return spectator_target_pid
+
+func is_spectator_mode() -> bool:
+	return spectator_mode
+
+func get_spectator_target_pid() -> String:
+	return spectator_target_pid
+
+func get_spectator_target_seat() -> int:
+	if spectator_target_pid == "":
+		return -1
+	return _pid_to_seat(spectator_target_pid)
+
+func get_spectator_label() -> String:
+	if spectator_target_pid == "":
+		return "全局赌桌"
+	var cname: String = str(_spectator_seat_names.get(spectator_target_pid, spectator_target_pid))
+	return "%s 视角" % cname
+
+func _compute_spectator_camera_goal() -> Dictionary:
+	if spectator_target_pid == "":
+		# Elevated cinematic full-table 3/4 noir overview (clears overhead pendant shade cleanly!)
+		var ov_pos := Vector3(sin(elapsed * 0.14) * 0.14, 2.52, 2.42)
+		var look_at_pt := Vector3(0.0, 1.06, -0.10)
+		var d := (look_at_pt - ov_pos).normalized()
+		var base_yaw := atan2(-d.x, -d.z)
+		var base_pitch := asin(clampf(d.y, -0.95, 0.95))
+		return {
+			"pos": ov_pos,
+			"yaw": base_yaw + _spectator_yaw_offset,
+			"pitch": clampf(base_pitch + _spectator_pitch_offset, -1.05, 0.20),
+			"fov": 52.0,
+		}
+	var seat_i := _pid_to_seat(spectator_target_pid)
+	var layout: Dictionary = SEATS[seat_i]
+	var sp: Vector3 = layout["pos"]
+	var ry: float = float(layout["rot_y"])
+	var fwd := Vector3(sin(ry), 0.0, cos(ry)).normalized()
+	var char_left := Vector3(cos(ry), 0.0, -sin(ry)).normalized()
+	# Elevated cinematic over-the-left-shoulder seat POV (+2.10m Y, 0.74m back, 0.56m left):
+	# frames watched survivor cleanly in the bottom-right corner (~14%) with an unobstructed sightline across the table!
+	var pov_pos := sp + Vector3(0.0, 2.10, 0.0) - fwd * 0.74 + char_left * 0.56
+	var look_pt := Vector3(0.0, 1.12, 0.0)
+	var d2 := (look_pt - pov_pos).normalized()
+	var base_yaw2 := atan2(-d2.x, -d2.z)
+	var base_pitch2 := asin(clampf(d2.y, -0.95, 0.95))
+	return {
+		"pos": pov_pos,
+		"yaw": base_yaw2 + _spectator_yaw_offset,
+		"pitch": clampf(base_pitch2 + _spectator_pitch_offset, -0.78, 0.32),
+		"fov": 56.0,
+	}
 
 func set_mood(player_id: String, mood: String, dur := 2.2) -> void:
 	if char_rigs.has(player_id):
 		var r: Dictionary = char_rigs[player_id]
 		if r["mood"] == "dead":
 			return
+		if r["mood"] != mood:
+			r["cur_mood_time"] = 0.0
 		r["mood"] = mood
 		r["mood_timer"] = 0.0 if (mood == "dead" or mood == "idle") else dur
 
+## Called whenever the human merchant dials the asking price up/down:
+## Smooth, unhurried single reaction with a strict 1.2s cooldown so tapping A/D rapidly NEVER causes spastic head-jerking!
+func notify_price_adjusted(price: int, delta: int) -> void:
+	for pid in char_rigs.keys():
+		var r: Dictionary = char_rigs[pid]
+		if r["mood"] == "dead":
+			continue
+		if float(r.get("price_react_cd", 0.0)) > 0.0:
+			continue
+		r["price_react_t"] = 1.05
+		r["price_react_dur"] = 1.05
+		r["price_react_cd"] = 1.25
+		if price >= 700:
+			r["price_react_dir"] = -1.0 # rip-off -> single disapproving lean-back & skeptical head tilt
+		elif price <= 350:
+			r["price_react_dir"] = 1.0  # bargain -> single approving nod & subtle lean-in
+		else:
+			r["price_react_dir"] = -0.65 if delta > 0 else 0.65
+
+## Direct expression override hook for visual QA / cutscenes (pid can be "p1".."p3", character_id, or "landlord-owl").
+func set_expression_override(pid: String, weights: Dictionary) -> void:
+	if pid == "landlord-owl":
+		landlord_expr_override = weights.duplicate()
+		return
+	if char_rigs.has(pid):
+		char_rigs[pid]["expr_override"] = weights.duplicate()
+		return
+	for r in char_rigs.values():
+		if str(r["cid"]) == pid:
+			r["expr_override"] = weights.duplicate()
+
+func clear_expression_overrides() -> void:
+	landlord_expr_override.clear()
+	for r in char_rigs.values():
+		r["expr_override"] = {}
+
+## Diagnostics helper for headless QA contract verification (bones + blendshapes per loaded character).
+func get_rig_diagnostics() -> Dictionary:
+	var out: Dictionary = {}
+	var owl_bs: Array = []
+	for entry in landlord_blends:
+		for k in (entry["map"] as Dictionary).keys():
+			if not owl_bs.has(k):
+				owl_bs.append(k)
+	out["landlord-owl"] = {
+		"bones": landlord_bones.keys(),
+		"blend_shapes": owl_bs,
+	}
+	for pid in char_rigs.keys():
+		var r: Dictionary = char_rigs[pid]
+		var bs: Array = []
+		for entry in (r["blends"] as Array):
+			for k in (entry["map"] as Dictionary).keys():
+				if not bs.has(k):
+					bs.append(k)
+		out[str(r["cid"])] = {
+			"pid": pid,
+			"bones": (r["bones"] as Dictionary).keys(),
+			"blend_shapes": bs,
+		}
+	return out
+
 func sync_from_core(core: GameCore, draft_use_swap: bool) -> void:
+	var prev_phase := _current_phase
+	_current_phase = core.phase
+	_merchant_id = core.merchant_id
+	_roulette_target_id = core.roulette_target_id
+	_last_asking_price = int(core.asking_price)
 	_human_is_merchant = core.phase == "MERCHANT_PEEK_AND_PRICE" and core.merchant_id == "p0"
 	_human_is_buyer = core.phase == "BUYER_DECISION" and core.current_buyer_id == "p0"
 	_human_is_sniper = core.phase == "SNIPE_TARGET" and core.snipe_shooter_id == "p0"
 	_human_is_roulette = core.phase == "ROULETTE" and core.roulette_target_id == "p0"
+	var h_pl := core.get_player("p0")
+	_human_dead = (not is_title_mode) and (not h_pl.is_empty()) and (not bool(h_pl["alive"]))
 	_any_roulette = (core.phase == "ROULETTE")
 
 	_active_actor_id = ""
@@ -867,7 +3332,15 @@ func sync_from_core(core: GameCore, draft_use_swap: bool) -> void:
 	elif core.phase == "SNIPE_TARGET":
 		_active_actor_id = core.snipe_shooter_id
 
+	_spectator_alive_pids.clear()
 	for p in core.players:
+		var cid_p := str(p.get("character_id", ""))
+		if GameCore.CHARACTERS.has(cid_p):
+			_spectator_seat_names[str(p["id"])] = str(GameCore.CHARACTERS[cid_p]["name"])
+		else:
+			_spectator_seat_names[str(p["id"])] = str(p.get("name", p["id"]))
+		if bool(p.get("alive", false)):
+			_spectator_alive_pids.append(str(p["id"]))
 		if chip_stacks.has(p["id"]):
 			chip_stacks[p["id"]].set_amount(int(p["chips"]))
 		if nameplates_3d.has(p["id"]):
@@ -912,11 +3385,55 @@ func sync_from_core(core: GameCore, draft_use_swap: bool) -> void:
 	var m_seat := int(core.get_player(core.merchant_id).get("seat", 0))
 	var m_layout: Dictionary = SEATS[m_seat]
 
+	# Auto-update diegetic tabletop light-projection for live table state
+	match core.phase:
+		"MERCHANT_PEEK_AND_PRICE":
+			var mp := core.get_player(core.merchant_id)
+			var mname := str(mp.get("name", ""))
+			set_table_projection("%s 坐庄" % mname, "设定报价" if _human_is_merchant else "秘窥定价中…", Color(0.988, 0.886, 0.608), m_seat)
+		"BUYER_DECISION":
+			var bp := core.get_player(core.current_buyer_id)
+			var bname := str(bp.get("name", ""))
+			var b_seat_i := int(bp.get("seat", -1))
+			set_table_projection("%s 抉择" % bname, "报价 $%d" % int(core.asking_price), Color(0.988, 0.886, 0.608), b_seat_i)
+		"BOX_REVEAL":
+			var it := str(core.box.get("actual_item", "GOLD"))
+			match it:
+				"GOLD":
+					set_table_projection("纯金筹码", "+$%d" % int(core.box.get("gold_value", 1000)), Color(0.988, 0.886, 0.608), -1)
+				"BOMB":
+					set_table_projection("定时炸弹！", "触发命运轮盘", Color(0.95, 0.28, 0.24), -1)
+				"SNIPE":
+					set_table_projection("借刀杀人！", "指定开枪目标", Color(0.95, 0.28, 0.24), -1)
+				_:
+					set_table_projection("劫富济贫", "筹码大洗牌", Color(0.28, 0.90, 0.56), -1)
+		"SNIPE_TARGET":
+			var tgt_seat := -1
+			if snipe_highlight_id != "" and char_rigs.has(snipe_highlight_id):
+				tgt_seat = int(char_rigs[snipe_highlight_id]["seat"])
+			set_table_projection("借刀杀人", "锁定目标", Color(0.96, 0.26, 0.22), tgt_seat)
+		"ROULETTE":
+			var tp := core.get_player(core.roulette_target_id)
+			set_table_projection("命运轮盘", "%s 举枪" % str(tp.get("name", "")), Color(0.96, 0.26, 0.22), int(tp.get("seat", -1)))
+		"RENT_COLLECTION":
+			set_table_projection("房东收租", "第 %d 夜 · $%d" % [int(core.night), int(core.rent_amount)], Color(0.988, 0.886, 0.608), -1)
+			_proj_custom_yaw = atan2(0.58, -3.12)
+		"GAME_OVER":
+			var wp := core.get_player(core.winner_id)
+			set_table_projection("牌局终结", "%s 胜出" % str(wp.get("name", "")), Color(0.988, 0.886, 0.608), int(wp.get("seat", -1)))
+		_:
+			set_table_projection("", "", Color(0.988, 0.886, 0.608), -1)
+
+	# While a Roulette trigger-pull animation is playing out, keep the revolver & pose intact!
+	if hold_roulette_visuals:
+		return
+
 	match core.phase:
 		"MERCHANT_PEEK_AND_PRICE":
 			_detach_revolver_to_world()
 			revolver.visible = false
 			mystery_box.slide_to(m_layout["box"], m_layout["rot_y"] + PI)
+			# Locally cracked open ONLY for the human player; opponents always see a closed box!
 			mystery_box.set_lid_mode("peek" if _human_is_merchant else "closed")
 			set_mood(core.merchant_id, "peek", 3.5)
 			_focus_heads(m_layout["pos"])
@@ -928,7 +3445,10 @@ func sync_from_core(core: GameCore, draft_use_swap: bool) -> void:
 			var b_layout: Dictionary = SEATS[b_seat]
 			var human_knows: bool = _human_is_buyer and core.box.get("known_by", []).has("p0")
 			mystery_box.slide_to(b_layout["box"], b_layout["rot_y"] + PI)
+			# Locally cracked open ONLY when human used PEEK; other players always see a closed box!
 			mystery_box.set_lid_mode("peek" if human_knows else "closed")
+			if not _human_is_buyer and char_rigs.has(core.current_buyer_id) and char_rigs[core.current_buyer_id]["mood"] == "idle":
+				set_mood(core.current_buyer_id, "consider", 2.2)
 			_focus_heads(b_layout["pos"])
 
 		"BOX_REVEAL":
@@ -937,6 +3457,8 @@ func sync_from_core(core: GameCore, draft_use_swap: bool) -> void:
 			mystery_box.slide_to(Vector3(0.0, TABLE_Y, -0.02), 0.0)
 			mystery_box.set_lid_mode("open")
 			_focus_heads(Vector3(0.0, TABLE_Y + 0.2, 0.0))
+			if prev_phase != "BOX_REVEAL":
+				_trigger_reveal_reactions(core)
 
 		"SNIPE_TARGET":
 			_detach_revolver_to_world()
@@ -945,6 +3467,8 @@ func sync_from_core(core: GameCore, draft_use_swap: bool) -> void:
 			revolver.visible = true
 			revolver.position = Vector3(0.0, TABLE_Y + 0.12, 0.20)
 			revolver.scale = Vector3(1.15, 1.15, 1.15)
+			if core.snipe_shooter_id != "" and core.snipe_shooter_id != "p0":
+				set_mood(core.snipe_shooter_id, "point", 3.0)
 
 		"ROULETTE":
 			mystery_box.slide_to(Vector3(0.0, TABLE_Y, -0.04), 0.0)
@@ -957,7 +3481,10 @@ func sync_from_core(core: GameCore, draft_use_swap: bool) -> void:
 				_attach_revolver_to_fp()
 				_focus_heads(cam_base_pos)
 			else:
+				var newly_attached := (_revolver_attached_pid != tid)
 				_attach_revolver_to_hand(tid)
+				if newly_attached and char_rigs.has(tid):
+					char_rigs[tid]["roulette_stage"] = "raise_mid"
 				set_mood(tid, "roulette", 8.0)
 				_focus_heads(t_layout["pos"])
 
@@ -967,10 +3494,49 @@ func sync_from_core(core: GameCore, draft_use_swap: bool) -> void:
 			mystery_box.slide_to(Vector3(0.0, TABLE_Y, 0.0), 0.0)
 			mystery_box.set_lid_mode("closed")
 			_focus_heads(Vector3(0.55, 1.85, -3.0))
+			if prev_phase != "RENT_COLLECTION":
+				for o in core.rent_outcomes:
+					var oid: String = str(o["player_id"])
+					if not bool(o["paid"]):
+						set_mood(oid, "shock", 3.4)
 
 		"GAME_OVER":
 			_detach_revolver_to_world()
 			revolver.visible = false
+
+func _trigger_reveal_reactions(core: GameCore) -> void:
+	var item := str(core.box.get("actual_item", "GOLD"))
+	var res: Dictionary = core.last_resolution
+	var buyer_id := str(res.get("buyer_id", ""))
+	var sold := (buyer_id != "")
+	var victim_id := buyer_id if sold else core.merchant_id
+	match item:
+		"BOMB":
+			# Victim explodes in MAX comedic shock; successful swindler gloats!
+			if char_rigs.has(victim_id):
+				set_mood(victim_id, "shock", 3.2)
+			if sold and char_rigs.has(core.merchant_id):
+				set_mood(core.merchant_id, "smug", 3.0)
+			for pid in char_rigs.keys():
+				if pid != victim_id and (not sold or pid != core.merchant_id):
+					set_mood(pid, "shock" if char_rigs[pid]["cid"] == "clucky" else "smug", 2.4)
+		"GOLD":
+			if char_rigs.has(victim_id):
+				set_mood(victim_id, "smug", 2.8)
+			if sold and char_rigs.has(core.merchant_id):
+				# Seller slightly annoyed or smug depending on price vs gold value
+				var gval := int(core.box.get("gold_value", 1000))
+				if int(core.asking_price) < gval - 250:
+					set_mood(core.merchant_id, "shock", 2.2)
+		"SNIPE":
+			if char_rigs.has(victim_id):
+				set_mood(victim_id, "point", 2.8)
+			for pid in char_rigs.keys():
+				if pid != victim_id:
+					set_mood(pid, "shock", 2.4)
+		"ROBIN_HOOD":
+			for pid in char_rigs.keys():
+				set_mood(pid, "shock", 2.5)
 
 func _sync_table_cards(core: GameCore, draft_use_swap: bool) -> void:
 	for ch in cards_root.get_children():
@@ -987,11 +3553,12 @@ func _sync_table_cards(core: GameCore, draft_use_swap: bool) -> void:
 		var ctype: String = cards[i]
 		var node := Props3D.TableCardNode.new()
 		node.setup(ctype, i)
-		var x_off := 0.34 + float(i) * 0.21
-		var z_off := 0.86 - float(i) * 0.06
-		node.base_pos = Vector3(x_off, TABLE_Y + 0.010, z_off)
+		# Neatly fanned in front-right of player, 100% clear of mystery box (z<=0.64) and whiskey glass (0.68, 0.66)
+		var x_off := 0.16 + float(i) * 0.19
+		var z_off := 0.84 - float(i) * 0.02
+		node.base_pos = Vector3(x_off, TABLE_Y + 0.008, z_off)
 		node.position = node.base_pos
-		node.rotation.y = -0.22 - float(i) * 0.14
+		node.rotation.y = -0.16 - float(i) * 0.12
 		node.usable = (
 			(ctype == "PEEK" and _human_is_buyer and not already_peeked)
 			or (ctype == "SWAP" and (_human_is_merchant or _human_is_buyer))
@@ -1008,24 +3575,86 @@ func _focus_heads(world_pos: Vector3) -> void:
 func trigger_slam() -> void:
 	screen_shake = 0.045
 
+func trigger_cock(state := true) -> void:
+	revolver.cock_hammer(state)
+	# Seamless fallback: if an AI holds the gun at raise_mid and cocks, promote smoothly to aim_temple
+	if state and _revolver_attached_pid != "" and char_rigs.has(_revolver_attached_pid):
+		var r: Dictionary = char_rigs[_revolver_attached_pid]
+		if r["mood"] == "roulette" and r.get("roulette_stage", "") == "raise_mid":
+			r["roulette_stage"] = "aim_temple"
+
+func set_fp_roulette_stage(stage: String) -> void:
+	if stage == "temple" and _fp_stage != "temple":
+		_fp_arc_t = 0.0
+	_fp_stage = stage
+	_fp_stage_t = 0.0
+	if stage == "cock":
+		revolver.spin()
+		revolver.cock_hammer(true)
+
 func trigger_spin() -> void:
 	revolver.spin()
 
 func trigger_click() -> void:
 	revolver.trigger_click()
-	screen_shake = 0.032
+	screen_shake = 0.045
 
 func trigger_bang() -> void:
 	revolver.trigger_bang()
-	screen_shake = 0.16
+	screen_shake = 0.26
+
+func trigger_fp_shot(live: bool) -> void:
+	if live:
+		_fp_stage = "fire_bang"
+		_fp_stage_t = 0.0
+		trigger_bang()
+		_fp_recoil = 1.0
+		_fp_head_roll = -0.44
+		_fp_head_pitch = 0.26
+		fp_death_smoke.restart()
+		fp_death_smoke.emitting = true
+	else:
+		_fp_stage = "fire_click"
+		_fp_stage_t = 0.0
+		trigger_click()
+		_fp_recoil = 0.45
+		_fp_head_roll = -0.14
+		_fp_head_pitch = 0.05
+
+func trigger_ai_shot(pid: String, live: bool) -> void:
+	if live:
+		trigger_bang()
+	else:
+		trigger_click()
+	if char_rigs.has(pid):
+		var r: Dictionary = char_rigs[pid]
+		r["shot_kick"] = 1.0 if live else 0.52
+		r["shot_flinch"] = 1.0 if not live else 0.0
+		if live:
+			r["shot_snap"] = 1.0
+			r["dead_delay"] = 0.12
+			r["dead_t"] = 0.0
+			r["roulette_stage"] = "fire"
+			r["mood"] = "dead"
+		else:
+			r["relief_t"] = 1.50
+			r["roulette_stage"] = "relief"
+			r["mood"] = "roulette"
+			r["mood_timer"] = 1.75
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
 		var mm := event as InputEventMouseMotion
 		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not is_title_mode:
-			# Pure buttery-smooth Liar's Bar FPS head-turn!
-			look_yaw = clampf(look_yaw - mm.relative.x * 0.0024, -1.22, 1.22)
-			look_pitch = clampf(look_pitch - mm.relative.y * 0.0020, -0.68, 0.42)
+			if spectator_mode:
+				# Gentle free-look offset while spectating Overview or Seat POV
+				var max_y := 0.45 if spectator_target_pid == "" else 0.72
+				_spectator_yaw_offset = clampf(_spectator_yaw_offset - mm.relative.x * 0.0020, -max_y, max_y)
+				_spectator_pitch_offset = clampf(_spectator_pitch_offset - mm.relative.y * 0.0016, -0.28, 0.24)
+			else:
+				# Pure buttery-smooth Liar's Bar FPS head-turn!
+				look_yaw = clampf(look_yaw - mm.relative.x * 0.0024, -1.22, 1.22)
+				look_pitch = clampf(look_pitch - mm.relative.y * 0.0020, -0.68, 0.42)
 		elif is_title_mode:
 			var vp := get_viewport().get_visible_rect().size
 			if vp.x > 1.0 and vp.y > 1.0:
@@ -1040,8 +3669,32 @@ func _process(dt: float) -> void:
 	# Gentle natural chandelier sway & warm candle flicker
 	lamp_pivot.rotation.z = sin(elapsed * 0.85) * 0.020
 	lamp_pivot.rotation.x = cos(elapsed * 0.65) * 0.012
-	var base_lamp := 2.4 if snipe_highlight_id != "" else 4.4
+	var base_lamp := 1.15 if _title_lineup_mode else (2.4 if snipe_highlight_id != "" else 4.4)
 	main_lamp_light.light_energy = lerpf(main_lamp_light.light_energy, base_lamp + sin(elapsed * 4.8) * 0.08, dt * 4.0)
+
+	# Dedicated Title Screen Full-Body Standing Lineup Mode (Liar's Bar style!)
+	if _title_lineup_mode:
+		snipe_spotlight.visible = false
+		table_proj_root.visible = false
+		var par_x := clampf(-look_yaw * 0.55, -0.14, 0.14)
+		var par_y := clampf((look_pitch + 0.14) * 0.32, -0.06, 0.06)
+		var goal_pos := LINEUP_CAM_POS + Vector3(par_x + sin(elapsed * 0.22) * 0.04, par_y, 0.0)
+		var d_lineup := (LINEUP_CAM_TARGET - goal_pos).normalized()
+		var goal_yaw := atan2(-d_lineup.x, -d_lineup.z)
+		var goal_pitch := asin(clampf(d_lineup.y, -0.95, 0.95))
+		var ls := 1.0 - exp(-dt * 6.0)
+		current_cam_pos = current_cam_pos.lerp(goal_pos, ls)
+		current_yaw = lerp_angle(current_yaw, goal_yaw, ls)
+		current_pitch = lerpf(current_pitch, goal_pitch, ls)
+		current_fov = lerpf(current_fov, LINEUP_CAM_FOV, ls)
+		_fp_head_roll = lerpf(_fp_head_roll, 0.0, ls)
+		_fp_head_pitch = lerpf(_fp_head_pitch, 0.0, ls)
+		camera.position = current_cam_pos
+		camera.rotation = Vector3(current_pitch, current_yaw, _fp_head_roll)
+		camera.fov = current_fov
+		_tick_lineup_stage(dt)
+		_tick_landlord_owl(dt)
+		return
 
 	# SNIPE_TARGET: Physically aim the 3D Revolver on the table + Crimson Overhead Spotlight directly at the chosen opponent!
 	if snipe_highlight_id != "" and char_rigs.has(snipe_highlight_id):
@@ -1058,38 +3711,144 @@ func _process(dt: float) -> void:
 	else:
 		snipe_spotlight.visible = false
 
-	var target_yaw := (sin(elapsed * 0.20) * 0.10 + look_yaw) if is_title_mode else look_yaw
-	var target_pitch := look_pitch
-	var cam_smooth := 1.0 - exp(-dt * 11.0)
-	current_yaw = lerpf(current_yaw, target_yaw, cam_smooth)
-	current_pitch = lerpf(current_pitch, target_pitch, cam_smooth)
+	# Tick FP Social Emotes + Volumetric Smoke Wisps + Curling Smoke Rings + Spinning Gold Coins!
+	_tick_fp_social(dt)
+	_tick_smoke_puffs(dt)
+	_tick_smoke_rings(dt)
+	_tick_coin_vfx(dt)
 
-	var breath_y := sin(elapsed * 1.45) * 0.008
-	var desired_pos := cam_base_pos + Vector3(0.0, breath_y, 0.0)
-	if screen_shake > 0.002:
-		desired_pos += Vector3(randf_range(-1, 1), randf_range(-1, 1), 0.0) * screen_shake
-		screen_shake *= exp(-dt * 10.0)
+	if spectator_mode and not is_title_mode:
+		# Smooth cinematic interpolation for Multiplayer Spectator Mode (Overview <-> Alive Seat POVs)
+		var sgoal := _compute_spectator_camera_goal()
+		var spec_smooth := 1.0 - exp(-dt * 5.6)
+		var desired_spec_pos: Vector3 = sgoal["pos"]
+		if screen_shake > 0.002:
+			desired_spec_pos += Vector3(randf_range(-1, 1), randf_range(-1, 1), 0.0) * screen_shake * 0.65
+			screen_shake *= exp(-dt * 10.0)
+		current_cam_pos = current_cam_pos.lerp(desired_spec_pos, spec_smooth)
+		current_yaw = lerp_angle(current_yaw, float(sgoal["yaw"]), spec_smooth)
+		current_pitch = lerpf(current_pitch, float(sgoal["pitch"]), spec_smooth)
+		_fp_head_roll = lerpf(_fp_head_roll, 0.0, spec_smooth)
+		_fp_head_pitch = lerpf(_fp_head_pitch, 0.0, spec_smooth)
+		current_fov = lerpf(current_fov, float(sgoal["fov"]), 1.0 - exp(-dt * 4.5))
+		camera.position = current_cam_pos
+		camera.rotation = Vector3(current_pitch, current_yaw, _fp_head_roll)
+		camera.fov = current_fov
+	else:
+		var target_yaw := (sin(elapsed * 0.20) * 0.10 + look_yaw) if is_title_mode else look_yaw
+		var target_pitch := look_pitch
+		var cam_smooth := 1.0 - exp(-dt * 11.0)
+		current_yaw = lerp_angle(current_yaw, target_yaw, cam_smooth)
+		current_pitch = lerpf(current_pitch, target_pitch, cam_smooth)
 
-	current_cam_pos = current_cam_pos.lerp(desired_pos, cam_smooth)
-	camera.position = current_cam_pos
-	camera.rotation = Vector3(current_pitch, current_yaw, 0.0)
+		var breath_y := 0.0 if _human_dead else sin(elapsed * 0.28 * TAU) * 0.005
+		var is_fp_dead := _human_dead or (_revolver_in_fp and _fp_stage == "fire_bang")
+		var desired_drop := -0.58 if is_fp_dead else 0.0
+		var desired_side := -0.14 if is_fp_dead else 0.0
+		var desired_fwd := -0.34 if is_fp_dead else _fp_social_fwd
+		var drop_spd := 3.2 if is_fp_dead else 7.5
+		_fp_cam_drop = lerpf(_fp_cam_drop, desired_drop, 1.0 - exp(-dt * drop_spd))
+		_fp_cam_side = lerpf(_fp_cam_side, desired_side, 1.0 - exp(-dt * drop_spd))
+		_fp_cam_fwd = lerpf(_fp_cam_fwd, desired_fwd, 1.0 - exp(-dt * drop_spd))
 
-	# Smooth dramatic FOV tighten during Roulette or Rent Night (never jerks yaw/pitch!)
-	var target_fov := 45.0 if _any_roulette else (48.0 if landlord_rent_mode else 54.0)
-	current_fov = lerpf(current_fov, target_fov, 1.0 - exp(-dt * 3.5))
-	camera.fov = current_fov
+		var desired_pos := cam_base_pos + Vector3(_fp_cam_side, breath_y + _fp_cam_drop, _fp_cam_fwd)
+		if screen_shake > 0.002:
+			desired_pos += Vector3(randf_range(-1, 1), randf_range(-1, 1), 0.0) * screen_shake
+			screen_shake *= exp(-dt * 10.0)
 
-	# First-person Roulette gun-to-temple animation (slow deliberate raise + subtle tension tremor)
+		current_cam_pos = current_cam_pos.lerp(desired_pos, cam_smooth)
+		camera.position = current_cam_pos
+
+		# Subtle dread head tilt during FP temple aim + Liar's Bar collapsed-on-tabletop camera when dead!
+		var desired_roll := _fp_social_roll
+		var desired_extra_pitch := _fp_social_pitch
+		if is_fp_dead:
+			desired_roll = -0.48
+			desired_extra_pitch = 0.14
+		elif _revolver_in_fp and _fp_stage == "temple":
+			desired_roll = -0.085
+			desired_extra_pitch = 0.03
+		_fp_head_roll = lerpf(_fp_head_roll, desired_roll, 1.0 - exp(-dt * (2.8 if is_fp_dead else 6.5)))
+		_fp_head_pitch = lerpf(_fp_head_pitch, desired_extra_pitch, 1.0 - exp(-dt * (2.8 if is_fp_dead else 6.5)))
+		camera.rotation = Vector3(current_pitch + _fp_head_pitch, current_yaw, _fp_head_roll)
+
+		# Smooth dramatic FOV tighten: 46 ready -> 44 cock -> 40 temple -> 54 normal
+		var target_fov := 54.0
+		if _revolver_in_fp:
+			match _fp_stage:
+				"cock": target_fov = 44.0
+				"temple": target_fov = 40.0
+				"fire_bang": target_fov = 38.0
+				"fire_click": target_fov = 48.0
+				_: target_fov = 46.0
+		elif _any_roulette or hold_roulette_visuals:
+			target_fov = 45.0
+		elif landlord_rent_mode:
+			target_fov = 48.0
+		current_fov = lerpf(current_fov, target_fov, 1.0 - exp(-dt * 5.0))
+		camera.fov = current_fov
+
+	# First-person Russian Roulette 4-stage ergonomic gangster choreography:
+	# ready (diagonal lower-right) -> cock (3/4 canted cylinder inspect) -> curved temple arc -> punchy fire kickback
 	if _revolver_in_fp:
-		fp_raise_t = minf(1.0, fp_raise_t + dt * 1.35)
-		var ease_t := 1.0 - pow(1.0 - fp_raise_t, 3.0)
-		var tremor := Vector3(sin(elapsed * 9.5), cos(elapsed * 11.2), 0.0) * 0.0018 * ease_t
-		var low_pos := Vector3(0.36, -0.40, -0.48)
-		var aim_pos := Vector3(0.25, -0.11, -0.46) + tremor
-		var low_rot := Vector3(0.35, -0.55, 0.25)
-		var aim_rot := Vector3(0.14, -2.42, 0.08) + Vector3(0.0, 0.0, sin(elapsed * 8.5) * 0.008 * ease_t)
-		fp_roulette_pivot.position = low_pos.lerp(aim_pos, ease_t)
-		fp_roulette_pivot.rotation = low_rot.lerp(aim_rot, ease_t)
+		_fp_stage_t += dt
+		_fp_recoil = lerpf(_fp_recoil, 0.0, 1.0 - exp(-dt * 8.5))
+		_fp_arc_t = minf(1.0, _fp_arc_t + dt * 2.1)
+
+		var stage_pose := _get_fp_gun_stage_pose(_fp_stage)
+		var goal_pos: Vector3 = stage_pose["pos"]
+		var goal_rot: Vector3 = stage_pose["rot"]
+		var move_speed: float = float(stage_pose["speed"])
+		var tremor_amp: float = float(stage_pose["tremor"])
+		var hb_scale: float = float(stage_pose["hb"])
+
+		if _fp_stage == "temple":
+			var arc_lift := sin(_fp_arc_t * PI) * 0.036
+			var arc_out := sin(_fp_arc_t * PI) * 0.024
+			goal_pos += Vector3(arc_out, arc_lift, 0.0)
+		elif _fp_stage == "fire_click":
+			if _fp_stage_t < 0.45:
+				goal_pos += Vector3(0.025, 0.038, -0.020) * _fp_recoil
+				goal_rot += Vector3(0.32 * _fp_recoil, -0.14 * _fp_recoil, -0.12 * _fp_recoil)
+				move_speed = 18.0
+			else:
+				goal_pos = Vector3(0.28, -0.34, -0.46)
+				goal_rot = Vector3(0.22, -2.42, 0.24)
+				move_speed = 3.8
+				tremor_amp = 0.0008
+		elif _fp_stage == "fire_bang":
+			if _fp_stage_t < 0.35:
+				goal_pos += Vector3(0.055, 0.072, -0.048) * _fp_recoil
+				goal_rot += Vector3(0.64 * _fp_recoil, -0.26 * _fp_recoil, 0.16 * _fp_recoil)
+				move_speed = 17.0
+			else:
+				goal_pos = Vector3(0.36, -0.34, -0.48)
+				goal_rot = Vector3(0.45, -1.35, 0.35)
+				move_speed = 3.2
+
+		# Calm grounded breathing + subtle suspenseful hand tension during temple aim ONLY
+		var fp_breath := Vector3(cos(elapsed * 0.26 * TAU) * 0.0016, sin(elapsed * 0.28 * TAU) * 0.0032, 0.0) * hb_scale
+		var hb_phase := fmod(elapsed * 1.05, 1.0)
+		var hb_pulse := exp(-pow((hb_phase - 0.12) / 0.07, 2.0)) + 0.55 * exp(-pow((hb_phase - 0.28) / 0.07, 2.0))
+		var hb_sway := Vector3(0.0008, -0.0015, 0.0) * hb_pulse * hb_scale
+		var tremor := Vector3(sin(elapsed * 7.8), cos(elapsed * 9.2), 0.0) * tremor_amp
+		var fp_s := 1.0 - exp(-dt * move_speed)
+		_fp_pos_cur = _fp_pos_cur.lerp(goal_pos + fp_breath + hb_sway + tremor, fp_s)
+		_fp_rot_cur = _fp_rot_cur.lerp(goal_rot, fp_s)
+		fp_roulette_pivot.position = _fp_pos_cur
+		fp_roulette_pivot.rotation = _fp_rot_cur
+	else:
+		_fp_recoil = 0.0
+		_fp_stage = "ready"
+		_fp_stage_t = 0.0
+		_fp_arc_t = 1.0
+
+	# Diegetic tabletop light-projection animation & active seat pointer tracking
+	_tick_table_projection(dt)
+
+	# Transient 3D card flick & dealing VFX updates
+	_tick_card_flick_vfx(dt)
+	_tick_card_deal_vfx(dt)
 
 	# Minimalist opponent nameplate visibility: hidden at rest, shown ONLY on active actor, Snipe target, or TAB!
 	var show_all_tags := Input.is_key_pressed(KEY_TAB)
@@ -1102,17 +3861,1185 @@ func _process(dt: float) -> void:
 	for tc in table_cards:
 		tc.tick(dt)
 
-	# Landlord Owl smooth 180-degree skeletal swivel on Rent Night
-	var owl_target := PI if landlord_rent_mode else 0.0
-	landlord_swivel = lerpf(landlord_swivel, owl_target, 1.0 - exp(-dt * 2.8))
-	var owl_tilt := sin(elapsed * 1.8) * 0.05 if landlord_rent_mode else 0.0
-	_set_bone_euler(landlord_skel, landlord_bones, "Spine", Vector3(0.0, landlord_swivel * 0.14, 0.0))
-	_set_bone_euler(landlord_skel, landlord_bones, "Neck", Vector3(0.0, landlord_swivel * 0.34, 0.0))
-	_set_bone_euler(landlord_skel, landlord_bones, "Head", Vector3(0.05 if landlord_rent_mode else 0.0, landlord_swivel * 0.52, owl_tilt))
-	landlord_light.light_energy = lerpf(landlord_light.light_energy, 2.8 if landlord_rent_mode else 0.42, dt * 3.0)
+	# Landlord Owl dramatic 180-degree owl head-first swivel + menacing bar-counter lean & stern glare on Rent Night!
+	_tick_landlord_owl(dt)
+
+	# Global Table Choreography Coordinator: at most ONE idle actor performs a calm deliberate beat at a time!
+	_tick_table_choreography(dt)
 
 	for pid in char_rigs.keys():
 		_tick_character(pid, char_rigs[pid], dt)
+
+func _get_fp_gun_stage_pose(stage: String) -> Dictionary:
+	match stage:
+		"ready":
+			# Natural ergonomic lower-right foreground entry: canted diagonal wrist pointing forward-left (NOT horizontal across screen!)
+			return {
+				"pos": Vector3(0.24, -0.20, -0.48),
+				"rot": Vector3(0.14, -2.58, 0.22),
+				"speed": 6.2,
+				"tremor": 0.0,
+				"hb": 0.45,
+			}
+		"cock":
+			# Crisp 3/4 canted inspect angle so spinning cylinder & thumb-cocking hammer gleam naturally!
+			return {
+				"pos": Vector3(0.18, -0.14, -0.44),
+				"rot": Vector3(0.08, -2.18, 0.30),
+				"speed": 8.5,
+				"tremor": 0.0,
+				"hb": 0.60,
+			}
+		"temple":
+			# Frustum-verified at fov=40 (z=-0.50): ENTIRE revolver (barrel, cylinder, hammer) + gloved fist cleanly framed aiming toward right temple!
+			return {
+				"pos": Vector3(0.18, -0.11, -0.50),
+				"rot": Vector3(0.06, -0.68, -0.14),
+				"speed": 6.5,
+				"tremor": 0.0020,
+				"hb": 0.90,
+			}
+		"fire_click":
+			return {
+				"pos": Vector3(0.18, -0.11, -0.50),
+				"rot": Vector3(0.06, -0.68, -0.14),
+				"speed": 18.0,
+				"tremor": 0.0010,
+				"hb": 0.15,
+			}
+		"fire_bang":
+			return {
+				"pos": Vector3(0.20, -0.07, -0.48),
+				"rot": Vector3(0.24, -0.74, 0.04),
+				"speed": 17.0,
+				"tremor": 0.0,
+				"hb": 0.0,
+			}
+		_:
+			return {
+				"pos": Vector3(0.24, -0.20, -0.48),
+				"rot": Vector3(0.14, -2.58, 0.22),
+				"speed": 6.2,
+				"tremor": 0.0,
+				"hb": 0.45,
+			}
+
+func _tick_fp_social(dt: float) -> void:
+	_fp_social_pitch = 0.0
+	_fp_social_roll = 0.0
+	_fp_social_fwd = 0.0
+	if fp_cigar_node != null and fp_smoke_pivot.visible:
+		fp_cigar_node.tick(dt, elapsed)
+
+	if _fp_social_act == "":
+		var fade_k := 1.0 - exp(-dt * 8.0)
+		fp_drink_light.light_energy = lerpf(fp_drink_light.light_energy, 0.0, fade_k)
+		fp_smoke_light.light_energy = lerpf(fp_smoke_light.light_energy, 0.0, fade_k)
+		fp_point_light.light_energy = lerpf(fp_point_light.light_energy, 0.0, fade_k)
+		fp_coin_light.light_energy = lerpf(fp_coin_light.light_energy, 0.0, fade_k)
+		return
+
+	_fp_social_t += dt
+	var t := clampf(_fp_social_t, 0.0, _fp_social_dur)
+	var u := clampf(t / maxf(0.1, _fp_social_dur), 0.0, 1.0)
+
+	if _fp_social_act == "drink":
+		# Dramatic Chin-Up Gulp + Heavy Glass Slam onto Felt + Satisfied Tipsy Sway (3.20s):
+		fp_drink_pivot.visible = true
+		fp_smoke_pivot.visible = false
+		fp_point_pivot.visible = false
+		fp_coin_pivot.visible = false
+		fp_smoke_light.light_energy = 0.0
+		fp_point_light.light_energy = 0.0
+		fp_coin_light.light_energy = 0.0
+
+		var p_low := Vector3(0.32, -0.44, -0.50)
+		var r_low := Vector3(0.06, -0.14, 0.06)
+		var p_toast := Vector3(0.14, -0.14, -0.38)
+		var r_toast := Vector3(0.06, -0.08, 0.04)
+		var p_sip := Vector3(0.016, -0.114, -0.178)
+		var r_sip := Vector3(0.82, -0.03, 0.04)
+		var p_slam := Vector3(0.24, -0.34, -0.46)
+		var r_slam := Vector3(0.04, -0.12, -0.04)
+
+		var g_pos := p_low
+		var g_rot := r_low
+		var amber_glow := 0.08
+
+		if t < 0.45:
+			var s := _ease_in_out_cubic(t / 0.45)
+			g_pos = p_low.lerp(p_toast, s) + Vector3(-0.016 * sin(s * PI), 0.028 * sin(s * PI), 0.0)
+			g_rot = r_low.lerp(r_toast, s)
+			amber_glow = lerpf(0.06, 0.20, s)
+		elif t < 0.78:
+			var s := _ease_in_out_cubic((t - 0.45) / 0.33)
+			g_pos = p_toast + Vector3(0.0, 0.010 * sin(s * PI), 0.0)
+			g_rot = r_toast + Vector3(-0.03 * sin(s * PI), 0.03 * s, 0.0)
+			amber_glow = lerpf(0.20, 0.26, s)
+		elif t < 1.85:
+			# Dramatic chin-up gulp (+8.5 deg upward head pitch!)
+			var sip_env := _trapezoid_beat(t - 0.78, 0.24, 0.58, 0.25)
+			g_pos = p_toast.lerp(p_sip, sip_env)
+			g_rot = r_toast.lerp(r_sip, sip_env)
+			_fp_social_pitch = 0.148 * sip_env
+			_fp_social_roll = -0.028 * sip_env
+			amber_glow = lerpf(0.26, 0.42, sip_env)
+		elif t < 2.22:
+			# Snappy heavy glass slam down onto the emerald felt!
+			var s := pow(clampf((t - 1.85) / 0.37, 0.0, 1.0), 2.1)
+			g_pos = p_toast.lerp(p_slam, s) + Vector3(0.02 * sin(s * PI), 0.04 * sin(s * PI), 0.0)
+			g_rot = r_toast.lerp(r_slam, s)
+			_fp_social_pitch = -0.035 * sin(s * PI)
+			amber_glow = lerpf(0.26, 0.10, s)
+			if t >= 2.12 and not _fp_emote_ev1:
+				_fp_emote_ev1 = true
+				screen_shake = maxf(screen_shake, 0.028)
+		else:
+			# Satisfied tipsy head sway & smooth exit
+			var st := (t - 2.22) / 0.98
+			var s := _ease_in_out_cubic(clampf(st, 0.0, 1.0))
+			g_pos = p_slam.lerp(p_low, s)
+			g_rot = r_slam.lerp(r_low, s)
+			var sway_env := sin(clampf(st, 0.0, 1.0) * PI)
+			_fp_social_roll = sin(st * TAU * 1.1) * 0.058 * sway_env
+			_fp_social_pitch = 0.025 * sway_env
+			amber_glow = lerpf(0.10, 0.0, s)
+
+		var k := 1.0 if dt < 0.002 else (1.0 - exp(-dt * 15.0))
+		_fp_drink_pos_cur = _fp_drink_pos_cur.lerp(g_pos, k)
+		_fp_drink_rot_cur = _fp_drink_rot_cur.lerp(g_rot, k)
+		fp_drink_pivot.position = _fp_drink_pos_cur
+		fp_drink_pivot.rotation = _fp_drink_rot_cur
+		fp_drink_light.light_energy = lerpf(fp_drink_light.light_energy, amber_glow, 1.0 if dt < 0.002 else (1.0 - exp(-dt * 10.0)))
+
+		if u >= 1.0:
+			_cancel_fp_social()
+			_restore_seat_glass(0)
+
+	elif _fp_social_act == "smoke":
+		# THE VIRAL "销魂" SIGNATURE SMOKING CHOREOGRAPHY (4.00s):
+		# Beat 1 (0.00-0.55s): Suave lift bringing glowing cigar filter to lips
+		# Beat 2 (0.55-1.50s): Slow sensual drag — blazing incandescent orange ember flare & warm glove glow
+		# Beat 3 (1.50-1.95s): Ecstatic "销魂" hold — classy gangster sweep aside + luxurious +9.5 deg head-back tilt
+		# Beat 4 (1.95-3.25s): Blow 2 curling 3D O-ring smoke rings + wispy FBM tendrils right across the table!
+		# Beat 5 (3.25-4.00s): Suave ash-flick wrist tap + glowing ash sparks -> smooth lower!
+		fp_smoke_pivot.visible = true
+		fp_drink_pivot.visible = false
+		fp_point_pivot.visible = false
+		fp_coin_pivot.visible = false
+		fp_drink_light.light_energy = 0.0
+		fp_point_light.light_energy = 0.0
+		fp_coin_light.light_energy = 0.0
+
+		var p_low := Vector3(0.34, -0.44, -0.48)
+		var r_low := Vector3(0.10, -0.18, 0.08)
+		var p_drag := Vector3(0.054, -0.112, -0.186)
+		var r_drag := Vector3(-0.16, 0.12, -0.44)
+		var p_corner := Vector3(0.18, -0.14, -0.35)
+		var r_corner := Vector3(0.06, -0.10, -0.06)
+
+		var g_pos := p_low
+		var g_rot := r_low
+		var ember_flare := 0.18
+		var glove_glow := 0.08
+
+		if t < 0.55:
+			var s := _ease_in_out_cubic(t / 0.55)
+			g_pos = p_low.lerp(p_drag, s) + Vector3(-0.010 * sin(s * PI), 0.022 * sin(s * PI), 0.0)
+			g_rot = r_low.lerp(r_drag, s)
+			ember_flare = lerpf(0.18, 0.55, s)
+			glove_glow = lerpf(0.08, 0.32, s)
+		elif t < 1.50:
+			# Slow sensual drag at lips + blazing orange ember flare!
+			var drag_env := _trapezoid_beat(t - 0.55, 0.16, 0.65, 0.14)
+			g_pos = p_drag + Vector3(-0.004 * drag_env, 0.004 * drag_env, 0.010 * drag_env)
+			g_rot = r_drag + Vector3(-0.02 * drag_env, 0.03 * drag_env, 0.0)
+			_fp_social_pitch = -0.036 * drag_env
+			ember_flare = lerpf(0.55, 1.0, drag_env)
+			glove_glow = lerpf(0.32, 0.85, drag_env)
+		elif t < 1.95:
+			# Ecstatic "销魂" hold — sweep cigar suavely aside while tilting head luxuriously back!
+			var s := _ease_in_out_cubic((t - 1.50) / 0.45)
+			g_pos = p_drag.lerp(p_corner, s) + Vector3(0.028 * sin(s * PI), -0.008 * sin(s * PI), 0.0)
+			g_rot = r_drag.lerp(r_corner, s) + Vector3(0.0, -0.08 * sin(s * PI), -0.10 * sin(s * PI))
+			_fp_social_pitch = lerpf(-0.02, 0.165, s)
+			_fp_social_roll = -0.058 * s
+			ember_flare = lerpf(0.92, 0.42, s)
+			glove_glow = lerpf(0.68, 0.24, s)
+		elif t < 3.25:
+			# Luxurious exhale: 2 curling 3D O-ring smoke rings + silky FBM wisps straight across the table!
+			var ex_t := t - 1.95
+			var ex_u := clampf(ex_t / 1.30, 0.0, 1.0)
+			var ex_env := 1.0 - _smoothstep(0.62, 1.0, ex_u)
+			g_pos = p_corner + Vector3(0.012 * ex_env, -0.006 * ex_env, 0.0)
+			g_rot = r_corner + Vector3(0.02 * ex_env, -0.06 * ex_env, -0.05 * ex_env)
+			_fp_social_pitch = 0.165 * ex_env
+			_fp_social_roll = -0.058 * ex_env + sin(ex_u * PI) * 0.018
+			ember_flare = lerpf(0.42, 0.24, ex_u)
+			glove_glow = lerpf(0.24, 0.14, ex_u)
+			if t >= 2.00 and not _fp_smoke_puff1:
+				_fp_smoke_puff1 = true
+				var fwd := -camera.global_transform.basis.z
+				var mouth_w := camera.global_position + fwd * 0.30 + Vector3(0.0, -0.065, 0.0)
+				spawn_smoke_ring(mouth_w + fwd * 0.04, fwd + Vector3(0.0, 0.10, 0.0), true, 1.0)
+				spawn_smoke_puff(mouth_w, fwd + Vector3(0.02, 0.12, 0.0), true)
+			if t >= 2.42 and not _fp_smoke_puff2:
+				_fp_smoke_puff2 = true
+				var fwd2 := -camera.global_transform.basis.z
+				var mouth_w2 := camera.global_position + fwd2 * 0.32 + Vector3(0.02, -0.058, 0.0)
+				spawn_smoke_ring(mouth_w2 + fwd2 * 0.04, fwd2 + Vector3(-0.02, 0.14, 0.0), true, 1.18)
+				spawn_smoke_puff(mouth_w2, fwd2 + Vector3(-0.03, 0.15, 0.0), true)
+			if t >= 2.78 and not _fp_smoke_puff3:
+				_fp_smoke_puff3 = true
+				var fwd3 := -camera.global_transform.basis.z
+				var mouth_w3 := camera.global_position + fwd3 * 0.34 + Vector3(-0.02, -0.055, 0.0)
+				spawn_smoke_puff(mouth_w3, fwd3 + Vector3(0.04, 0.18, 0.0), true)
+		else:
+			# Suave Ash-Flick (3.25-3.55s crisp downward tap + sparks) then smooth lower (3.55-4.00s)
+			var ft := t - 3.25
+			if ft < 0.30:
+				var flick := sin((ft / 0.30) * PI)
+				g_pos = p_corner + Vector3(0.02 * flick, -0.038 * flick, 0.0)
+				g_rot = r_corner + Vector3(-0.34 * flick, 0.06 * flick, -0.22 * flick)
+				if ft >= 0.12 and not _fp_smoke_ash_done:
+					_fp_smoke_ash_done = true
+					if fp_cigar_node != null:
+						fp_cigar_node.trigger_ash_flick()
+			else:
+				var s := _ease_in_out_cubic(clampf((ft - 0.30) / 0.45, 0.0, 1.0))
+				g_pos = p_corner.lerp(p_low, s)
+				g_rot = r_corner.lerp(r_low, s)
+			ember_flare = lerpf(0.24, 0.04, clampf(ft / 0.75, 0.0, 1.0))
+			glove_glow = lerpf(0.14, 0.0, clampf(ft / 0.75, 0.0, 1.0))
+
+		if fp_cigar_node != null:
+			fp_cigar_node.set_inhale(ember_flare)
+
+		var k := 1.0 if dt < 0.002 else (1.0 - exp(-dt * 12.0))
+		_fp_smoke_pos_cur = _fp_smoke_pos_cur.lerp(g_pos, k)
+		_fp_smoke_rot_cur = _fp_smoke_rot_cur.lerp(g_rot, k)
+		fp_smoke_pivot.position = _fp_smoke_pos_cur
+		fp_smoke_pivot.rotation = _fp_smoke_rot_cur
+		fp_smoke_light.light_energy = lerpf(fp_smoke_light.light_energy, glove_glow, 1.0 if dt < 0.002 else (1.0 - exp(-dt * 10.0)))
+
+		if u >= 1.0:
+			_cancel_fp_social()
+
+	elif _fp_social_act == "slam_point":
+		# Upgraded [3] 拍桌指人 (2.20s) using sculpted fp_point_arm.glb:
+		# Beat 1 (0.00-0.18): Tight decisive raise windup from lower-right
+		# Beat 2 (0.18-0.32): Fast heavy SLAM onto felt plane + camera dip + felt dust burst!
+		# Beat 3 (0.32-0.82): Snap UP & FORWARD into center-lower frame pointing directly toward target_yaw + 2 crisp accusatory jabs (0.46, 0.64)!
+		# Beat 4 (0.82-1.00): Smooth retract out of frame
+		fp_point_pivot.visible = true
+		fp_coin_pivot.visible = false
+		fp_drink_pivot.visible = false
+		fp_smoke_pivot.visible = false
+		fp_coin_light.light_energy = 0.0
+
+		var aim_yaw := clampf(_fp_social_target_yaw * 0.42, -0.34, 0.34)
+		var aim_x := -aim_yaw * 0.14
+
+		var p_low := Vector3(0.30, -0.44, -0.46)
+		var p_raise := Vector3(0.21, -0.04, -0.42)
+		var p_slam := Vector3(0.17, -0.235, -0.48)
+		var p_point := Vector3(0.195 + aim_x, -0.105, -0.45)
+
+		var r_low := Vector3(0.14, -0.10, 0.04)
+		var r_raise := Vector3(0.24, -0.06, -0.14)
+		var r_slam := Vector3(-0.56, -0.12, -0.34)
+		var r_point := Vector3(0.12, 0.34 + aim_yaw, -0.28)
+
+		var g_pos := p_low
+		var g_rot := r_low
+		var hand_glow := 0.20
+
+		if u < 0.18:
+			# Beat 1: Tight windup raise
+			var s := _ease_in_out_cubic(u / 0.18)
+			g_pos = p_low.lerp(p_raise, s) + Vector3(-0.014 * sin(s * PI), 0.020 * sin(s * PI), 0.0)
+			g_rot = r_low.lerp(r_raise, s)
+			_fp_social_pitch = 0.032 * s
+			hand_glow = lerpf(0.08, 0.20, s)
+		elif u < 0.32:
+			# Beat 2: Fast decisive SLAM onto felt + crisp impact dip & felt dust burst right around fist!
+			var slam_s := clampf((u - 0.18) / 0.065, 0.0, 1.0)
+			var impact_curve := pow(slam_s, 2.2)
+			var settle_u := clampf((u - 0.245) / 0.075, 0.0, 1.0)
+			var bounce := sin(settle_u * PI) * 0.012 * (1.0 - settle_u)
+			g_pos = p_raise.lerp(p_slam, impact_curve) + Vector3(0.0, bounce, 0.0)
+			g_rot = r_raise.lerp(r_slam, impact_curve)
+			var dip := sin(clampf((u - 0.20) / 0.12, 0.0, 1.0) * PI)
+			_fp_social_pitch = lerpf(0.032, -0.075, impact_curve) + 0.018 * settle_u - 0.012 * dip
+			_fp_social_fwd = -0.065 * impact_curve
+			hand_glow = 0.24
+			if u >= 0.22 and not _fp_emote_ev1:
+				_fp_emote_ev1 = true
+				screen_shake = maxf(screen_shake, 0.048)
+				var flat_fwd := Vector3(-camera.global_transform.basis.z.x, 0.0, -camera.global_transform.basis.z.z)
+				if flat_fwd.length_squared() < 0.001:
+					flat_fwd = Vector3(0.0, 0.0, -1.0)
+				flat_fwd = flat_fwd.normalized()
+				var flat_right := Vector3(camera.global_transform.basis.x.x, 0.0, camera.global_transform.basis.x.z).normalized()
+				var dust_pos := Vector3(camera.global_position.x, TABLE_Y + 0.015, camera.global_position.z) + flat_fwd * 0.88 + flat_right * 0.24
+				spawn_table_dust_puff(dust_pos, 1.25)
+		elif u < 0.82:
+			# Beat 3: Snap UP & FORWARD in crisp 3/4 accusatory profile clear of mystery box + 2 jab beats (0.46, 0.64)!
+			var snap_u := clampf((u - 0.32) / 0.11, 0.0, 1.0)
+			var s := _ease_out_back(snap_u, 1.10)
+			var jab1 := exp(-pow((u - 0.46) / 0.038, 2.0))
+			var jab2 := exp(-pow((u - 0.64) / 0.038, 2.0))
+			var jab := jab1 + jab2
+			g_pos = p_slam.lerp(p_point, clampf(s, 0.0, 1.06)) + Vector3(-0.025 * jab, -0.012 * jab, -0.055 * jab)
+			g_rot = r_slam.lerp(r_point, clampf(snap_u * 1.25, 0.0, 1.0)) + Vector3(-0.10 * jab, 0.06 * jab, -0.04 * jab)
+			_fp_social_fwd = -0.095 * clampf(snap_u, 0.0, 1.0) - 0.024 * jab
+			_fp_social_pitch = -0.022 * (1.0 - snap_u) - 0.018 * jab
+			hand_glow = 0.22 + 0.08 * jab
+		else:
+			# Beat 4: Smooth retract out of frame
+			var s := _ease_in_out_cubic((u - 0.82) / 0.18)
+			g_pos = p_point.lerp(p_low, s)
+			g_rot = r_point.lerp(r_low, s)
+			_fp_social_fwd = lerpf(-0.095, 0.0, s)
+			hand_glow = lerpf(0.26, 0.0, s)
+
+		var k := 1.0 if dt < 0.002 else (1.0 - exp(-dt * 18.0))
+		_fp_point_pos_cur = _fp_point_pos_cur.lerp(g_pos, k)
+		_fp_point_rot_cur = _fp_point_rot_cur.lerp(g_rot, k)
+		fp_point_pivot.position = _fp_point_pos_cur
+		fp_point_pivot.rotation = _fp_point_rot_cur
+		fp_point_light.light_energy = lerpf(fp_point_light.light_energy, hand_glow, 1.0 if dt < 0.002 else (1.0 - exp(-dt * 12.0)))
+
+		if u >= 1.0:
+			_cancel_fp_social()
+
+	elif _fp_social_act == "laugh":
+		# Upgraded [4] 狂笑嘲讽 (2.50s):
+		# Smooth, non-nauseating cocky head-back laugh (+7.5 deg gentle tilt up + 4 rhythmic chuckle bounces, ZERO violent roll!)
+		# + sculpted fp_point_arm.glb enters lower-right frame slapping/tapping the table rim twice in mocking glee!
+		fp_point_pivot.visible = true
+		fp_coin_pivot.visible = false
+		fp_drink_pivot.visible = false
+		fp_smoke_pivot.visible = false
+		fp_coin_light.light_energy = 0.0
+
+		var env := _trapezoid_beat(t, 0.22, 1.62, 0.66)
+		var laugh_b := pow(maxf(0.0, sin((t - 0.18) * 2.45 * TAU)), 1.35) * env
+		_fp_social_pitch = 0.131 * env + laugh_b * 0.022
+		_fp_social_roll = 0.0
+		_fp_social_fwd = 0.038 * env
+
+		var p_low := Vector3(0.30, -0.44, -0.46)
+		var p_mock := Vector3(0.18, -0.105, -0.44)
+		var r_low := Vector3(0.10, -0.14, 0.04)
+		var r_mock := Vector3(0.18, 0.32, -0.24)
+
+		var g_pos := p_low
+		var g_rot := r_low
+		var hand_glow := 0.20
+
+		if u < 0.16:
+			var s := _ease_in_out_cubic(u / 0.16)
+			g_pos = p_low.lerp(p_mock, s)
+			g_rot = r_low.lerp(r_mock, s)
+			hand_glow = lerpf(0.08, 0.22, s)
+		elif u < 0.82:
+			# Two mocking rim slaps at u = 0.26 & u = 0.56 + playful 3/4 mocking finger wag between slaps!
+			var slap1 := exp(-pow((u - 0.26) / 0.044, 2.0))
+			var slap2 := exp(-pow((u - 0.56) / 0.044, 2.0))
+			var slap := slap1 + slap2
+			var wag := sin((u - 0.16) * 4.0 * TAU) * (1.0 - minf(1.0, slap * 1.4))
+			g_pos = p_mock + Vector3(0.026 * wag, -0.095 * slap + 0.016 * laugh_b, -0.024 * slap)
+			g_rot = r_mock + Vector3(-0.48 * slap + 0.08 * laugh_b, 0.20 * wag, -0.14 * slap - 0.12 * wag)
+			if u >= 0.25 and not _fp_emote_ev1:
+				_fp_emote_ev1 = true
+				screen_shake = maxf(screen_shake, 0.014)
+				var flat_fwd := Vector3(-camera.global_transform.basis.z.x, 0.0, -camera.global_transform.basis.z.z).normalized()
+				var flat_right := Vector3(camera.global_transform.basis.x.x, 0.0, camera.global_transform.basis.x.z).normalized()
+				spawn_table_dust_puff(Vector3(camera.global_position.x, TABLE_Y + 0.015, camera.global_position.z) + flat_fwd * 0.90 + flat_right * 0.26, 0.85)
+			if u >= 0.55 and not _fp_emote_ev2:
+				_fp_emote_ev2 = true
+				screen_shake = maxf(screen_shake, 0.014)
+		else:
+			var s := _ease_in_out_cubic((u - 0.82) / 0.18)
+			g_pos = p_mock.lerp(p_low, s)
+			g_rot = r_mock.lerp(r_low, s)
+			hand_glow = lerpf(0.24, 0.0, s)
+
+		var k := 1.0 if dt < 0.002 else (1.0 - exp(-dt * 16.0))
+		_fp_point_pos_cur = _fp_point_pos_cur.lerp(g_pos, k)
+		_fp_point_rot_cur = _fp_point_rot_cur.lerp(g_rot, k)
+		fp_point_pivot.position = _fp_point_pos_cur
+		fp_point_pivot.rotation = _fp_point_rot_cur
+		fp_point_light.light_energy = lerpf(fp_point_light.light_energy, hand_glow, 1.0 if dt < 0.002 else (1.0 - exp(-dt * 12.0)))
+
+		if u >= 1.0:
+			_cancel_fp_social()
+
+	elif _fp_social_act == "coin_flip":
+		# Upgraded [5] 抛金筹码 (2.30s) using sculpted fp_coin_arm.glb (CoinMount) + chunky embossed gold_coin.glb:
+		# Beat 1 (0.00-0.20): Gloved right hand rises cleanly into lower-right view with gleaming gold coin resting visibly on CoinMount!
+		# Beat 2 (0.20-0.26): Crisp upward thumb-flick snap launches spinning coin straight from CoinMount into upper-center spotlight!
+		# Beat 3 (0.26-0.74): Coin arcs cleanly downward right back into the waiting cupped gloved palm!
+		# Beat 4 (0.74-1.00): Crisp palm-catch snap (*THWAP!*), brief smug half-turn showing caught gold coin (0.76-0.88), smooth lower!
+		fp_coin_pivot.visible = true
+		fp_point_pivot.visible = false
+		fp_drink_pivot.visible = false
+		fp_smoke_pivot.visible = false
+		fp_point_light.light_energy = 0.0
+
+		var p_low := Vector3(0.28, -0.44, -0.46)
+		var p_ready := Vector3(0.145, -0.165, -0.48)
+		var p_flick := Vector3(0.135, -0.112, -0.49)
+		var p_wait := Vector3(0.140, -0.178, -0.49)
+		var p_catch := Vector3(0.145, -0.212, -0.48)
+		var p_show := Vector3(0.118, -0.155, -0.46)
+
+		var r_low := Vector3(0.10, -0.14, 0.04)
+		var r_ready := Vector3(0.06, -0.06, 0.04)
+		var r_flick := Vector3(0.28, -0.04, 0.06)
+		var r_wait := Vector3(0.02, -0.05, 0.08)
+		var r_catch := Vector3(-0.16, -0.04, 0.02)
+		var r_show := Vector3(0.20, 0.16, 0.18)
+
+		var g_pos := p_low
+		var g_rot := r_low
+		var coin_glow := 0.18
+
+		if u < 0.20:
+			# Beat 1: Rise into view with gleaming gold coin visibly resting on CoinMount!
+			var s := _ease_in_out_cubic(u / 0.20)
+			g_pos = p_low.lerp(p_ready, s) + Vector3(0.0, 0.014 * sin(s * PI), 0.0)
+			g_rot = r_low.lerp(r_ready, s)
+			if fp_held_coin != null:
+				fp_held_coin.visible = true
+			coin_glow = lerpf(0.08, 0.18, s)
+		elif u < 0.26:
+			# Beat 2: Crisp upward thumb-flick snap launching coin directly from CoinMount!
+			var s := _ease_in_out_cubic((u - 0.20) / 0.06)
+			g_pos = p_ready.lerp(p_flick, s)
+			g_rot = r_ready.lerp(r_flick, s)
+			_fp_social_pitch = 0.028 * s
+			coin_glow = 0.22
+			if u >= 0.215 and not _fp_emote_ev1:
+				_fp_emote_ev1 = true
+				# Update pivot transform right now so CoinMount.global_position is exact on launch frame!
+				_fp_coin_pos_cur = g_pos
+				_fp_coin_rot_cur = g_rot
+				fp_coin_pivot.position = g_pos
+				fp_coin_pivot.rotation = g_rot
+				if fp_held_coin != null:
+					fp_held_coin.visible = false
+				var toss_origin := (
+					fp_coin_mount.global_position
+					if (fp_coin_mount != null and is_instance_valid(fp_coin_mount))
+					else (camera.global_position - camera.global_transform.basis.z * 0.48 + camera.global_transform.basis.x * 0.13 + Vector3(0.0, -0.10, 0.0))
+				)
+				var mid_drift := (-camera.global_transform.basis.z) * 0.15 - camera.global_transform.basis.x * 0.085
+				var air_dur := (0.74 - u) * _fp_social_dur
+				spawn_coin_flip_vfx(toss_origin, 0.34, air_dur, true, fp_coin_mount, mid_drift)
+		elif u < 0.74:
+			# Beat 3: Coin arcs high into upper-center spotlight & cleanly back down into waiting cupped palm!
+			var air_u := (u - 0.26) / 0.48
+			var gaze_arc := sin(air_u * PI)
+			var settle_s := _ease_in_out_cubic(clampf(air_u * 2.4, 0.0, 1.0))
+			g_pos = p_flick.lerp(p_wait, settle_s)
+			g_rot = r_flick.lerp(r_wait, settle_s)
+			_fp_social_pitch = 0.105 * gaze_arc
+			_fp_social_roll = 0.0
+			if fp_held_coin != null:
+				fp_held_coin.visible = false
+			coin_glow = lerpf(0.20, 0.14, gaze_arc)
+		elif u < 0.88:
+			# Beat 4A: Crisp palm-catch snap (0.74-0.78) + smug half-turn showing caught gold coin (0.78-0.88)!
+			if not _fp_emote_ev2:
+				_fp_emote_ev2 = true
+				screen_shake = maxf(screen_shake, 0.015)
+			if fp_held_coin != null:
+				fp_held_coin.visible = true
+			if u < 0.78:
+				var cs := _ease_in_out_cubic((u - 0.74) / 0.04)
+				g_pos = p_wait.lerp(p_catch, cs)
+				g_rot = r_wait.lerp(r_catch, cs)
+				_fp_social_pitch = -0.025 * sin(cs * PI)
+			else:
+				var ss := _ease_in_out_cubic((u - 0.78) / 0.10)
+				g_pos = p_catch.lerp(p_show, ss)
+				g_rot = r_catch.lerp(r_show, ss)
+				_fp_social_pitch = 0.018 * sin(ss * PI)
+			coin_glow = 0.24
+		else:
+			# Beat 4B: Smoothly lower out of frame
+			var s := _ease_in_out_cubic((u - 0.88) / 0.12)
+			g_pos = p_show.lerp(p_low, s)
+			g_rot = r_show.lerp(r_low, s)
+			if fp_held_coin != null:
+				fp_held_coin.visible = true
+			coin_glow = lerpf(0.22, 0.0, s)
+
+		var k := 1.0 if dt < 0.002 else (1.0 - exp(-dt * 18.0))
+		_fp_coin_pos_cur = _fp_coin_pos_cur.lerp(g_pos, k)
+		_fp_coin_rot_cur = _fp_coin_rot_cur.lerp(g_rot, k)
+		fp_coin_pivot.position = _fp_coin_pos_cur
+		fp_coin_pivot.rotation = _fp_coin_rot_cur
+		fp_coin_light.light_energy = lerpf(fp_coin_light.light_energy, coin_glow, 1.0 if dt < 0.002 else (1.0 - exp(-dt * 12.0)))
+
+		if u >= 1.0:
+			_cancel_fp_social()
+
+func _tick_table_projection(dt: float) -> void:
+	if is_title_mode or _proj_title == "":
+		table_proj_root.visible = false
+		return
+	table_proj_root.visible = true
+
+	# Live-track Snipe highlight seat whenever the player cycles targets with A/D
+	if snipe_highlight_id != "" and char_rigs.has(snipe_highlight_id):
+		_proj_seat_idx = int(char_rigs[snipe_highlight_id]["seat"])
+		_proj_custom_yaw = NAN
+
+	# Gently shift text forward onto open felt whenever MysteryBox rests at table center
+	var box_xz_sq := mystery_box.target_pos.x * mystery_box.target_pos.x + mystery_box.target_pos.z * mystery_box.target_pos.z
+	var desired_z := 0.30 if box_xz_sq < 0.06 else 0.04
+	_proj_z_cur = lerpf(_proj_z_cur, desired_z, 1.0 - exp(-dt * 7.0))
+	table_proj_root.position = Vector3(0.0, TABLE_Y + 0.005, _proj_z_cur)
+
+	_proj_fade = minf(1.0, _proj_fade + dt * 4.5)
+	_proj_scale_pop = lerpf(_proj_scale_pop, 1.0, 1.0 - exp(-dt * 10.0))
+	var pulse := 0.88 + sin(elapsed * 2.4) * 0.10
+	table_proj_root.scale = Vector3(_proj_scale_pop, 1.0, _proj_scale_pop)
+
+	proj_title_lbl.modulate = Color(_proj_color.r, _proj_color.g, _proj_color.b, 0.84 * _proj_fade * pulse)
+	if proj_sub_lbl.visible:
+		proj_sub_lbl.modulate = Color(0.96, 0.90, 0.76, 0.76 * _proj_fade * pulse)
+
+	var has_seat_ptr := (_proj_seat_idx >= 0 and _proj_seat_idx < SEATS.size())
+	var has_custom_ptr := not is_nan(_proj_custom_yaw)
+	if has_seat_ptr or has_custom_ptr:
+		proj_pointer_pivot.visible = true
+		var desired_yaw := _proj_custom_yaw
+		if has_seat_ptr:
+			var sp: Vector3 = SEATS[_proj_seat_idx]["pos"]
+			desired_yaw = atan2(sp.x, sp.z)
+		_proj_pointer_yaw = lerp_angle(_proj_pointer_yaw, desired_yaw, 1.0 - exp(-dt * 9.0))
+		proj_pointer_pivot.rotation.y = _proj_pointer_yaw
+		proj_pointer_mesh.position.z = sin(elapsed * 3.2) * 0.014
+		if proj_pointer_mat != null:
+			proj_pointer_mat.albedo_color = Color(_proj_color.r, _proj_color.g, _proj_color.b, 0.82 * _proj_fade * pulse)
+	else:
+		proj_pointer_pivot.visible = false
+
+func _tick_card_flick_vfx(dt: float) -> void:
+	if _flick_vfx_list.is_empty():
+		return
+	var keep: Array = []
+	for item in _flick_vfx_list:
+		var node: Props3D.TableCardNode = item["node"]
+		var light: OmniLight3D = item["light"]
+		if not is_instance_valid(node):
+			continue
+		item["t"] = float(item["t"]) + dt
+		var t: float = float(item["t"])
+		var dur: float = float(item["dur"])
+		if t >= dur:
+			node.queue_free()
+			continue
+		var u := clampf(t / dur, 0.0, 1.0)
+		node.tick(dt)
+		var base_p: Vector3 = item["start_pos"]
+		var end_p: Vector3 = item.get("end_pos", base_p + Vector3(0.0, 0.0, -0.14))
+		var u_xz := _ease_in_out_cubic(u)
+		node.position = base_p.lerp(end_p, u_xz) + Vector3(0.0, 0.015 + sin(u * PI) * 0.20, 0.0)
+		# Crisp 360-degree tarot flip-spin + gleam when played!
+		node.rotation.x = u * TAU
+		node.rotation.y = float(item.get("start_yaw", 0.0)) + sin(u * PI) * 0.42
+		node.rotation.z = sin(u * PI * 2.0) * 0.28
+		var sc := 1.0 + sin(u * PI) * 0.22 - pow(u, 3.0) * 0.35
+		node.scale = Vector3(sc, sc, sc)
+		if is_instance_valid(light):
+			light.light_energy = 3.2 * (1.0 - u) * (1.0 - u)
+		keep.append(item)
+	_flick_vfx_list = keep
+
+func _tick_card_deal_vfx(dt: float) -> void:
+	if _deal_vfx_list.is_empty():
+		if is_instance_valid(_deal_deck_node):
+			_deal_deck_node.queue_free()
+			_deal_deck_node = null
+		return
+	var keep: Array = []
+	for item in _deal_vfx_list:
+		var node: Props3D.TableCardNode = item["node"]
+		var light: OmniLight3D = item["light"]
+		if not is_instance_valid(node):
+			continue
+		item["t"] = float(item["t"]) + dt
+		var delay: float = float(item["delay"])
+		var t_raw: float = float(item["t"])
+		if t_raw < delay:
+			node.visible = false
+			keep.append(item)
+			continue
+		node.visible = true
+		var t_flight: float = t_raw - delay
+		var dur: float = float(item["dur"])
+		var hold_dur: float = float(item["hold_dur"])
+		var fade_dur: float = float(item["fade_dur"])
+		var start_p: Vector3 = item["start_pos"]
+		var end_p: Vector3 = item["end_pos"]
+		var end_yaw: float = float(item["end_yaw"])
+		var face_up: bool = bool(item["face_up"])
+		var seat_i: int = int(item["seat"])
+
+		if t_flight < dur:
+			var u := clampf(t_flight / dur, 0.0, 1.0)
+			var u_xz := 1.0 - pow(1.0 - u, 2.5)
+			var arc_y := sin(u * PI) * 0.165
+			node.position = start_p.lerp(end_p, u_xz) + Vector3(0.0, arc_y, 0.0)
+			# Crisp horizontal dealing spin landing neatly aligned at each seat!
+			node.rotation.y = lerpf(end_yaw - TAU * 1.15, end_yaw, u_xz)
+			# Human card flips face-up smoothly in the final 40% of flight; AI cards stay face-down!
+			if face_up:
+				var flip_u := _ease_in_out_cubic(clampf((u - 0.50) / 0.45, 0.0, 1.0))
+				node.rotation.x = lerpf(PI, 0.0, flip_u)
+			else:
+				node.rotation.x = PI + sin(u * PI) * 0.14
+			node.rotation.z = sin(u * PI) * 0.24
+			if is_instance_valid(light):
+				light.light_energy = (1.6 if seat_i == 0 else 0.7) * sin(u * PI)
+			keep.append(item)
+		else:
+			if not bool(item["landed"]):
+				item["landed"] = true
+				node.trigger_deal_land()
+				if seat_i == 0:
+					for tc in table_cards:
+						if tc.card_type == str(item["card_type"]):
+							tc.trigger_deal_land()
+			var post_t := t_flight - dur
+			if post_t < hold_dur:
+				# Soft tactile felt settle bounce + warm golden glow pulse!
+				var settle_u := clampf(post_t / 0.22, 0.0, 1.0)
+				var hop := sin(settle_u * PI) * 0.012 * (1.0 - settle_u)
+				node.position = end_p + Vector3(0.0, hop, 0.0)
+				node.rotation = Vector3(0.0 if face_up else PI, end_yaw, 0.0)
+				node.usable = face_up
+				node.tick(dt)
+				if is_instance_valid(light):
+					var pulse := 1.0 - clampf(post_t / hold_dur, 0.0, 1.0)
+					light.light_energy = (2.6 if seat_i == 0 else 0.85) * pulse * pulse
+				keep.append(item)
+			elif post_t < hold_dur + fade_dur:
+				var f_u := _ease_in_out_cubic((post_t - hold_dur) / fade_dur)
+				var tuck: Vector3 = item["tuck_dir"]
+				if seat_i == 0:
+					# Seat 0's persistent TableCardNode already lives in table_cards -> blend seamlessly out!
+					node.position = end_p
+					var s := lerpf(1.0, 0.02, f_u)
+					node.scale = Vector3(s, s, s)
+				else:
+					# AI card glides smoothly toward their seat hand & tucks away
+					node.position = end_p + tuck * f_u + Vector3(0.0, 0.02 * f_u, 0.0)
+					var s2 := lerpf(1.0, 0.15, f_u)
+					node.scale = Vector3(s2, s2, s2)
+				if is_instance_valid(light):
+					light.light_energy = 0.0
+				keep.append(item)
+			else:
+				node.queue_free()
+	_deal_vfx_list = keep
+	if _deal_vfx_list.is_empty() and is_instance_valid(_deal_deck_node):
+		_deal_deck_node.queue_free()
+		_deal_deck_node = null
+
+func _tick_landlord_owl(dt: float) -> void:
+	var owl_target := PI if landlord_rent_mode else 0.0
+	landlord_swivel = lerpf(landlord_swivel, owl_target, 1.0 - exp(-dt * 2.9))
+	var u := clampf(landlord_swivel / PI, 0.0, 1.0)
+	var lean_target := 1.0 if (landlord_rent_mode and u > 0.65) else 0.0
+	landlord_lean = lerpf(landlord_lean, lean_target, 1.0 - exp(-dt * 3.8))
+
+	# Creepy owl head-first 180-degree swivel: Head leads -> Neck follows -> Chest/Spine catch up!
+	var u_head := clampf(u * 1.42, 0.0, 1.0)
+	var u_neck := clampf((u - 0.08) * 1.24, 0.0, 1.0)
+	var u_body := clampf((u - 0.18) / 0.82, 0.0, 1.0)
+
+	var idle_peek := sin(elapsed * 0.14 * TAU) * 0.16 * (1.0 - u)
+	var owl_tilt := sin(elapsed * 0.22 * TAU) * 0.07 * landlord_lean
+	var owl_breath := sin(elapsed * 0.24 * TAU) * 0.014
+	var has_chest := landlord_bones.has("Chest")
+
+	var body_yaw := u_body * PI * 0.24
+	var neck_yaw := u_neck * PI * 0.30
+	var head_yaw := u_head * PI * 0.46 + idle_peek
+	var lean_pitch := 0.26 * landlord_lean
+
+	if has_chest:
+		_set_bone_euler(landlord_skel, landlord_bones, "Spine", Vector3(owl_breath * 0.5 + lean_pitch * 0.48, body_yaw * 0.45, 0.0))
+		_set_bone_euler(landlord_skel, landlord_bones, "Chest", Vector3(owl_breath * 0.6 + lean_pitch * 0.52, body_yaw * 0.55, 0.0))
+	else:
+		_set_bone_euler(landlord_skel, landlord_bones, "Spine", Vector3(owl_breath + lean_pitch, body_yaw, 0.0))
+
+	_set_bone_euler(landlord_skel, landlord_bones, "Neck", Vector3(0.06 * landlord_lean, neck_yaw, owl_tilt * 0.35))
+	_set_bone_euler(landlord_skel, landlord_bones, "Head", Vector3(0.10 * landlord_lean, head_yaw, owl_tilt))
+
+	# Brace arms menacingly onto the bar counter during Rent Night (character-space axes)
+	var brace := landlord_lean
+	_set_bone_skeleton_euler(landlord_skel, landlord_bones, "Shoulder_L", Vector3(0.06 * brace, 0.0, -0.05 * brace))
+	_set_bone_skeleton_euler(landlord_skel, landlord_bones, "Shoulder_R", Vector3(0.06 * brace, 0.0, 0.05 * brace))
+	_set_bone_skeleton_euler(landlord_skel, landlord_bones, "UpperArm_L", Vector3(-0.28 * brace + owl_breath * 0.4, 0.0, 0.12 * brace))
+	_set_bone_euler(landlord_skel, landlord_bones, "ForeArm_L", Vector3(-0.18 * brace, 0.0, -0.08 * brace))
+	_set_bone_skeleton_euler(landlord_skel, landlord_bones, "UpperArm_R", Vector3(-0.28 * brace + owl_breath * 0.4, 0.0, -0.12 * brace))
+	_set_bone_euler(landlord_skel, landlord_bones, "ForeArm_R", Vector3(-0.18 * brace, 0.0, 0.08 * brace))
+
+	# Landlord Owl facial expressions (piercing unblinking stern glare during Rent Night!)
+	landlord_blink_timer -= dt
+	if landlord_blink_t > 0.0:
+		landlord_blink_t = maxf(0.0, landlord_blink_t - dt)
+	elif landlord_blink_timer <= 0.0:
+		if not landlord_rent_mode:
+			landlord_blink_t = 0.16
+			landlord_blink_timer = randf_range(4.2, 6.8)
+		else:
+			landlord_blink_t = 0.18
+			landlord_blink_timer = randf_range(6.0, 9.0)
+
+	var blink_w := sin((landlord_blink_t / 0.17) * PI) if landlord_blink_t > 0.0 else 0.0
+	for k in EXPR_KEYS:
+		landlord_expr_tgt[k] = 0.0
+	landlord_expr_tgt["blink"] = blink_w
+	if landlord_rent_mode:
+		landlord_expr_tgt["angry"] = 0.85 * u
+		landlord_expr_tgt["jaw_open"] = 0.18 * landlord_lean
+		landlord_expr_tgt["smirk"] = 0.22 * landlord_lean
+	else:
+		landlord_expr_tgt["angry"] = 0.28
+
+	if not landlord_expr_override.is_empty():
+		for k in EXPR_KEYS:
+			landlord_expr_tgt[k] = float(landlord_expr_override.get(k, 0.0))
+
+	for k in EXPR_KEYS:
+		var cur_v := float(landlord_expr_cur.get(k, 0.0))
+		var tgt_v := float(landlord_expr_tgt.get(k, 0.0))
+		var spd := 15.0 if k == "blink" else (11.0 if tgt_v > cur_v else 6.0)
+		landlord_expr_cur[k] = lerpf(cur_v, tgt_v, 1.0 - exp(-dt * spd))
+	_apply_blend_values(landlord_blends, landlord_expr_cur)
+	_set_bone_euler(landlord_skel, landlord_bones, "Jaw", Vector3(float(landlord_expr_cur.get("jaw_open", 0.0)) * 0.24, 0.0, 0.0))
+
+	landlord_light.light_energy = lerpf(landlord_light.light_energy, 3.0 if landlord_rent_mode else 0.42, dt * 3.0)
+
+func _trigger_character_blink(r: Dictionary, dur := 0.16) -> void:
+	r["blink_t"] = dur
+	r["blink_dur"] = dur
+
+func _step_character_blink(r: Dictionary, dt: float, suppress_blink: bool) -> float:
+	var cid := str(r["cid"])
+	var blink_t := float(r.get("blink_t", 0.0))
+	var blink_dur := maxf(0.08, float(r.get("blink_dur", 0.16)))
+	if blink_t > 0.0:
+		blink_t = maxf(0.0, blink_t - dt)
+		r["blink_t"] = blink_t
+		if blink_t <= 0.0 and bool(r.get("double_blink_queued", false)):
+			r["double_blink_queued"] = false
+			r["blink_timer"] = 0.12
+		return sin(clampf(blink_t / blink_dur, 0.0, 1.0) * PI)
+	if suppress_blink:
+		return 0.0
+	var btimer := float(r.get("blink_timer", 2.8)) - dt
+	if btimer <= 0.0:
+		var next_dur := 0.24 if cid == "madame-foxy" else (0.13 if cid == "clucky" else 0.16)
+		r["blink_t"] = next_dur
+		r["blink_dur"] = next_dur
+		match cid:
+			"clucky":
+				# Crisp watchful blinks (calm cadence, occasional double-blink)
+				if not bool(r.get("double_blink_queued", false)) and randf() < 0.22:
+					r["double_blink_queued"] = true
+				r["blink_timer"] = randf_range(2.6, 4.8)
+			"madame-foxy":
+				r["blink_timer"] = randf_range(3.8, 6.2)
+			"deadpan-shiba":
+				r["blink_timer"] = randf_range(5.0, 8.0)
+			_:
+				r["blink_timer"] = randf_range(3.2, 5.6)
+	else:
+		r["blink_timer"] = btimer
+	return 0.0
+
+## Global Table Choreography Coordinator:
+## Ensures 80% grounded calm presence across the table, with AT MOST ONE idle character
+## performing a quiet, deliberate 3-phase storytelling beat (Ease-In -> Clean Hold -> Ease-Out) at a time!
+func _tick_table_choreography(dt: float) -> void:
+	if char_rigs.is_empty():
+		_table_beat_owner = ""
+		return
+
+	# Check whether the active beat owner is still validly performing its beat
+	if _table_beat_owner != "":
+		if not char_rigs.has(_table_beat_owner):
+			_table_beat_owner = ""
+			_table_beat_cooldown = randf_range(4.2, 7.2)
+		else:
+			var owner_r: Dictionary = char_rigs[_table_beat_owner]
+			var owner_busy := (str(owner_r["mood"]) != "idle") or (str(owner_r.get("social_act", "")) != "") or (_table_beat_owner == snipe_highlight_id)
+			if owner_busy:
+				owner_r["idle_act"] = "none"
+				owner_r["idle_act_t"] = 0.0
+				_table_beat_owner = ""
+				_table_beat_cooldown = randf_range(4.2, 7.2)
+			else:
+				var act_t := float(owner_r.get("idle_act_t", 0.0)) + dt
+				var act_dur := maxf(0.5, float(owner_r.get("idle_act_dur", 3.0)))
+				owner_r["idle_act_t"] = act_t
+				if act_t >= act_dur:
+					owner_r["idle_act"] = "none"
+					owner_r["idle_act_t"] = 0.0
+					owner_r["idle_expr_smirk"] = 0.0
+					owner_r["idle_expr_angry"] = 0.0
+					owner_r["idle_expr_panic"] = 0.0
+					_table_beat_last_pid = _table_beat_owner
+					_table_beat_owner = ""
+					_table_beat_cooldown = randf_range(4.2, 7.4)
+		return
+
+	# Nobody is performing a beat -> count down calm table pause (4.0-7.5s)
+	_table_beat_cooldown -= dt
+	if _table_beat_cooldown > 0.0:
+		return
+
+	# Pause ambient beats during high-tension roulette or snipe lock
+	if _any_roulette or hold_roulette_visuals or snipe_highlight_id != "":
+		_table_beat_cooldown = 2.5
+		return
+
+	var eligible: Array[String] = []
+	for pid in char_rigs.keys():
+		var r: Dictionary = char_rigs[pid]
+		if str(r["mood"]) == "idle" and str(r.get("social_act", "")) == "":
+			eligible.append(str(pid))
+	if eligible.is_empty():
+		_table_beat_cooldown = 3.0
+		return
+
+	# Prefer rotating across seats rather than repeating the same actor twice in a row
+	var pool: Array[String] = []
+	for pid in eligible:
+		if pid != _table_beat_last_pid:
+			pool.append(pid)
+	if pool.is_empty():
+		pool = eligible
+
+	var chosen_pid: String = pool[randi() % pool.size()]
+	var cr: Dictionary = char_rigs[chosen_pid]
+	var cid: String = str(cr["cid"])
+	var act_name := "boss_chin_raise"
+	var t_in := 0.58
+	var t_hold := 2.00
+	var t_out := 0.65
+
+	match cid:
+		"don-porky":
+			if randf() < 0.55:
+				act_name = "boss_chin_raise"
+				t_in = 0.58
+				t_hold = 2.20
+				t_out = 0.65
+			else:
+				act_name = "boss_lean_box"
+				t_in = 0.60
+				t_hold = 1.85
+				t_out = 0.65
+		"clucky":
+			if randf() < 0.62:
+				act_name = "clucky_double_take"
+				t_in = 0.28
+				t_hold = 1.45
+				t_out = 0.34
+			else:
+				act_name = "clucky_box_peer"
+				t_in = 0.48
+				t_hold = 1.60
+				t_out = 0.55
+		"madame-foxy":
+			if randf() < 0.62:
+				act_name = "foxy_feline_smirk"
+				t_in = 0.62
+				t_hold = 2.40
+				t_out = 0.68
+			else:
+				act_name = "foxy_lean_poise"
+				t_in = 0.60
+				t_hold = 2.00
+				t_out = 0.65
+		"deadpan-shiba":
+			if randf() < 0.65:
+				act_name = "shiba_heavy_sigh"
+				t_in = 1.10
+				t_hold = 0.25
+				t_out = 2.10 # 1.40s tired slump + 0.70s return to stone stillness
+			else:
+				act_name = "shiba_cold_glance"
+				t_in = 0.60
+				t_hold = 1.80
+				t_out = 0.65
+
+	cr["idle_act"] = act_name
+	cr["idle_act_t"] = 0.0
+	cr["idle_act_in"] = t_in
+	cr["idle_act_hold"] = t_hold
+	cr["idle_act_out"] = t_out
+	cr["idle_act_dur"] = t_in + t_hold + t_out
+	cr["idle_act_dir"] = -1.0 if randf() < 0.5 else 1.0
+	cr["idle_act_blink_done"] = false
+	_table_beat_owner = chosen_pid
+
+func _tick_character_expressions(pid: String, r: Dictionary, dt: float) -> void:
+	var cid := str(r["cid"])
+	var mood := str(r["mood"])
+	var mt := float(r.get("cur_mood_time", 0.0))
+	var rstage := str(r.get("roulette_stage", "aim_temple"))
+	var tgt: Dictionary = r["expr_tgt"]
+	var cur: Dictionary = r["expr_cur"]
+
+	for k in EXPR_KEYS:
+		tgt[k] = 0.0
+
+	var is_dead := (mood == "dead")
+	var is_snipe_victim := (pid == snipe_highlight_id and snipe_highlight_id != "")
+	var is_watching_roulette := ((_any_roulette or hold_roulette_visuals) and pid != _roulette_target_id and not is_dead)
+	var is_shiba := (cid == "deadpan-shiba")
+	var social_blink_override := 0.0
+
+	if is_dead:
+		var d_delay := float(r.get("dead_delay", 0.0))
+		if d_delay > 0.0:
+			# Single clean shock morph (NEVER double-stack jaw_open on top of shock!)
+			tgt["shock"] = 0.62 if is_shiba else 0.78
+			tgt["jaw_open"] = 0.0
+		else:
+			tgt["dead"] = 1.0
+			tgt["jaw_open"] = 0.22 if is_shiba else 0.34
+	else:
+		# 1. Grounded Character Personality Baselines (calm, composed, unmistakable character!)
+		match cid:
+			"don-porky":
+				tgt["smirk"] = 0.26
+				tgt["angry"] = 0.14
+			"clucky":
+				tgt["panic"] = 0.16
+			"madame-foxy":
+				tgt["smirk"] = 0.40
+			"deadpan-shiba":
+				# Stone-cold deadpan baseline makes rare reactions 10x funnier!
+				pass
+
+		# Apply subtle facial storytelling from active choreographed idle beat
+		if mood == "idle" and str(r.get("social_act", "")) == "" and str(r.get("idle_act", "none")) != "none":
+			tgt["smirk"] = maxf(float(tgt["smirk"]), float(r.get("idle_expr_smirk", 0.0)))
+			tgt["angry"] = maxf(float(tgt["angry"]), float(r.get("idle_expr_angry", 0.0)))
+			tgt["panic"] = maxf(float(tgt["panic"]), float(r.get("idle_expr_panic", 0.0)))
+
+		# 2. Watching someone else pull the Russian Roulette trigger
+		if is_watching_roulette:
+			match cid:
+				"don-porky":
+					tgt["smirk"] = maxf(float(tgt["smirk"]), 0.72)
+					tgt["jaw_open"] = 0.12
+				"madame-foxy":
+					tgt["smirk"] = maxf(float(tgt["smirk"]), 0.82)
+				"clucky":
+					tgt["panic"] = maxf(float(tgt["panic"]), 0.72)
+					tgt["shock"] = 0.22
+				"deadpan-shiba":
+					tgt["smirk"] = 0.10
+
+		# 3. Suspicious bystanders when another merchant sets a fishy/high asking price
+		if _current_phase == "BUYER_DECISION" and pid != _merchant_id and pid != _active_actor_id and mood == "idle":
+			if _last_asking_price >= 650:
+				tgt["angry"] = maxf(float(tgt["angry"]), 0.14 if is_shiba else 0.36)
+			else:
+				tgt["smirk"] = maxf(float(tgt["smirk"]), 0.06 if is_shiba else 0.24)
+
+		# 4. Crisp Keyframed Gameplay Mood Expressions (clean holds, ZERO chattering jaw buzz!)
+		match mood:
+			"peek":
+				if is_shiba:
+					tgt["smirk"] = 0.10
+				else:
+					tgt["smirk"] = 0.86 if cid == "madame-foxy" else 0.78
+					tgt["jaw_open"] = 0.12
+			"consider":
+				tgt["angry"] = 0.16 if is_shiba else 0.50
+				if cid == "clucky":
+					tgt["panic"] = maxf(float(tgt["panic"]), 0.34)
+				elif cid == "madame-foxy":
+					tgt["smirk"] = maxf(float(tgt["smirk"]), 0.54)
+			"slam":
+				if is_shiba:
+					tgt["angry"] = 0.24
+				else:
+					tgt["smirk"] = 0.86
+					tgt["jaw_open"] = 0.28 if (mt >= 0.18 and mt <= 0.52) else 0.08
+					tgt["angry"] = maxf(float(tgt["angry"]), 0.28 if cid == "don-porky" else 0.0)
+			"smug":
+				# Held cocky smirk + 2-3 slow weighty chuckle beats (~2.2 Hz, eased!)
+				var ch_env := clampf(1.0 - _smoothstep(1.15, 1.65, mt), 0.0, 1.0)
+				var chuckle_jaw := maxf(0.0, sin(mt * 2.2 * TAU)) * 0.26 * ch_env
+				if is_shiba:
+					tgt["smirk"] = 0.26
+				else:
+					tgt["smirk"] = 0.94
+					tgt["jaw_open"] = 0.14 + chuckle_jaw
+			"point":
+				tgt["angry"] = 0.54 if is_shiba else 0.74
+				tgt["smirk"] = 0.22 if is_shiba else 0.76
+				tgt["jaw_open"] = 0.24
+			"shock":
+				# Clean, bounded comedic Liar's Bar shock: single clean `shock` morph + mild brow/eye panic — NEVER double-stack jaw_open!
+				var hold_w := _trapezoid_beat(mt, 0.16, 0.85, 0.78)
+				tgt["shock"] = (0.58 if is_shiba else (0.68 if cid == "clucky" else 0.78)) * hold_w
+				tgt["jaw_open"] = 0.0
+				tgt["panic"] = 0.24 * hold_w
+				tgt["smirk"] = 0.0
+			"pass":
+				var pass_w := _trapezoid_beat(mt, 0.16, 0.65, 0.50)
+				tgt["angry"] = (0.28 if is_shiba else 0.64) * pass_w
+				tgt["smirk"] = 0.16 * pass_w if cid == "madame-foxy" else 0.0
+				tgt["jaw_open"] = 0.16 * pass_w if mt < 0.55 else 0.0
+			"buy":
+				var buy_w := _trapezoid_beat(mt, 0.18, 0.48, 0.40)
+				tgt["smirk"] = (0.24 if is_shiba else 0.80) * buy_w
+				tgt["jaw_open"] = 0.22 * buy_w
+			"flinch_nearby":
+				var flinch_w := _trapezoid_beat(mt, 0.14, 0.45, 0.72)
+				tgt["shock"] = (0.48 if is_shiba else (0.56 if cid == "clucky" else 0.68)) * flinch_w
+				tgt["jaw_open"] = 0.0
+				tgt["panic"] = 0.30 * flinch_w
+				tgt["smirk"] = 0.0
+			"roulette":
+				if rstage == "raise_mid":
+					tgt["panic"] = 0.52 if is_shiba else 0.72
+					tgt["jaw_open"] = 0.16
+					tgt["smirk"] = 0.0
+				elif rstage == "relief":
+					var rel := float(r.get("relief_t", 0.0))
+					if rel > 0.95:
+						tgt["shock"] = 0.64
+						tgt["jaw_open"] = 0.0
+						tgt["panic"] = 0.22
+						tgt["smirk"] = 0.0
+					else:
+						var rel_u := clampf(rel / 0.95, 0.0, 1.0)
+						tgt["smirk"] = 0.44 if is_shiba else lerpf(0.88, 0.45, 1.0 - rel_u)
+						tgt["jaw_open"] = 0.28 * rel_u
+						tgt["panic"] = 0.0
+				else:
+					# aim_temple: tense, frozen dread (zero 16 Hz jaw chatter, no jaw_open stacking!)
+					tgt["panic"] = 0.82 if is_shiba else 0.92
+					tgt["shock"] = 0.28
+					tgt["jaw_open"] = 0.0
+					tgt["smirk"] = 0.0
+
+		# 5. Live Snipe-Target Spotlight Panic (single clean shock morph, ZERO jaw_open stacking!)
+		if is_snipe_victim:
+			tgt["shock"] = maxf(float(tgt["shock"]), 0.70 if cid != "clucky" else 0.58)
+			tgt["panic"] = maxf(float(tgt["panic"]), 0.42)
+			tgt["jaw_open"] = 0.0
+			tgt["smirk"] = 0.0
+
+		# 6. Viral Friend-Play Social Emotes (Drink / "销魂" Smoke / Slam-Point / Laugh / Coin-Flip)
+		var social_act := str(r.get("social_act", ""))
+		if social_act == "drink":
+			var st := float(r.get("social_t", 0.0))
+			tgt["grip_r"] = 0.38 if (st >= 0.50 and st <= 2.35) else 0.18
+			if st >= 1.15 and st <= 1.98:
+				var gulp_env := _trapezoid_beat(st - 1.15, 0.14, 0.50, 0.19)
+				tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), (0.32 if is_shiba else 0.42) * gulp_env)
+				social_blink_override = maxf(social_blink_override, 0.28 * gulp_env)
+			elif st >= 2.25:
+				var sat_env := _trapezoid_beat(st - 2.25, 0.14, 0.55, 0.36)
+				tgt["smirk"] = maxf(float(tgt["smirk"]), (0.42 if is_shiba else 0.88) * sat_env)
+		elif social_act == "smoke":
+			# THE VIRAL "销魂" BLISS EXPRESSION: half-lidded eyes + cocky intoxicating smirk!
+			var st := float(r.get("social_t", 0.0))
+			tgt["grip_r"] = 0.34 if st < 3.65 else 0.18
+			if st >= 0.65 and st <= 2.08:
+				# Slow sensual drag -> ecstatic head-back bliss hold!
+				var bliss_env := _trapezoid_beat(st - 0.65, 0.20, 0.95, 0.28)
+				tgt["smirk"] = maxf(float(tgt["smirk"]), (0.36 if is_shiba else 0.92) * bliss_env)
+				social_blink_override = maxf(social_blink_override, 0.58 * bliss_env)
+			elif st >= 2.08 and st <= 3.30:
+				# Exhaling 2 curling O-rings across the table with pure swagger
+				var exh_env := _trapezoid_beat(st - 2.08, 0.18, 0.68, 0.36)
+				tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), (0.22 if is_shiba else 0.30) * exh_env)
+				tgt["smirk"] = maxf(float(tgt["smirk"]), (0.38 if is_shiba else 0.86) * exh_env)
+				social_blink_override = maxf(social_blink_override, 0.36 * exh_env)
+		elif social_act == "slam_point":
+			var st := float(r.get("social_t", 0.0))
+			var sd := maxf(0.1, float(r.get("social_dur", 2.25)))
+			var su := clampf(st / sd, 0.0, 1.0)
+			var sp_env := _trapezoid_beat(st, 0.16, sd * 0.66, sd * 0.18)
+			# Tight clenched fist on raise & slam (u < 0.34), crisp accusing finger-point after!
+			tgt["grip_r"] = 1.0 if su < 0.34 else 0.10
+			tgt["angry"] = maxf(float(tgt["angry"]), (0.68 if is_shiba else 0.94) * sp_env)
+			tgt["smirk"] = maxf(float(tgt["smirk"]), (0.20 if is_shiba else 0.44) * sp_env)
+			var snarl := 1.0 if (su >= 0.22 and su <= 0.76) else 0.0
+			tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), 0.24 * sp_env * snarl)
+		elif social_act == "laugh":
+			var st := float(r.get("social_t", 0.0))
+			var l_env := _trapezoid_beat(st, 0.20, 1.70, 0.60)
+			var burst := 0.5 + 0.5 * sin((st - 0.15) * 2.40 * TAU)
+			# Gleeful theatrical Liar's Bar roaring grin: smirk = 1.0, squinted eyes blink = 0.68!
+			tgt["smirk"] = maxf(float(tgt["smirk"]), (0.72 if is_shiba else 1.0) * l_env)
+			tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), lerpf(0.12, 0.48 if not is_shiba else 0.34, burst) * l_env)
+			social_blink_override = maxf(social_blink_override, 0.68 * l_env)
+			tgt["grip_r"] = 0.08
+		elif social_act == "coin_flip":
+			var st := float(r.get("social_t", 0.0))
+			var sd := maxf(0.1, float(r.get("social_dur", 2.30)))
+			var su := clampf(st / sd, 0.0, 1.0)
+			var c_env := _trapezoid_beat(st, 0.18, sd * 0.64, sd * 0.18)
+			tgt["smirk"] = maxf(float(tgt["smirk"]), (0.44 if is_shiba else 0.90) * c_env)
+			tgt["grip_r"] = 0.95 if (su >= 0.75 and su <= 0.92) else 0.18
+		elif mood == "roulette" or _revolver_attached_pid == pid:
+			tgt["grip_r"] = 1.0
+		elif mood in ["shock", "flinch_nearby", "pass", "point"] or is_snipe_victim:
+			tgt["grip_r"] = 0.0
+		else:
+			tgt["grip_r"] = 0.18
+
+		# 7. Multiplayer Voice Lip-Sync facial jaw_open blend (cleanly bounded, never fights shock!)
+		var v_rms := float(r.get("voice_rms_cur", 0.0))
+		if v_rms > 0.03 and float(tgt["shock"]) < 0.10:
+			tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), clampf(v_rms * 0.44, 0.0, 0.44))
+
+	# Blinking (suppressed when dead or wide-eyed in max shock)
+	var suppress_blink := is_dead or float(tgt["shock"]) > 0.68
+	var natural_blink := _step_character_blink(r, dt, suppress_blink)
+	tgt["blink"] = maxf(natural_blink, social_blink_override)
+
+	# Optional QA override
+	var ov: Dictionary = r.get("expr_override", {})
+	if not ov.is_empty():
+		for k in EXPR_KEYS:
+			if ov.has(k):
+				tgt[k] = float(ov[k])
+
+	# Hard structural anti-stacking budget: NEVER allow shock + jaw_open to double-stack downward!
+	if float(tgt["shock"]) > 0.05 and not ov.has("jaw_open"):
+		tgt["jaw_open"] = minf(float(tgt["jaw_open"]), maxf(0.0, 0.22 - float(tgt["shock"]) * 0.45))
+
+	# Smooth asymmetric blending: crisp attack, calm settle
+	for k in EXPR_KEYS:
+		var cv := float(cur.get(k, 0.0))
+		var tv := clampf(float(tgt.get(k, 0.0)), 0.0, 1.0)
+		var attack_spd := 16.0 if (k == "blink" or k == "grip_r") else (13.0 if k in ["shock", "panic", "dead"] else 8.5)
+		var settle_spd := 12.0 if (k == "blink" or k == "grip_r") else 5.2
+		var spd := attack_spd if tv >= cv else settle_spd
+		cur[k] = lerpf(cv, tv, 1.0 - exp(-dt * spd))
+
+	_apply_blend_values(r["blends"], cur)
 
 func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 	if float(r["speech_timer"]) > 0.0:
@@ -1124,103 +5051,1271 @@ func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 	var bones: Dictionary = r["bones"]
 	var rim: OmniLight3D = r["rim"]
 	var root: Node3D = r["root"]
+	var has_chest := bones.has("Chest")
+	var has_legs := bool(r.get("has_legs", false))
+	var seat_base_pos: Vector3 = r.get("seat_base_pos", Vector3.ZERO)
+	var off: float = float(r["phase_off"])
+	var cid: String = str(r["cid"])
 
 	if r["mood"] == "dead":
-		# Controlled slump forward onto edge of tabletop (clamped cleanly clear of ashtray!)
-		r["dead_t"] = minf(1.0, float(r["dead_t"]) + dt * 1.8)
-		var t: float = 1.0 - pow(1.0 - float(r["dead_t"]), 2.0)
-		_set_bone_euler(skel, bones, "Spine", Vector3(lerpf(0.0, 0.56, t), 0.0, lerpf(0.0, 0.14, t)))
-		_set_bone_euler(skel, bones, "Neck", Vector3(lerpf(0.0, 0.24, t), 0.0, 0.0))
-		_set_bone_euler(skel, bones, "Head", Vector3(lerpf(0.0, 0.30, t), 0.0, lerpf(0.0, -0.22, t)))
-		_set_bone_euler(skel, bones, "UpperArm_R", Vector3.ZERO)
-		_set_bone_euler(skel, bones, "Forearm_R", Vector3.ZERO)
-		rim.light_energy = lerpf(1.75, 0.18, t)
+		_tick_character_expressions(pid, r, dt)
+		if str(r.get("social_act", "")) != "":
+			_cancel_ai_social(pid)
+		var d_delay: float = float(r.get("dead_delay", 0.0))
+		if d_delay > 0.0:
+			r["dead_delay"] = maxf(0.0, d_delay - dt)
+			if has_legs:
+				_apply_seated_legs(skel, bones, cid, 0.0)
+			var snap := float(r.get("shot_snap", 1.0))
+			if has_chest:
+				_set_bone_euler(skel, bones, "Spine", Vector3(-0.10 * snap, 0.0, -0.07 * snap))
+				_set_bone_euler(skel, bones, "Chest", Vector3(-0.14 * snap, 0.0, -0.09 * snap))
+			else:
+				_set_bone_euler(skel, bones, "Spine", Vector3(-0.20 * snap, 0.0, -0.14 * snap))
+			_set_bone_euler(skel, bones, "Neck", Vector3(-0.18 * snap, 0.10 * snap, -0.12 * snap))
+			_set_bone_euler(skel, bones, "Head", Vector3(-0.36 * snap, 0.22 * snap, -0.28 * snap))
+			_set_bone_euler(skel, bones, "Jaw", Vector3(0.14 * snap, 0.0, 0.0))
+			_set_bone_skeleton_euler(skel, bones, "Shoulder_R", Vector3(-0.08 * snap, 0.0, 0.12 * snap))
+			_set_bone_skeleton_euler(skel, bones, "UpperArm_R", Vector3(-0.22 * snap, 0.0, -0.14 * snap))
+			_set_bone_euler(skel, bones, "ForeArm_R", Vector3.ZERO)
+			rim.light_energy = 2.4
+			return
+
+		r["dead_t"] = minf(1.0, float(r["dead_t"]) + dt * 1.45)
+		var raw: float = float(r["dead_t"])
+		var fall_u := clampf(raw / 0.82, 0.0, 1.0)
+		var g := pow(fall_u, 2.15)
+		var bounce := 0.0
+		if raw >= 0.82:
+			if not bool(r.get("dead_thud_done", false)):
+				r["dead_thud_done"] = true
+				screen_shake = maxf(screen_shake, 0.042)
+			var bu := (raw - 0.82) / 0.18
+			bounce = -sin(bu * PI) * 0.055 * (1.0 - bu)
+
+		var side_sign := -1.0
+		var ci: Node3D = r.get("char_inst", null)
+		if ci != null:
+			ci.position = seat_base_pos + Vector3(-0.035 * g, 0.088 * g, 0.088 * g)
+		if has_legs:
+			_apply_seated_legs(skel, bones, cid, g)
+
+		var spine_pitch := lerpf(-0.14, 1.08, g) + bounce
+		if has_chest:
+			_set_bone_euler(skel, bones, "Hips", Vector3(0.06 * g, 0.0, 0.0))
+			_set_bone_euler(skel, bones, "Spine", Vector3(spine_pitch * 0.50, side_sign * 0.03 * g, side_sign * 0.04 * g))
+			_set_bone_euler(skel, bones, "Chest", Vector3(spine_pitch * 0.50, side_sign * 0.03 * g, side_sign * 0.04 * g))
+		else:
+			_set_bone_euler(skel, bones, "Spine", Vector3(spine_pitch, side_sign * 0.05 * g, side_sign * 0.08 * g))
+
+		_set_bone_euler(skel, bones, "Neck", Vector3(lerpf(-0.10, 0.14, g), side_sign * 0.36 * g, -side_sign * 0.12 * g))
+		_set_bone_euler(skel, bones, "Head", Vector3(lerpf(-0.22, -0.16, g), side_sign * 0.72 * g, -side_sign * 0.46 * g))
+		_set_bone_euler(skel, bones, "Jaw", Vector3(0.18 * g, 0.0, side_sign * 0.05 * g))
+
+		_set_bone_skeleton_euler(skel, bones, "Ear_L", Vector3(0.28 * g, 0.0, 0.36 * g))
+		_set_bone_skeleton_euler(skel, bones, "Ear_R", Vector3(0.28 * g, 0.0, -0.36 * g))
+		_set_bone_skeleton_euler(skel, bones, "Comb", Vector3(0.24 * g, 0.0, side_sign * 0.38 * g))
+
+		if has_legs:
+			var rim_dead_y := _get_rim_min_skel_y(r, 0.916)
+			var rw_dead := _get_seated_rest_wrist(r, "R") + Vector3(-0.08 * g, (rim_dead_y - _get_seated_rest_wrist(r, "R").y) * g, 0.16 * g)
+			var lw_dead := _get_seated_rest_wrist(r, "L") + Vector3(0.08 * g, (rim_dead_y - _get_seated_rest_wrist(r, "L").y) * g, 0.14 * g)
+			_solve_arm_ik(skel, bones, "R", rw_dead, 1.0, Vector3(-0.80, -0.45, 0.25))
+			_solve_arm_ik(skel, bones, "L", lw_dead, 1.0, Vector3(0.80, -0.45, 0.25))
+			_set_bone_euler(skel, bones, "Hand_R", Vector3(0.12 * g, 0.0, 0.0))
+			_set_bone_euler(skel, bones, "Hand_L", Vector3(0.12 * g, 0.0, 0.0))
+		else:
+			var dead_arm_pitch := -0.26 if has_chest else -0.88
+			_set_bone_skeleton_euler(skel, bones, "Shoulder_R", Vector3(0.10 * g, 0.0, -0.06 * g))
+			_set_bone_skeleton_euler(skel, bones, "UpperArm_R", Vector3(dead_arm_pitch * g, 0.14 * g, -0.22 * g))
+			_set_bone_euler(skel, bones, "ForeArm_R", Vector3(-0.16 * g, 0.06 * g, 0.14 * g))
+			_set_bone_euler(skel, bones, "Hand_R", Vector3(0.12 * g, 0.0, 0.0))
+			_set_bone_skeleton_euler(skel, bones, "Shoulder_L", Vector3(0.10 * g, 0.0, 0.06 * g))
+			_set_bone_skeleton_euler(skel, bones, "UpperArm_L", Vector3(dead_arm_pitch * g, -0.14 * g, 0.22 * g))
+			_set_bone_euler(skel, bones, "ForeArm_L", Vector3(-0.16 * g, -0.06 * g, -0.14 * g))
+			_set_bone_euler(skel, bones, "Hand_L", Vector3(0.12 * g, 0.0, 0.0))
+		rim.light_energy = lerpf(1.75, 0.22, g)
 		return
 
+	if has_legs:
+		_apply_seated_legs(skel, bones, cid, 0.0)
+
+	r["cur_mood_time"] = float(r.get("cur_mood_time", 0.0)) + dt
 	if float(r["mood_timer"]) > 0.0:
 		r["mood_timer"] = float(r["mood_timer"]) - dt
 		if float(r["mood_timer"]) <= 0.0:
 			r["mood"] = "idle"
+			r["cur_mood_time"] = 0.0
 
-	var off: float = float(r["phase_off"])
-	var breath := sin(elapsed * 1.55 + off) * 0.015
-	var sway := cos(elapsed * 0.95 + off) * 0.012
+	if float(r.get("price_react_cd", 0.0)) > 0.0:
+		r["price_react_cd"] = maxf(0.0, float(r["price_react_cd"]) - dt)
+
+	var mt: float = float(r["cur_mood_time"])
+	var social_act: String = str(r.get("social_act", ""))
+	if social_act != "" and str(r["mood"]) == "roulette":
+		_cancel_ai_social(pid)
+		social_act = ""
+
+	# --- GROUNDED, CHARISMATIC BASELINE (80% Calm Presence) ---
+	# Single pure slow chest breathing wave (0.25-0.31 Hz, amp 0.014-0.017 rad) — ZERO bobblehead oscillation!
+	var breath_hz := float(r.get("breath_hz", 0.27))
+	var breath_amp := float(r.get("breath_amp", 0.016))
+	var breath_phase := elapsed * breath_hz * TAU + off
+	var breath := sin(breath_phase) * breath_amp
 
 	var target_spine_x := breath
+	var target_spine_y := 0.0
+	var target_spine_z := 0.0
 	var target_stretch := 1.0
 	var target_arm_raise := 0.0
 	var target_arm_slam := 0.0
+	var target_arm_point := 0.0
+	var target_shoulder_lift := 0.0
+	var target_head_roll := 0.0
+	var mood_extra_yaw := 0.0
+	var mood_extra_pitch := 0.0
 
+	# Rock-steady relaxed arms resting naturally near the table rim (ZERO fidgeting!)
+	var arm_l_extra := Vector3(-0.02, 0.04, 0.02)
+	var forearm_l_extra := Vector3(-0.03, 0.0, 0.03)
+	var arm_r_extra := Vector3(-0.02, -0.04, -0.02)
+	var forearm_r_extra := Vector3(-0.03, 0.0, -0.03)
+	var hand_l_extra := Vector3(0.03, 0.0, 0.0)
+	var hand_r_extra := Vector3(0.03, 0.0, 0.0)
+
+	# Distinctive charismatic resting silhouettes per character
+	match cid:
+		"don-porky":
+			# Imposing mob-boss poise: upright chest, subtle confident chin-up, grounded broad arms
+			arm_l_extra = Vector3(-0.03, 0.06, -0.02)
+			arm_r_extra = Vector3(-0.03, -0.06, 0.02)
+			target_spine_x -= 0.035
+			mood_extra_pitch -= 0.025
+		"clucky":
+			# Frozen wide-eyed paranoid stillness: slightly hunched forward watchful posture
+			arm_l_extra = Vector3(-0.04, 0.08, 0.03)
+			arm_r_extra = Vector3(-0.04, -0.08, -0.03)
+			target_spine_x += 0.045
+			target_shoulder_lift += 0.045
+		"madame-foxy":
+			# Velvety feline poise: subtle signature head tilt & graceful asymmetrical left forearm
+			arm_l_extra = Vector3(-0.05, 0.10, 0.03)
+			forearm_l_extra = Vector3(-0.11, 0.0, 0.09)
+			arm_r_extra = Vector3(-0.03, -0.05, -0.02)
+			target_head_roll = -0.055
+		"deadpan-shiba":
+			# Ultra-stoic deadpan stillness: rock-steady detective presence
+			arm_l_extra = Vector3(-0.01, 0.03, 0.02)
+			arm_r_extra = Vector3(-0.01, -0.03, -0.02)
+			target_spine_x += 0.02
+
+	# --- 20% DELIBERATE STORYTELLING ACTING BEATS (Hold the Pose — ZERO wobble during hold!) ---
+	r["idle_expr_smirk"] = 0.0
+	r["idle_expr_angry"] = 0.0
+	r["idle_expr_panic"] = 0.0
+	var idle_act := str(r.get("idle_act", "none"))
+	if r["mood"] == "idle" and social_act == "" and idle_act != "none":
+		var act_t := float(r.get("idle_act_t", 0.0))
+		var t_in := float(r.get("idle_act_in", 0.55))
+		var t_hold := float(r.get("idle_act_hold", 1.80))
+		var t_out := float(r.get("idle_act_out", 0.65))
+		var act_dir := float(r.get("idle_act_dir", 1.0))
+		var env := _trapezoid_beat(act_t, t_in, t_hold, t_out)
+
+		match idle_act:
+			"boss_chin_raise":
+				# Don Porky: heavy slow chin-raise + smug half-smile staring down his nose (HELD steady 2.2s!)
+				target_spine_x -= 0.075 * env
+				mood_extra_pitch -= 0.145 * env
+				target_head_roll += 0.075 * act_dir * env
+				r["idle_expr_smirk"] = 0.68 * env
+			"boss_lean_box":
+				# Don Porky: slow deliberate lean-in eyeing the mystery box (HELD steady 1.85s!)
+				target_spine_x += 0.14 * env
+				mood_extra_pitch += 0.10 * env
+				target_head_roll += 0.06 * act_dir * env
+				arm_l_extra += Vector3(-0.08 * env, 0.04 * env, 0.0)
+				arm_r_extra += Vector3(-0.08 * env, -0.04 * env, 0.0)
+				r["idle_expr_angry"] = 0.28 * env
+				r["idle_expr_smirk"] = 0.42 * env
+			"clucky_double_take":
+				# Clucky: frozen stillness -> ONE crisp head-turn double-take to a neighbor (HELD frozen 1.45s + 1 sharp blink!) -> snaps cleanly back!
+				mood_extra_yaw += act_dir * 0.46 * env
+				target_head_roll += -act_dir * 0.09 * env
+				target_stretch = 1.0 + 0.10 * env
+				target_shoulder_lift += 0.09 * env
+				r["idle_expr_panic"] = 0.44 * env
+				if act_t >= (t_in + t_hold * 0.48) and not bool(r.get("idle_act_blink_done", false)):
+					r["idle_act_blink_done"] = true
+					_trigger_character_blink(r, 0.11)
+			"clucky_box_peer":
+				# Clucky: slow cautious neck-crane peering suspiciously at the mystery box (HELD steady 1.6s!)
+				target_spine_x += 0.12 * env
+				target_stretch = 1.0 + 0.13 * env
+				mood_extra_pitch += 0.11 * env
+				target_head_roll += 0.12 * act_dir * env
+				r["idle_expr_panic"] = 0.30 * env
+			"foxy_feline_smirk":
+				# Madame Foxy: velvety slow 12-deg head tilt + languid slow blink + piercing smug side-eye smirk HELD steady 2.4s!
+				target_spine_x -= 0.045 * env
+				target_head_roll += -0.155 * env # combined with -0.055 rest = ~12 deg feline tilt
+				mood_extra_yaw += act_dir * 0.16 * env
+				r["idle_expr_smirk"] = 0.84 * env
+				if act_t >= (t_in + 0.22) and not bool(r.get("idle_act_blink_done", false)):
+					r["idle_act_blink_done"] = true
+					_trigger_character_blink(r, 0.34)
+			"foxy_lean_poise":
+				# Madame Foxy: graceful poised lean-in sizing up the table (HELD steady 2.0s!)
+				target_spine_x += 0.10 * env
+				target_head_roll += 0.15 * env
+				forearm_l_extra += Vector3(-0.08 * env, 0.0, 0.04 * env)
+				r["idle_expr_smirk"] = 0.66 * env
+			"shiba_heavy_sigh":
+				# Deadpan Shiba: ultra-stoic stillness -> single slow 1.1s inhale rise -> slow 1.4s tired slump -> back to stone stillness!
+				if act_t < 1.10:
+					var inh := _ease_in_out_cubic(act_t / 1.10)
+					target_spine_x -= 0.068 * inh
+					target_shoulder_lift += 0.11 * inh
+					mood_extra_pitch -= 0.065 * inh
+				elif act_t < 1.35:
+					# Brief held breath at top
+					target_spine_x -= 0.068
+					target_shoulder_lift += 0.11
+					mood_extra_pitch -= 0.065
+				elif act_t < 2.75:
+					# Slow 1.4s tired slump
+					var s := _ease_in_out_cubic((act_t - 1.35) / 1.40)
+					target_spine_x += lerpf(-0.068, 0.085, s)
+					target_shoulder_lift += lerpf(0.11, -0.045, s)
+					mood_extra_pitch += lerpf(-0.065, 0.105, s)
+					if s >= 0.20 and not bool(r.get("idle_act_blink_done", false)):
+						r["idle_act_blink_done"] = true
+						_trigger_character_blink(r, 0.32)
+				else:
+					# Smooth return to stone stillness
+					var s := _ease_in_out_cubic(clampf((act_t - 2.75) / 0.70, 0.0, 1.0))
+					target_spine_x += lerpf(0.085, 0.0, s)
+					target_shoulder_lift += lerpf(-0.045, 0.0, s)
+					mood_extra_pitch += lerpf(0.105, 0.0, s)
+			"shiba_cold_glance":
+				# Deadpan Shiba: slow silent turn sizing up a rival -> steady hold -> slow turn back
+				mood_extra_yaw += act_dir * 0.34 * env
+
+	# Unhurried single reaction when human merchant dials the price (guarded by 1.25s cooldown!)
+	var pr_t := float(r.get("price_react_t", 0.0))
+	if pr_t > 0.0:
+		pr_t = maxf(0.0, pr_t - dt)
+		r["price_react_t"] = pr_t
+		var pr_dur := maxf(0.2, float(r.get("price_react_dur", 1.05)))
+		var pr_elapsed := pr_dur - pr_t
+		var pr_env := _trapezoid_beat(pr_elapsed, 0.28, 0.32, 0.45)
+		var pr_d := float(r.get("price_react_dir", 0.0))
+		if pr_d < 0.0:
+			# Rip-off -> single disapproving lean-back & skeptical head tilt (ZERO rapid shaking!)
+			target_spine_x -= 0.11 * pr_env
+			target_head_roll += 0.14 * pr_env
+			mood_extra_pitch -= 0.06 * pr_env
+		else:
+			# Bargain -> single approving gentle lean-in & nod
+			target_spine_x += 0.11 * pr_env
+			mood_extra_pitch += 0.12 * pr_env
+
+	var rstage := str(r.get("roulette_stage", "aim_temple"))
+	if float(r.get("relief_t", 0.0)) > 0.0:
+		r["relief_t"] = maxf(0.0, float(r["relief_t"]) - dt)
+
+	# Watching another player pull the roulette trigger -> calm tense lean-in
+	var watching_roulette := (_any_roulette or hold_roulette_visuals) and pid != _roulette_target_id
+	if watching_roulette and r["mood"] == "idle":
+		target_spine_x = 0.14 + breath
+		target_head_roll = -0.10 if cid == "madame-foxy" else (0.10 if cid == "don-porky" else 0.0)
+		target_shoulder_lift = 0.10 if cid == "clucky" else 0.0
+
+	# Suspicious side-eye lean when another merchant sets a high price
+	if _current_phase == "BUYER_DECISION" and pid != _merchant_id and pid != _active_actor_id and r["mood"] == "idle" and _last_asking_price >= 650:
+		target_spine_x = 0.10 + breath
+		target_head_roll = 0.12
+
+	var is_snipe_victim := (pid == snipe_highlight_id and snipe_highlight_id != "")
+
+	# --- CRISP KEYFRAMED GAMEPLAY REACTIONS (smooth Hermite/ease curves, ZERO noisy buzz!) ---
 	match r["mood"]:
 		"peek":
-			target_spine_x = 0.14
-			target_stretch = 1.28 if r["cid"] == "clucky" else 1.08
+			# Deliberate lean forward over felt + steady curious head tilt (~14 deg) HELD cleanly!
+			var pe := _ease_in_out_cubic(clampf(mt / 0.38, 0.0, 1.0))
+			target_spine_x = breath + 0.18 * pe
+			target_head_roll = (-0.22 if cid == "madame-foxy" else 0.20) * pe
+			mood_extra_pitch = 0.10 * pe
+			target_stretch = 1.0 + (0.16 if cid == "clucky" else 0.06) * pe
+			arm_l_extra = Vector3(-0.20 * pe, 0.12 * pe, 0.08 * pe)
+			forearm_l_extra = Vector3(-0.22 * pe, 0.0, -0.10 * pe)
+			arm_r_extra = Vector3(-0.16 * pe, -0.10 * pe, -0.05 * pe)
+		"consider":
+			# Deliberate lean forward + steady curious 14 deg (0.24 rad) head tilt HELD cleanly while thinking!
+			var ce := _ease_in_out_cubic(clampf(mt / 0.40, 0.0, 1.0))
+			target_spine_x = breath + 0.17 * ce
+			target_head_roll = (-0.24 if cid == "madame-foxy" else 0.24) * ce
+			mood_extra_pitch = 0.07 * ce
+			target_stretch = 1.0 + (0.12 if cid == "clucky" else 0.05) * ce
+			arm_l_extra = Vector3(-0.18 * ce, 0.10 * ce, 0.06 * ce)
+			forearm_l_extra = Vector3(-0.22 * ce, 0.0, 0.06 * ce)
+			arm_r_extra = Vector3(-0.14 * ce, -0.08 * ce, -0.04 * ce)
+		"pass":
+			# ONE smooth dismissive right-hand wave + ONE deliberate left-right head shake (2 half-cycles max!) -> relaxed settle
+			var pw := _trapezoid_beat(mt, 0.16, 0.62, 0.50)
+			target_spine_x = breath - 0.12 * pw
+			target_spine_y = -0.12 * pw
+			target_head_roll = 0.12 * pw
+			target_shoulder_lift = 0.12 * pw
+			# Single clean left -> right -> center head shake between 0.14s and 0.94s (~1.25 Hz, NOT 13.5 Hz!)
+			var shake_u := clampf((mt - 0.14) / 0.80, 0.0, 1.0)
+			var shake_env := sin(shake_u * PI)
+			mood_extra_yaw = sin(shake_u * TAU) * 0.28 * shake_env
+			# Single smooth outward dismissive right-hand wave
+			var wave_u := clampf((mt - 0.12) / 0.78, 0.0, 1.0)
+			var wave_sweep := sin(wave_u * PI)
+			arm_r_extra = Vector3(-0.42 * pw, 0.26 * wave_sweep, -0.28 * pw)
+			forearm_r_extra = Vector3(-0.38 * pw, 0.0, 0.22 * wave_sweep)
+			hand_r_extra = Vector3(-0.22 * pw, 0.0, 0.24 * wave_sweep)
+			arm_l_extra = Vector3(0.02, 0.08, -0.04)
+		"buy":
+			# Confident eager forward lean + smooth hand reach toward box!
+			var bu := _trapezoid_beat(mt, 0.22, 0.36, 0.42)
+			target_spine_x = breath + 0.24 * bu
+			mood_extra_pitch = 0.10 * bu
+			arm_l_extra = Vector3(-0.38 * bu, 0.20 * bu, 0.06 * bu)
+			forearm_l_extra = Vector3(-0.22 * bu, 0.0, -0.10 * bu)
+			arm_r_extra = Vector3(-0.38 * bu, -0.20 * bu, -0.06 * bu)
+			forearm_r_extra = Vector3(-0.22 * bu, 0.0, 0.10 * bu)
 		"slam":
-			target_spine_x = 0.12
+			# Clean 0.22s anticipation raise -> snappy 0.11s downward slam impact -> clean grounded settle (ZERO bounce!)
 			target_arm_slam = 1.0
+			if mt < 0.22:
+				var u_up := _ease_in_out_cubic(mt / 0.22)
+				target_spine_x = breath - 0.12 * u_up
+				target_spine_y = -0.14 * u_up
+				target_spine_z = 0.06 * u_up
+				target_shoulder_lift = 0.18 * u_up
+			elif mt < 0.33:
+				var u_dn := _ease_in_out_cubic((mt - 0.22) / 0.11)
+				target_spine_x = breath + lerpf(-0.12, 0.24, u_dn)
+				target_spine_y = lerpf(-0.14, 0.14, u_dn)
+				target_spine_z = lerpf(0.06, -0.09, u_dn)
+				mood_extra_pitch = 0.14 * u_dn
+			else:
+				var settle := 1.0 - _ease_in_out_cubic(clampf((mt - 0.33) / 0.52, 0.0, 1.0))
+				target_spine_x = breath + 0.24 * settle
+				target_spine_y = 0.14 * settle
+				target_spine_z = -0.09 * settle
+				mood_extra_pitch = 0.14 * settle
+		"point":
+			# Confident steady accusing finger-point across the table (ZERO wrist jitter!)
+			var pt_e := _ease_in_out_cubic(clampf(mt / 0.26, 0.0, 1.0))
+			target_arm_point = pt_e
+			target_spine_x = breath + 0.18 * pt_e
+			target_spine_y = 0.22 * pt_e
+			target_head_roll = -0.10 * pt_e
+			target_shoulder_lift = 0.10 * pt_e
+			arm_l_extra = Vector3(-0.18 * pt_e, 0.0, 0.14 * pt_e)
+		"smug":
+			# Satisfied lean-back + 2-3 slow weighty chuckle nods (~2.2 Hz with clear ease, NOT 8.4 Hz headbanging!)
+			var lean_e := _trapezoid_beat(mt, 0.30, 1.40, 0.65)
+			var ch_env := _trapezoid_beat(mt, 0.18, 0.95, 0.35)
+			var ch_nod := sin(mt * 2.2 * TAU) * ch_env
+			target_spine_x = breath - 0.14 * lean_e + ch_nod * 0.025
+			target_head_roll = -0.08 * lean_e
+			mood_extra_pitch = -0.11 * lean_e + ch_nod * 0.075
+			target_shoulder_lift = 0.06 * lean_e + maxf(0.0, ch_nod) * 0.07
+			arm_l_extra = Vector3(-0.20 * lean_e, 0.08 * lean_e, 0.12 * lean_e)
+			forearm_l_extra = Vector3(-0.24 * lean_e, 0.0, -0.10 * lean_e)
+			arm_r_extra = Vector3(-0.24 * lean_e, -0.10 * lean_e, -0.14 * lean_e)
+			forearm_r_extra = Vector3(-0.28 * lean_e, 0.0, 0.12 * lean_e)
+		"shock":
+			# Crisp comedic Liar's Bar shock: -8 deg head recoil back, shoulders slightly raised, clean 0.85s hold (anti-ADHD smooth!)
+			var sh_w := _trapezoid_beat(mt, 0.16, 0.85, 0.78)
+			target_spine_x = breath - 0.18 * sh_w
+			mood_extra_pitch = -0.14 * sh_w
+			target_head_roll = (0.08 if cid == "clucky" else -0.06) * sh_w
+			target_shoulder_lift = 0.22 * sh_w
+			target_stretch = 1.0 + (0.14 if cid == "clucky" else 0.06) * sh_w
+			arm_l_extra = Vector3(-0.48 * sh_w, -0.16 * sh_w, 0.32 * sh_w)
+			forearm_l_extra = Vector3(-0.42 * sh_w, 0.0, -0.20 * sh_w)
+			arm_r_extra = Vector3(-0.48 * sh_w, 0.16 * sh_w, -0.32 * sh_w)
+			forearm_r_extra = Vector3(-0.42 * sh_w, 0.0, 0.20 * sh_w)
+		"flinch_nearby":
+			# Crisp 0.12s startled recoil pulling away from gunshot -> 0.45s stunned hold -> smooth recovery!
+			var jolt := _trapezoid_beat(mt, 0.12, 0.45, 0.72)
+			var fdir: float = float(r.get("flinch_dir", 1.0))
+			target_spine_x = breath - 0.24 * jolt
+			target_spine_z = fdir * 0.16 * jolt
+			target_head_roll = fdir * 0.28 * jolt
+			mood_extra_yaw = fdir * 0.40 * jolt
+			mood_extra_pitch = -0.15 * jolt
+			target_shoulder_lift = 0.28 * jolt
+			target_stretch = 1.0 - 0.10 * jolt
+			arm_l_extra = Vector3(-0.48 * jolt, -0.10 * jolt, 0.32 * jolt)
+			forearm_l_extra = Vector3(-0.44 * jolt, 0.0, -0.14 * jolt)
+			arm_r_extra = Vector3(-0.48 * jolt, 0.10 * jolt, -0.32 * jolt)
+			forearm_r_extra = Vector3(-0.44 * jolt, 0.0, 0.14 * jolt)
 		"roulette":
-			target_spine_x = -0.04
-			target_arm_raise = 1.0
-			target_stretch = 1.14 if r["cid"] == "clucky" else 1.02
+			if rstage == "raise_mid":
+				# Calm, tense, suspenseful weight — hunched focus eyeing cylinder (ZERO jitter!)
+				target_spine_x = breath + 0.06
+				target_arm_raise = 0.56
+				target_shoulder_lift = 0.14
+				mood_extra_pitch = 0.16
+				mood_extra_yaw = -0.12
+				target_stretch = 1.08 if cid == "clucky" else 1.02
+				arm_l_extra = Vector3(-0.20, 0.0, 0.12)
+			elif rstage == "relief":
+				var rel: float = float(r.get("relief_t", 0.0))
+				if rel > 0.95:
+					# Brief stunned freeze right after dry click
+					target_spine_x = breath - 0.09
+					target_arm_raise = 0.92
+					target_shoulder_lift = 0.24
+				else:
+					# Deep weighted exhale lowering gun smoothly
+					var rel_u := clampf(rel / 0.95, 0.0, 1.0)
+					target_spine_x = breath + 0.16 * sin(rel_u * PI)
+					target_arm_raise = lerpf(0.16, 0.85, _ease_in_out_cubic(rel_u))
+					target_shoulder_lift = -0.10 * (1.0 - rel_u)
+					mood_extra_pitch = 0.14 * (1.0 - rel_u)
+			else:
+				# aim_temple: heavy suspenseful stillness bracing against the muzzle (ZERO 24 Hz head-thrashing!)
+				target_spine_x = breath - 0.09
+				target_arm_raise = 1.0
+				target_shoulder_lift = 0.22
+				target_stretch = 1.14 if cid == "clucky" else 1.04
+				arm_l_extra = Vector3(-0.30, 0.0, 0.20)
+				forearm_l_extra = Vector3(-0.26, 0.0, 0.0)
 
-	var sm := 1.0 - exp(-dt * 4.2)
-	r["cur_spine_x"] = lerpf(float(r["cur_spine_x"]), target_spine_x, sm)
+	if is_snipe_victim:
+		# Frozen deer-in-headlights defensive recoil under crimson spotlight (ZERO 22 Hz vibrating!)
+		target_spine_x = minf(target_spine_x, -0.20)
+		target_shoulder_lift = maxf(target_shoulder_lift, 0.26)
+		arm_l_extra = Vector3(-0.52, -0.14, 0.34)
+		forearm_l_extra = Vector3(-0.42, 0.0, -0.18)
+		arm_r_extra = Vector3(-0.52, 0.14, -0.34)
+		forearm_r_extra = Vector3(-0.42, 0.0, 0.18)
+
+	# Smooth Voice Chat RMS envelope (fast attack, natural vocal release!)
+	var v_tgt := float(r.get("voice_rms_target", 0.0))
+	var v_cur := float(r.get("voice_rms_cur", 0.0))
+	var v_spd := 18.0 if v_tgt >= v_cur else 9.0
+	v_cur = lerpf(v_cur, v_tgt, 1.0 - exp(-dt * v_spd))
+	r["voice_rms_cur"] = v_cur
+	if v_cur > 0.04 and social_act == "" and r["mood"] == "idle":
+		# Subtle animated talking head-bob when player speaks on mic (anti-ADHD smooth!)
+		mood_extra_pitch += sin(elapsed * 2.6 * TAU + off) * 0.036 * v_cur
+		target_head_roll += cos(elapsed * 1.4 * TAU + off) * 0.028 * v_cur
+
+	# Overlay smooth choreography for ALL 5 Viral 3rd-Person Social Emotes
+	var social_t := 0.0
+	var social_u := 0.0
+	if social_act != "":
+		r["social_t"] = float(r.get("social_t", 0.0)) + dt
+		var s_dur := maxf(0.1, float(r.get("social_dur", 3.2)))
+		social_t = clampf(float(r["social_t"]), 0.0, s_dur)
+		social_u = clampf(social_t / s_dur, 0.0, 1.0)
+		var syaw := float(r.get("social_target_yaw", 0.0))
+		if social_act == "drink":
+			# Dramatic Chin-Up Gulp + Heavy Glass Slam onto Felt + Satisfied Tipsy Sway (3.30s):
+			if social_t < 0.55:
+				var s := _ease_in_out_cubic(social_t / 0.55)
+				target_spine_x += 0.08 * s
+				target_spine_y += -0.09 * s
+				mood_extra_yaw += -0.18 * s
+				mood_extra_pitch += 0.14 * s
+			elif social_t < 1.15:
+				var s := _ease_in_out_cubic((social_t - 0.55) / 0.60)
+				target_spine_x += lerpf(0.08, -0.04, s)
+				target_spine_y += -0.09 * (1.0 - s)
+				mood_extra_yaw += -0.18 * (1.0 - s)
+				mood_extra_pitch += lerpf(0.14, -0.08, s)
+			elif social_t < 1.98:
+				# Dramatic chin-up gulp (+18 deg / -0.31 rad head tilt back!)
+				var gulp_env := _trapezoid_beat(social_t - 1.15, 0.16, 0.50, 0.17)
+				target_spine_x += -0.11 * gulp_env
+				mood_extra_pitch += -0.31 * gulp_env
+				target_head_roll += 0.05 * gulp_env
+			elif social_t < 2.34:
+				# Heavy snappy glass slam down onto the felt coaster!
+				var s := pow(clampf((social_t - 1.98) / 0.36, 0.0, 1.0), 1.9)
+				target_spine_x += 0.16 * sin(s * PI)
+				mood_extra_pitch += 0.14 * sin(s * PI)
+			else:
+				# Satisfied tipsy head sway & smug settle!
+				var sw_u := clampf((social_t - 2.34) / 0.96, 0.0, 1.0)
+				var sw_env := sin(sw_u * PI)
+				target_head_roll += sin(sw_u * TAU * 1.15) * 0.16 * sw_env
+				mood_extra_pitch += sin(sw_u * PI) * 0.07
+				target_spine_z += sin(sw_u * TAU * 1.15) * 0.045 * sw_env
+		elif social_act == "smoke":
+			# THE VIRAL "销魂" 3RD-PERSON SMOKING (4.10s):
+			# 0.00-0.65s Lift cigar to lips
+			# 0.65-1.50s Slow sensual drag at lips, shoulders rise slightly, glowing orange ember flare
+			# 1.50-2.05s Luxurious +18 deg (-0.314 rad) head-back ecstatic hold as hand sweeps out in mafia flourish!
+			# 2.05-3.25s Blow 2 curling 3D O-ring smoke rings + wispy tendrils across the table toward look direction!
+			# 3.25-4.10s Suave ash-flick + smug settle
+			if social_t < 0.65:
+				var s := _ease_in_out_cubic(social_t / 0.65)
+				target_spine_x += 0.04 * s
+				mood_extra_yaw += -0.05 * s
+				mood_extra_pitch += 0.05 * s
+			elif social_t < 1.50:
+				var drag_env := _trapezoid_beat(social_t - 0.65, 0.18, 0.48, 0.19)
+				target_spine_x += 0.04 * drag_env
+				target_shoulder_lift += 0.08 * drag_env
+				mood_extra_pitch += 0.07 * drag_env
+				target_head_roll += 0.06 * drag_env
+			elif social_t < 2.05:
+				# Luxurious +18 deg (-0.314 rad) head-back "销魂" bliss hold!
+				var s := _ease_in_out_cubic((social_t - 1.50) / 0.55)
+				target_spine_x += lerpf(0.03, -0.14, s)
+				target_spine_y += -0.08 * s
+				mood_extra_pitch += lerpf(0.05, -0.314, s)
+				target_head_roll += lerpf(0.04, -0.13, s)
+			elif social_t < 3.25:
+				# Smoothly bring head from +18 deg ecstatic tilt into swaggering ring-blowing angle!
+				var ex_u := clampf((social_t - 2.05) / 1.20, 0.0, 1.0)
+				var ex_hold := 1.0 - _smoothstep(0.68, 1.0, ex_u)
+				target_spine_x += -0.12 * ex_hold
+				target_spine_y += lerpf(-0.08, clampf(syaw * 0.35, -0.25, 0.25), clampf(ex_u * 2.0, 0.0, 1.0)) * ex_hold
+				mood_extra_pitch += lerpf(-0.314, -0.18, clampf(ex_u * 1.4, 0.0, 1.0)) * ex_hold
+				target_head_roll += -0.11 * ex_hold
+				mood_extra_yaw += clampf(syaw * 0.45, -0.45, 0.45) * ex_hold
+			else:
+				var s := 1.0 - _ease_in_out_cubic((social_t - 3.25) / 0.85)
+				target_spine_x += -0.04 * s
+				target_head_roll += -0.04 * s
+		elif social_act == "slam_point":
+			# Upgraded 3rd-person [3] 拍桌指人 (2.25s):
+			# Beat 1 (0.00-0.20): Torso draws slightly back, right arm lifts decisively +0.24m
+			# Beat 2 (0.20-0.34): Heavy SLAM onto felt + angry snarl
+			# Beat 3 (0.34-0.82): Aggressive +15 deg (+0.262 rad) forward lean, glare toward target_yaw, 2 crisp jab pulses!
+			# Beat 4 (0.82-1.00): Smooth return to calm seated idle
+			var clamped_yaw := clampf(syaw, -0.82, 0.82)
+			if social_u < 0.20:
+				var s := _ease_in_out_cubic(social_u / 0.20)
+				target_spine_x += -0.11 * s
+				target_spine_y += -0.12 * s
+				target_shoulder_lift += 0.18 * s
+			elif social_u < 0.34:
+				var slam_s := pow(clampf((social_u - 0.20) / 0.075, 0.0, 1.0), 1.9)
+				target_spine_x += lerpf(-0.11, 0.22, slam_s)
+				target_spine_y += lerpf(-0.12, clamped_yaw * 0.36, slam_s)
+				mood_extra_pitch += 0.14 * slam_s
+				mood_extra_yaw += clamped_yaw * 0.44 * slam_s
+			elif social_u < 0.82:
+				var snap_s := _ease_in_out_cubic(clampf((social_u - 0.34) / 0.10, 0.0, 1.0))
+				var jab := exp(-pow((social_u - 0.48) / 0.042, 2.0)) + exp(-pow((social_u - 0.66) / 0.042, 2.0))
+				target_spine_x += lerpf(0.22, 0.262, snap_s) + 0.036 * jab
+				target_spine_y += clamped_yaw * 0.44
+				mood_extra_yaw += clamped_yaw * 0.52
+				mood_extra_pitch += -0.02 + 0.04 * jab
+				target_head_roll += -0.09 * snap_s
+				target_shoulder_lift += 0.10 * snap_s
+				# Ground left hand naturally on table edge for leverage!
+				arm_l_extra += Vector3(-0.14 * snap_s, 0.06 * snap_s, 0.08 * snap_s)
+			else:
+				var s := 1.0 - _ease_in_out_cubic((social_u - 0.82) / 0.18)
+				target_spine_x += 0.262 * s
+				target_spine_y += clamped_yaw * 0.44 * s
+				mood_extra_yaw += clamped_yaw * 0.52 * s
+		elif social_act == "laugh":
+			# Upgraded 3rd-person [4] 狂笑嘲讽 (2.50s) — Theatrical Liar's Bar Roaring Laugh (ZERO awkward chest-hover hands!):
+			# Torso leans back (-13 deg = -0.227 rad), head throws back (+15 deg = -0.262 rad pitch) & rocks side-to-side
+			# across 4 rhythmic laugh bursts while right hand slaps table rim via IK & left shoulder heaves!
+			var l_env := _trapezoid_beat(social_t, 0.20, 1.70, 0.60)
+			var burst := 0.5 + 0.5 * sin((social_t - 0.15) * 2.40 * TAU)
+			var l_wave := (burst - 0.5) * 2.0 * l_env
+			target_spine_x += -0.227 * l_env + l_wave * 0.032
+			mood_extra_pitch += -0.262 * l_env - l_wave * 0.055
+			target_head_roll += sin((social_t - 0.15) * 1.20 * TAU) * 0.135 * l_env
+			target_shoulder_lift += 0.10 * l_env + burst * 0.13 * l_env
+			# Keep left arm grounded naturally near rim/hip while left shoulder heaves (NO hovering T-Rex hands!)
+			arm_l_extra += Vector3(0.06 * l_env, 0.06 * l_env, 0.05 * l_env)
+			forearm_l_extra += Vector3(-0.06 * l_env, 0.0, 0.04 * l_env)
+		elif social_act == "coin_flip":
+			# Upgraded 3rd-person [5] 抛金筹码 (2.30s):
+			# Beat 1 (0.00-0.22): Glance down at gleaming gold coin perched on raised Hand_R
+			# Beat 2-3 (0.22-0.76): Head & eyes physically track the spinning coin UP to spotlight apex & smoothly back DOWN!
+			# Beat 4 (0.76-1.00): Satisfied smirk nod right on palm catch!
+			if social_u < 0.22:
+				var s := _ease_in_out_cubic(social_u / 0.22)
+				target_spine_x += 0.04 * s
+				mood_extra_pitch += 0.08 * s
+				mood_extra_yaw += -0.18 * s
+			elif social_u < 0.76:
+				var air_u := clampf((social_u - 0.24) / 0.515, 0.0, 1.0)
+				var arc := sin(air_u * PI)
+				target_spine_x += -0.10 * arc
+				mood_extra_pitch += -0.48 * arc
+				mood_extra_yaw += -0.22 * arc
+				target_head_roll += -0.08 * arc
+			else:
+				var s := clampf((social_u - 0.76) / 0.24, 0.0, 1.0)
+				var nod := sin(clampf(s * 1.4, 0.0, 1.0) * PI)
+				mood_extra_pitch += 0.11 * nod
+				mood_extra_yaw += -0.14 * (1.0 - s)
+				target_head_roll += 0.05 * nod
+
+	# Tick facial expressions after idle beat targets are computed so expressions & body acting lock 1:1!
+	_tick_character_expressions(pid, r, dt)
+	var expr_cur: Dictionary = r["expr_cur"]
+	var jaw_w := float(expr_cur.get("jaw_open", 0.0))
+	var shock_w := float(expr_cur.get("shock", 0.0))
+	var panic_w := float(expr_cur.get("panic", 0.0))
+	var angry_w := float(expr_cur.get("angry", 0.0))
+	var smirk_w := float(expr_cur.get("smirk", 0.0))
+
+	# --- CRITICALLY-DAMPED SPRING ENGINE (damp >= 0.92, ZERO ringing/oscillation!) ---
+	var crisp_mood: bool = (r["mood"] in ["flinch_nearby", "slam", "shock", "point", "pass", "buy"]) or (social_act in ["slam_point", "laugh", "coin_flip"])
+	var clucky_snap: bool = (r["mood"] == "idle" and idle_act == "clucky_double_take")
+	var sp_freq := 8.5 if crisp_mood else 4.2
+	var sp_damp := 0.93 if crisp_mood else 0.96
+
+	var s_x := _spring_step(float(r["cur_spine_x"]), float(r.get("vel_spine_x", 0.0)), target_spine_x, sp_freq, sp_damp, dt)
+	r["cur_spine_x"] = s_x.x
+	r["vel_spine_x"] = s_x.y
+	var s_y := _spring_step(float(r.get("cur_spine_y", 0.0)), float(r.get("vel_spine_y", 0.0)), target_spine_y, sp_freq, sp_damp, dt)
+	r["cur_spine_y"] = s_y.x
+	r["vel_spine_y"] = s_y.y
+	var s_z := _spring_step(float(r.get("cur_spine_z", 0.0)), float(r.get("vel_spine_z", 0.0)), target_spine_z, sp_freq, sp_damp, dt)
+	r["cur_spine_z"] = s_z.x
+	r["vel_spine_z"] = s_z.y
+
+	# Chest trails Spine smoothly with critically-damped weight
+	var ch_freq := 7.2 if crisp_mood else 3.8
+	var ch_damp := 0.93 if crisp_mood else 0.96
+	var c_x := _spring_step(float(r.get("cur_chest_x", 0.0)), float(r.get("vel_chest_x", 0.0)), s_x.x + breath * 0.25, ch_freq, ch_damp, dt)
+	r["cur_chest_x"] = c_x.x
+	r["vel_chest_x"] = c_x.y
+	var c_y := _spring_step(float(r.get("cur_chest_y", 0.0)), float(r.get("vel_chest_y", 0.0)), s_y.x, ch_freq, ch_damp, dt)
+	r["cur_chest_y"] = c_y.x
+	r["vel_chest_y"] = c_y.y
+	var c_z := _spring_step(float(r.get("cur_chest_z", 0.0)), float(r.get("vel_chest_z", 0.0)), s_z.x, ch_freq, ch_damp, dt)
+	r["cur_chest_z"] = c_z.x
+	r["vel_chest_z"] = c_z.y
+
+	var sh_s := _spring_step(float(r.get("cur_shoulder_lift", 0.0)), float(r.get("vel_shoulder_lift", 0.0)), target_shoulder_lift, 7.6 if crisp_mood else 4.2, 0.94, dt)
+	r["cur_shoulder_lift"] = sh_s.x
+	r["vel_shoulder_lift"] = sh_s.y
+
+	var sm := 1.0 - exp(-dt * (8.5 if crisp_mood else 4.5))
 	r["cur_neck_stretch"] = lerpf(float(r["cur_neck_stretch"]), target_stretch, sm)
-	r["cur_arm_raise"] = lerpf(float(r["cur_arm_raise"]), target_arm_raise, 1.0 - exp(-dt * 3.6))
-	r["cur_arm_slam"] = lerpf(float(r["cur_arm_slam"]), target_arm_slam, 1.0 - exp(-dt * 6.5))
+	r["cur_arm_raise"] = lerpf(float(r["cur_arm_raise"]), target_arm_raise, 1.0 - exp(-dt * 4.5))
+	r["cur_arm_slam"] = lerpf(float(r["cur_arm_slam"]), target_arm_slam, 1.0 - exp(-dt * 10.0))
+	r["cur_arm_point"] = lerpf(float(r.get("cur_arm_point", 0.0)), target_arm_point, 1.0 - exp(-dt * 7.5))
 
-	# Calm, natural independent Neck + Head tracking (no bobblehead snapping!)
+	# Purposeful Gaze Tracking via critically-damped springs (supports live Multiplayer Remote Head-Look!)
 	var local_t := root.to_local(r["look_target"])
-	var dyaw := clampf(atan2(local_t.x, local_t.z), -0.78, 0.78)
-	var dpitch := clampf(-atan2(local_t.y - 1.42, Vector2(local_t.x, local_t.z).length() + 0.18), -0.24, 0.28)
-	var head_sm := 1.0 - exp(-dt * 3.4)
-	r["cur_yaw"] = lerpf(float(r["cur_yaw"]), dyaw, head_sm)
-	r["cur_pitch"] = lerpf(float(r["cur_pitch"]), dpitch, head_sm)
+	var base_dyaw := atan2(local_t.x, local_t.z)
+	var base_dpitch := -atan2(local_t.y - 1.42, Vector2(local_t.x, local_t.z).length() + 0.18)
+	if bool(r.get("remote_look_active", false)) and r["mood"] != "roulette" and social_act != "slam_point":
+		base_dyaw = float(r.get("remote_look_yaw", 0.0))
+		base_dpitch = -float(r.get("remote_look_pitch", -0.18))
+	if social_act == "coin_flip" and social_u >= 0.22 and social_u < 0.76:
+		# Release downward tabletop gaze so head/eyes physically tilt UP tracking the spinning coin in spotlight!
+		var track_arc := sin(clampf((social_u - 0.24) / 0.515, 0.0, 1.0) * PI)
+		base_dpitch = lerpf(base_dpitch, -0.06, track_arc)
+	var max_gaze_yaw := 0.68 if cid == "don-porky" else 0.86
+	var dyaw := clampf(base_dyaw + mood_extra_yaw, -max_gaze_yaw, max_gaze_yaw)
+	var min_pitch := -0.60 if social_act == "coin_flip" else -0.46
+	var dpitch := clampf(base_dpitch + mood_extra_pitch, min_pitch, 0.42)
+	var hd_freq := 8.8 if (crisp_mood or clucky_snap or bool(r.get("remote_look_active", false))) else 3.8
+	var hd_damp := 0.93 if (crisp_mood or clucky_snap or bool(r.get("remote_look_active", false))) else 0.96
+	var hy := _spring_step(float(r["cur_yaw"]), float(r.get("vel_yaw", 0.0)), dyaw, hd_freq, hd_damp, dt)
+	r["cur_yaw"] = hy.x
+	r["vel_yaw"] = hy.y
+	var hp := _spring_step(float(r["cur_pitch"]), float(r.get("vel_pitch", 0.0)), dpitch, hd_freq, hd_damp, dt)
+	r["cur_pitch"] = hp.x
+	r["vel_pitch"] = hp.y
+	var hr := _spring_step(float(r.get("cur_head_roll", 0.0)), float(r.get("vel_head_roll", 0.0)), target_head_roll, hd_freq * 0.9, hd_damp, dt)
+	r["cur_head_roll"] = hr.x
+	r["vel_head_roll"] = hr.y
 
-	var yaw: float = float(r["cur_yaw"])
-	var pitch: float = float(r["cur_pitch"])
+	var yaw: float = hy.x
+	var pitch: float = hp.x
+	var head_roll: float = hr.x
 	var stretch: float = float(r["cur_neck_stretch"])
 	var arm_raise: float = float(r["cur_arm_raise"])
 	var arm_slam: float = float(r["cur_arm_slam"])
+	var arm_point: float = float(r["cur_arm_point"])
+	var sh_lift: float = sh_s.x
 
 	# Highlight Snipe target dramatically while dimming other seats
 	var base_rim := 0.58 if int(r["seat"]) != 2 else 0.42
 	var target_rim := 2.8 if pid == snipe_highlight_id else (0.15 if snipe_highlight_id != "" else base_rim)
 	rim.light_energy = lerpf(rim.light_energy, target_rim, dt * 5.0)
 
-	_set_bone_euler(skel, bones, "Spine", Vector3(float(r["cur_spine_x"]), 0.0, sway))
-	_set_bone_euler(skel, bones, "Neck", Vector3(pitch * 0.35, yaw * 0.38, 0.0), Vector3(1.0, stretch, 1.0))
-	_set_bone_euler(skel, bones, "Head", Vector3(pitch * 0.65, yaw * 0.62, 0.0))
+	r["shot_kick"] = lerpf(float(r.get("shot_kick", 0.0)), 0.0, 1.0 - exp(-dt * 6.5))
+	r["shot_flinch"] = lerpf(float(r.get("shot_flinch", 0.0)), 0.0, 1.0 - exp(-dt * 3.8))
+	var shot_kick: float = float(r["shot_kick"])
+	var shot_flinch: float = float(r["shot_flinch"])
 
-	# Right Arm: exact 2-bone analytical IK holding the 6-shot Revolver's ROSEWOOD GRIP cleanly in palm!
+	var temple_factor := clampf((arm_raise - 0.56) / 0.44, 0.0, 1.0)
+	var fear_tilt := (-0.18 * temple_factor) - (0.20 * shot_flinch)
+	var fear_yaw := (0.20 * temple_factor) + (0.22 * shot_flinch)
+
+	# Share gaze yaw naturally down Spine/Chest so bulky characters (especially Don Porky) turn their
+	# shoulders instead of twisting a thick neck 55° over a frozen suit collar!
+	var gaze_sp_frac := 0.20 if cid == "don-porky" else 0.12
+	var gaze_ch_frac := 0.22 if cid == "don-porky" else 0.14
+	var gaze_nk_frac := 0.22 if cid == "don-porky" else 0.28
+	var gaze_hd_frac := 0.36 if cid == "don-porky" else 0.46
+	var sp_x := s_x.x - 0.05 * temple_factor - 0.06 * shot_flinch
+	var sp_y := s_y.x + yaw * gaze_sp_frac
+	var sp_z := s_z.x
+	var ch_x := c_x.x - 0.05 * temple_factor - 0.06 * shot_flinch
+	var ch_y := c_y.x + yaw * gaze_ch_frac
+	var ch_z := c_z.x
+	if has_chest:
+		_set_bone_euler(skel, bones, "Hips", Vector3(0.0, sp_y * 0.14, sp_z * 0.18))
+		_set_bone_euler(skel, bones, "Spine", Vector3(sp_x * 0.45, sp_y * 0.42, sp_z * 0.45))
+		_set_bone_euler(skel, bones, "Chest", Vector3(ch_x * 0.55, ch_y * 0.58, ch_z * 0.55))
+	else:
+		_set_bone_euler(skel, bones, "Spine", Vector3(sp_x, sp_y, sp_z))
+
+	var nk_yaw := clampf(yaw * gaze_nk_frac + fear_yaw * 0.35, -0.32, 0.32)
+	var hd_yaw := clampf(yaw * gaze_hd_frac + fear_yaw * 0.65, -0.44, 0.44)
+	_set_bone_euler(skel, bones, "Neck", Vector3(pitch * 0.36, nk_yaw, (fear_tilt + head_roll) * 0.45), Vector3(1.0, stretch, 1.0))
+	_set_bone_euler(skel, bones, "Head", Vector3(pitch * 0.64 - 0.10 * shot_flinch, hd_yaw, fear_tilt + head_roll))
+
+	# Expressive Jaw hinge strictly capped against horror stretch (Voice Lip-Sync <= 0.16 rad, laugh 0.03..0.15 rad, shock <= 0.14 rad!)
+	var jaw_rad := 0.0
+	if shock_w > 0.05:
+		jaw_rad = clampf(shock_w * 0.11 + jaw_w * 0.08, 0.0, 0.14)
+	elif social_act == "laugh":
+		var l_j_env := _trapezoid_beat(social_t, 0.20, 1.70, 0.60)
+		var l_j_burst := 0.5 + 0.5 * sin((social_t - 0.15) * 2.40 * TAU)
+		jaw_rad = clampf(lerpf(0.03, 0.15, l_j_burst) * l_j_env, 0.0, 0.155)
+	else:
+		var voice_jaw := clampf(v_cur * 0.16, 0.0, 0.16)
+		var expr_jaw := clampf(jaw_w * (0.14 if cid == "deadpan-shiba" else 0.18), 0.0, 0.18)
+		jaw_rad = clampf(maxf(voice_jaw, expr_jaw), 0.0, 0.16 if v_cur > 0.04 else 0.18)
+	_set_bone_euler(skel, bones, "Jaw", Vector3(jaw_rad, 0.0, 0.0))
+	var ear_perk := shock_w * 0.32 + panic_w * 0.14 - angry_w * 0.20 + smirk_w * 0.04
+	var whip_pitch := clampf(-hp.y * 0.06 - s_x.y * 0.05, -0.14, 0.14)
+	var whip_roll := clampf(-hy.y * 0.05 - hr.y * 0.07, -0.15, 0.15)
+	_set_bone_skeleton_euler(skel, bones, "Ear_L", Vector3(-ear_perk * 0.5 + whip_pitch, 0.0, -ear_perk + whip_roll))
+	_set_bone_skeleton_euler(skel, bones, "Ear_R", Vector3(-ear_perk * 0.5 + whip_pitch, 0.0, ear_perk + whip_roll))
+	_set_bone_skeleton_euler(skel, bones, "Comb", Vector3(-0.18 * shock_w + whip_pitch, 0.0, whip_roll * 0.9))
+
+	# Calm slow breathing on Shoulders (same 0.25-0.31 Hz breath_phase!)
+	var breathe_sh := sin(breath_phase) * 0.008
+	var right_ik_active := arm_raise > 0.01 or social_act != ""
+	_set_bone_skeleton_euler(skel, bones, "Shoulder_L", Vector3(0.0, 0.0, (sh_lift + breathe_sh) * 0.72))
+	_set_bone_skeleton_euler(skel, bones, "Shoulder_R", Vector3(0.0, 0.0, -(sh_lift + breathe_sh) * 0.72 * (0.25 if right_ik_active else 1.0)))
+
+	var arm_sm := 1.0 - exp(-dt * (10.0 if crisp_mood else 5.5))
+	r["cur_arm_l"] = (r.get("cur_arm_l", Vector3.ZERO) as Vector3).lerp(arm_l_extra, arm_sm)
+	r["cur_forearm_l"] = (r.get("cur_forearm_l", Vector3.ZERO) as Vector3).lerp(forearm_l_extra, arm_sm)
+	r["cur_arm_r"] = (r.get("cur_arm_r", Vector3.ZERO) as Vector3).lerp(arm_r_extra, arm_sm)
+	r["cur_forearm_r"] = (r.get("cur_forearm_r", Vector3.ZERO) as Vector3).lerp(forearm_r_extra, arm_sm)
+	r["cur_hand_l"] = (r.get("cur_hand_l", Vector3.ZERO) as Vector3).lerp(hand_l_extra, arm_sm)
+	r["cur_hand_r"] = (r.get("cur_hand_r", Vector3.ZERO) as Vector3).lerp(hand_r_extra, arm_sm)
+	var sm_arm_l: Vector3 = r["cur_arm_l"]
+	var sm_forearm_l: Vector3 = r["cur_forearm_l"]
+	var sm_arm_r: Vector3 = r["cur_arm_r"]
+	var sm_forearm_r: Vector3 = r["cur_forearm_r"]
+	var sm_hand_l: Vector3 = r["cur_hand_l"]
+	var sm_hand_r: Vector3 = r["cur_hand_r"]
+
+	# Right Arm Priority:
+	# 1. Roulette Gun-Holding IK (locked curled fist + generous temple clearance + tiny 0.002m hand tension during aim_temple ONLY!)
+	# 2. AI 3rd-Person Drink (3.2s) / Smoke (3.6s) IK
+	# 3. Table Slam (0.22s anticipation -> 0.11s impact -> grounded settle)
+	# 4. Accusing Finger-Point (steady, zero jitter!)
+	# 5. Shock / Flinch / Snipe Victim
+	# 6. Grounded Relaxed Rest (0.0075 rad gentle breathing sway ONLY — zero fidgeting!)
 	if arm_raise > 0.01 and bones.has("Head"):
 		var head_gpos: Vector3 = bones["Head"]["grest_pos"]
-		var gentle_tremor := Vector3(sin(elapsed * 9.0 + off), cos(elapsed * 10.5 + off), 0.0) * 0.004 * arm_raise
-		var temple_wrist := Vector3(-0.34, head_gpos.y + 0.06, 0.16) + gentle_tremor
-		_solve_right_arm_ik(skel, bones, temple_wrist, arm_raise)
-		# Curl Hand_R inward cleanly around the revolver grip (no flat open palm slapping the barrel!)
-		_set_bone_euler(skel, bones, "Hand_R", Vector3(0.65 * arm_raise, 0.25 * arm_raise, 0.85 * arm_raise))
+		var mid_wrist := Vector3(-0.29, head_gpos.y - 0.19, 0.32)
+		var temple_base := Vector3(-0.37, head_gpos.y + 0.01, 0.23)
+		var temple_aim_local := Vector3(-0.12, head_gpos.y + 0.12, 0.05)
+		var ik_pole := Vector3(-0.76, -0.58, 0.30)
+		if cid == "don-porky":
+			mid_wrist = Vector3(-0.37, head_gpos.y - 0.18, 0.35)
+			temple_base = Vector3(-0.46, head_gpos.y + 0.02, 0.25)
+			temple_aim_local = Vector3(-0.14, head_gpos.y + 0.14, 0.06)
+			ik_pole = Vector3(-0.84, -0.48, 0.24)
+		elif cid == "clucky":
+			mid_wrist = Vector3(-0.29, head_gpos.y - 0.19, 0.32)
+			temple_base = Vector3(-0.37, head_gpos.y + 0.01, 0.23)
+			temple_aim_local = Vector3(-0.12, head_gpos.y + 0.12, 0.05)
+		elif cid == "madame-foxy":
+			mid_wrist = Vector3(-0.29, head_gpos.y - 0.19, 0.32)
+			temple_base = Vector3(-0.37, head_gpos.y + 0.01, 0.23)
+			temple_aim_local = Vector3(-0.12, head_gpos.y + 0.12, 0.05)
+		elif cid == "deadpan-shiba":
+			mid_wrist = Vector3(-0.32, head_gpos.y - 0.19, 0.33)
+			temple_base = Vector3(-0.40, head_gpos.y + 0.01, 0.24)
+			temple_aim_local = Vector3(-0.13, head_gpos.y + 0.12, 0.05)
 
-		# Aim revolver_hand_pivot (origin = grip inside palm!) so barrel points squarely at THIS character's temple!
-		if _revolver_attached_pid == pid and revolver.visible:
-			var temple_world := root.to_global(Vector3(-0.04, head_gpos.y + 0.16, 0.08))
-			var pivot_world := revolver_hand_pivot.global_position
-			var aim_dir := (temple_world - pivot_world).normalized()
-			if aim_dir.length_squared() > 0.01:
-				var up_ref := Vector3.UP
-				var right_v := up_ref.cross(aim_dir).normalized()
-				var true_up := aim_dir.cross(right_v).normalized()
-				revolver_hand_pivot.global_basis = Basis(right_v, true_up, aim_dir)
+		var wrist_base := mid_wrist.lerp(temple_base, temple_factor)
+		# Tiny 0.002m realistic hand tension ONLY while aiming at temple (zero frantic thrashing!)
+		var tension_amp := 0.0020 * temple_factor if rstage == "aim_temple" else 0.0
+		var subtle_tension := Vector3(sin(elapsed * 7.2 + off), cos(elapsed * 8.6 + off), 0.0) * tension_amp
+		var kick_offset := Vector3(-0.075, 0.085, 0.04) * shot_kick
+		var solved_wrist := wrist_base + subtle_tension + kick_offset
+		var ik_blend := minf(1.0, arm_raise * 1.25)
+		_solve_right_arm_ik(skel, bones, solved_wrist, ik_blend, ik_pole)
+
+		var mid_aim := root.to_global(Vector3(-0.08, head_gpos.y + 0.04, 0.58))
+		var temple_aim := root.to_global(temple_aim_local + Vector3(0.0, 0.18 * shot_kick, 0.0))
+		var aim_world := mid_aim.lerp(temple_aim, temple_factor)
+		var pivot_world := root.to_global(solved_wrist)
+		if skel != null and bones.has("Hand_R"):
+			var h_idx: int = int(bones["Hand_R"]["idx"])
+			pivot_world = skel.global_transform * skel.get_bone_global_pose(h_idx).origin
+		var aim_dir := (aim_world - pivot_world).normalized()
+		if aim_dir.length_squared() > 0.01:
+			var up_ref := Vector3.UP
+			var right_v := up_ref.cross(aim_dir).normalized()
+			if right_v.length_squared() < 0.001:
+				right_v = Vector3.RIGHT
+			var true_up := aim_dir.cross(right_v).normalized()
+			var desired_rev_basis := Basis(right_v, true_up, aim_dir)
+			_aim_hand_bone_with_prop(skel, bones, _revolver_hand_local_basis(), desired_rev_basis, ik_blend)
+	elif social_act != "" and bones.has("Head") and bones.has("Hand_R"):
+		_tick_ai_social_arm(pid, r, social_act, social_t, social_u, dt)
 	elif arm_slam > 0.01 and bones.has("Hand_R"):
-		var rest_wr: Vector3 = bones["Hand_R"]["grest_pos"]
-		var slam_wr := rest_wr + Vector3(0.0, -0.025 + sin(arm_slam * PI) * 0.09, 0.03)
+		var rest_wr: Vector3 = _get_seated_rest_wrist(r, "R")
+		var slam_y := 0.0
+		if mt < 0.22:
+			# Clean 0.22s anticipation raise
+			slam_y = lerpf(0.0, 0.21, _ease_in_out_cubic(mt / 0.22))
+		elif mt < 0.33:
+			# Snappy 0.11s downward slam impact
+			slam_y = lerpf(0.21, -0.024, pow((mt - 0.22) / 0.11, 2.0))
+		else:
+			# Clean grounded settle (ZERO frantic bouncing!)
+			var su := _ease_in_out_cubic(clampf((mt - 0.33) / 0.45, 0.0, 1.0))
+			slam_y = lerpf(-0.024, 0.0, su)
+		var slam_wr := rest_wr + Vector3(0.0, slam_y, 0.055)
+		slam_wr.y = maxf(slam_wr.y, _get_rim_min_skel_y(r, 0.915))
 		_solve_right_arm_ik(skel, bones, slam_wr, arm_slam)
-		_set_bone_euler(skel, bones, "Hand_R", Vector3.ZERO)
+		_set_bone_euler(skel, bones, "Hand_R", Vector3(0.18 * arm_slam, 0.0, 0.0))
+	elif arm_point > 0.01 and bones.has("Hand_R") and bones.has("Head"):
+		# Rock-steady dramatic accusing finger-point extended across the table (ZERO wrist buzz!)
+		var head_p: Vector3 = bones["Head"]["grest_pos"]
+		var point_wr := Vector3(-0.12, maxf(_get_rim_min_skel_y(r, 0.95), head_p.y - 0.22), 0.56 - seat_base_pos.z)
+		_solve_right_arm_ik(skel, bones, point_wr, arm_point, Vector3(-0.65, -0.65, 0.18))
+		_set_bone_euler(skel, bones, "Hand_R", Vector3(-0.16 * arm_point, 0.0, 0.0))
+	elif has_legs:
+		# Full-body standing rig seated at table: solve Right Arm cleanly above TABLE_RIM_Y (0.909m)!
+		var rest_wr_r := _get_seated_rest_wrist(r, "R")
+		var arm_breathe_r := sin(breath_phase) * 0.005
+		var mood_off_r := Vector3(-sm_arm_r.z * 0.28 + sm_arm_r.y * 0.18, -sm_arm_r.x * 0.26 + arm_breathe_r, -sm_arm_r.x * 0.14)
+		var target_r := rest_wr_r + mood_off_r
+		target_r.y = maxf(target_r.y, _get_rim_min_skel_y(r, 0.924))
+		var pole_r := Vector3(-0.88, -0.60, -0.08) if (cid == "deadpan-shiba" or cid == "don-porky") else Vector3(-0.78, -0.54, 0.26)
+		_solve_arm_ik(skel, bones, "R", target_r, 1.0, pole_r)
+		_set_bone_euler(skel, bones, "Hand_R", Vector3(-0.18, 0.0, 0.0) if (r["mood"] in ["flinch_nearby", "shock"] or is_snipe_victim) else sm_hand_r)
+	elif r["mood"] == "flinch_nearby" or r["mood"] == "shock" or is_snipe_victim:
+		_set_bone_skeleton_euler(skel, bones, "UpperArm_R", sm_arm_r)
+		_set_bone_euler(skel, bones, "ForeArm_R", sm_forearm_r)
+		_set_bone_euler(skel, bones, "Hand_R", Vector3(-0.18, 0.0, 0.0))
 	else:
-		_set_bone_euler(skel, bones, "UpperArm_R", Vector3.ZERO)
-		_set_bone_euler(skel, bones, "Forearm_R", Vector3.ZERO)
-		_set_bone_euler(skel, bones, "Hand_R", Vector3.ZERO)
+		# Rock-steady relaxed right arm resting calmly near table rim (0.0075 rad slow breathing ONLY!)
+		var arm_breathe_r := sin(breath_phase) * 0.0075
+		_set_bone_skeleton_euler(skel, bones, "UpperArm_R", Vector3(arm_breathe_r, 0.0, 0.0) + sm_arm_r)
+		_set_bone_euler(skel, bones, "ForeArm_R", sm_forearm_r + Vector3(sin(breath_phase - 0.35) * 0.005, 0.0, 0.0))
+		_set_bone_euler(skel, bones, "Hand_R", sm_hand_r)
 
-	# Calm resting Left Arm
-	_set_bone_euler(skel, bones, "UpperArm_L", Vector3(sin(elapsed * 1.2 + off) * 0.018, 0.0, 0.0), Vector3.ONE, true)
-	_set_bone_euler(skel, bones, "Forearm_L", Vector3.ZERO)
+	# Left Arm: for full-body seated rigs, solve cleanly above TABLE_RIM_Y; for legacy seated rigs, keep exact offset
+	if has_legs:
+		var rest_wr_l := _get_seated_rest_wrist(r, "L")
+		var arm_breathe_l := sin(breath_phase) * 0.005
+		var mood_off_l := Vector3(sm_arm_l.z * 0.28 + sm_arm_l.y * 0.18, -sm_arm_l.x * 0.26 + arm_breathe_l, -sm_arm_l.x * 0.14)
+		var target_l := rest_wr_l + mood_off_l
+		target_l.y = maxf(target_l.y, _get_rim_min_skel_y(r, 0.924))
+		var pole_l := Vector3(0.88, -0.60, -0.08) if (cid == "deadpan-shiba" or cid == "don-porky") else Vector3(0.78, -0.54, 0.26)
+		_solve_arm_ik(skel, bones, "L", target_l, 1.0, pole_l)
+		_set_bone_euler(skel, bones, "Hand_L", sm_hand_l)
+	else:
+		var arm_breathe_l := sin(breath_phase) * 0.0075
+		_set_bone_skeleton_euler(skel, bones, "UpperArm_L", Vector3(arm_breathe_l, 0.0, 0.0) + sm_arm_l)
+		_set_bone_euler(skel, bones, "ForeArm_L", sm_forearm_l + Vector3(sin(breath_phase - 0.35) * 0.005, 0.0, 0.0))
+		_set_bone_euler(skel, bones, "Hand_L", sm_hand_l)
+
+## AI 3rd-Person Social Emote Arm Choreography: Drink / "销魂" Smoke / Slam-Point / Coin-Flip!
+func _tick_ai_social_arm(pid: String, r: Dictionary, social_act: String, t: float, u: float, dt: float) -> void:
+	var skel: Skeleton3D = r["skel"]
+	var bones: Dictionary = r["bones"]
+	var root: Node3D = r["root"]
+	var cid: String = str(r["cid"])
+	var seat_i: int = int(r["seat"])
+	var rest_wr: Vector3 = _get_seated_rest_wrist(r, "R")
+	var head_gpos: Vector3 = bones["Head"]["grest_pos"]
+	var rim_min_y: float = _get_rim_min_skel_y(r, 0.920)
+	var seat_z_off: float = float((r.get("seat_base_pos", Vector3.ZERO) as Vector3).z)
+
+	var mouth_skel := _get_character_mouth_skel_pos(r, social_act == "drink")
+	var skel_gbasis := skel.global_transform.basis.orthonormalized()
+	var ik_pole := Vector3(-0.84, -0.48, 0.24) if cid == "don-porky" else Vector3(-0.76, -0.56, 0.28)
+
+	if social_act == "drink":
+		# Dramatic Chin-Up Gulp + Heavy Glass Slam onto Felt + Tipsy Sway (3.30s):
+		var glass_home_w: Vector3 = seat_glass_home.get(seat_i, SEATS[seat_i]["glass"])
+		var glass_local: Vector3 = skel.to_local(glass_home_w)
+		var grab_wr := Vector3(
+			clampf(glass_local.x - 0.04, -0.46, -0.14),
+			maxf(rim_min_y + 0.015, glass_local.y + 0.065),
+			clampf(glass_local.z - 0.09, 0.26, 0.58)
+		)
+
+		var glass_tilt := 0.0
+		var ik_blend := 1.0
+		if t < 0.55:
+			ik_blend = _smoothstep(0.0, 0.20, t)
+		elif t < 1.15:
+			var s_tilt := _ease_in_out_cubic((t - 0.55) / 0.60)
+			glass_tilt = 0.24 * s_tilt
+		elif t < 1.98:
+			var gulp_env := _trapezoid_beat(t - 1.15, 0.16, 0.50, 0.17)
+			glass_tilt = 0.24 + 0.56 * gulp_env
+		elif t < 2.34:
+			var s_dn := _ease_in_out_cubic((t - 1.98) / 0.36)
+			glass_tilt = 0.24 * (1.0 - s_dn)
+		else:
+			ik_blend = 1.0 - _smoothstep(2.70, 3.25, t)
+
+		var char_fwd := root.global_transform.basis.z.normalized()
+		var char_right := root.global_transform.basis.x.normalized()
+		var glass_upright := Basis(char_right, Vector3.UP, char_fwd).orthonormalized()
+		var hand_grip_yaw := Basis(Vector3.UP, -0.68)
+		var tilt_world := Basis(char_right, -glass_tilt)
+		var desired_glass_basis := (tilt_world * glass_upright * hand_grip_yaw).orthonormalized()
+
+		var p_piv_hand: Vector3 = DRINK_HAND_LOCAL_POS + (Vector3(-0.014, 0.014, 0.004) if cid == "don-porky" else Vector3.ZERO)
+		var r_hand_skel := (skel_gbasis.inverse() * desired_glass_basis * _drink_hand_local_basis().inverse()).orthonormalized()
+		var r_tilt_upright_skel := (skel_gbasis.inverse() * (tilt_world * glass_upright)).orthonormalized()
+		var rim_in_upright := Vector3(0.0, 0.1028, -0.0490)
+		var sip_wr := mouth_skel - (r_hand_skel * p_piv_hand) - (r_tilt_upright_skel * rim_in_upright)
+
+		var target_wr := rest_wr
+		if t < 0.55:
+			var s := _ease_in_out_cubic(t / 0.55)
+			target_wr = rest_wr.lerp(grab_wr, s) + Vector3(0.0, sin(s * PI) * 0.050, 0.0)
+		elif t < 1.15:
+			if not bool(r.get("social_holding_glass", false)):
+				_attach_seat_glass_to_rig(r)
+			var s := _ease_in_out_cubic((t - 0.55) / 0.60)
+			target_wr = grab_wr.lerp(sip_wr, s) + Vector3(-0.03 * sin(s * PI), 0.052 * sin(s * PI), 0.03 * sin(s * PI))
+		elif t < 1.98:
+			if not bool(r.get("social_holding_glass", false)):
+				_attach_seat_glass_to_rig(r)
+			target_wr = sip_wr
+		elif t < 2.34:
+			# Snappy heavy glass slam onto felt coaster!
+			if not bool(r.get("social_holding_glass", false)):
+				_attach_seat_glass_to_rig(r)
+			var s := pow(clampf((t - 1.98) / 0.36, 0.0, 1.0), 1.9)
+			target_wr = sip_wr.lerp(grab_wr + Vector3(0.0, -0.015, 0.0), s) + Vector3(-0.02 * sin(s * PI), 0.03 * sin(s * PI), 0.0)
+			if t >= 2.24 and not bool(r.get("social_ev1", false)):
+				r["social_ev1"] = true
+				screen_shake = maxf(screen_shake, 0.016)
+		else:
+			if bool(r.get("social_holding_glass", false)):
+				_restore_seat_glass(seat_i)
+				r["social_holding_glass"] = false
+			var s := _ease_in_out_cubic(clampf((t - 2.34) / 0.68, 0.0, 1.0))
+			target_wr = grab_wr.lerp(rest_wr, s) + Vector3(0.0, sin(s * PI) * 0.035, 0.0)
+
+		target_wr.y = maxf(target_wr.y, rim_min_y)
+		_solve_right_arm_ik(skel, bones, target_wr, ik_blend, ik_pole)
+		_aim_hand_bone_with_prop(skel, bones, _drink_hand_local_basis(), desired_glass_basis, ik_blend)
+
+		if u >= 1.0:
+			_cancel_ai_social(pid)
+
+	elif social_act == "smoke":
+		# THE VIRAL "销魂" 3RD-PERSON SMOKING (4.10s):
+		# Sensual drag -> +18 deg ecstatic hold -> 2 curling 3D O-rings + wispy tendrils -> suave ash-flick!
+		var cn: Props3D.LitCigarNode = r.get("cigar_node", null)
+		var flourish_wr := Vector3(
+			-0.40 if cid == "don-porky" else -0.34,
+			maxf(rim_min_y + 0.10, head_gpos.y - 0.10),
+			0.40 - seat_z_off
+		)
+		var ik_blend := 1.0
+		var drag_glow := 0.20
+		var flourish_f := 0.0
+		var ash_flick := 0.0
+
+		if t < 0.65:
+			ik_blend = _smoothstep(0.0, 0.22, t)
+			drag_glow = lerpf(0.20, 0.55, _ease_in_out_cubic(t / 0.65))
+		elif t < 1.50:
+			var drag_env := _trapezoid_beat(t - 0.65, 0.18, 0.48, 0.19)
+			drag_glow = lerpf(0.55, 1.0, drag_env)
+		elif t < 2.05:
+			var s_fl := _ease_in_out_cubic((t - 1.50) / 0.55)
+			flourish_f = s_fl
+			drag_glow = lerpf(0.92, 0.38, s_fl)
+		elif t < 3.25:
+			var hold_s := _ease_in_out_cubic((t - 2.05) / 1.20)
+			flourish_f = 1.0
+			drag_glow = lerpf(0.38, 0.24, hold_s)
+		elif t < 3.60:
+			flourish_f = 1.0
+			ash_flick = sin(((t - 3.25) / 0.35) * PI)
+			drag_glow = 0.22
+			if t >= 3.38 and not bool(r.get("social_ev3", false)):
+				r["social_ev3"] = true
+				if cn != null:
+					cn.trigger_ash_flick()
+		else:
+			var s_end := _ease_in_out_cubic((t - 3.60) / 0.50)
+			flourish_f = 1.0 - s_end
+			ik_blend = 1.0 - _smoothstep(3.78, 4.10, t)
+			drag_glow = lerpf(0.22, 0.05, s_end)
+
+		var drag_dir := (root.global_transform.basis.z * 0.90 - root.global_transform.basis.x * 0.36 + Vector3(0.0, 0.06, 0.0)).normalized()
+		var flour_dir := (root.global_transform.basis.z * 0.72 - root.global_transform.basis.x * 0.48 + Vector3(0.0, 0.46 - ash_flick * 0.38, 0.0)).normalized()
+		var cig_dir := drag_dir.lerp(flour_dir, flourish_f).normalized()
+		var r_v := Vector3.UP.cross(cig_dir).normalized()
+		if r_v.length_squared() < 0.001:
+			r_v = Vector3.RIGHT
+		var u_v := cig_dir.cross(r_v).normalized()
+		var desired_cig_basis := Basis(r_v, u_v, cig_dir).orthonormalized()
+
+		var p_cig_hand: Vector3 = CIGAR_HAND_LOCAL_POS + (Vector3(-0.018, 0.020, 0.008) if cid == "don-porky" else Vector3.ZERO)
+		var r_hand_cig_skel := (skel_gbasis.inverse() * desired_cig_basis * _cigar_hand_local_basis().inverse()).orthonormalized()
+		var r_cig_skel := (skel_gbasis.inverse() * desired_cig_basis).orthonormalized()
+		var filter_in_pivot := Vector3(0.0, 0.0, -0.038)
+		var drag_wr := mouth_skel - (r_hand_cig_skel * p_cig_hand) - (r_cig_skel * filter_in_pivot)
+
+		var target_wr := rest_wr
+		if t < 0.65:
+			var s := _ease_in_out_cubic(t / 0.65)
+			target_wr = rest_wr.lerp(drag_wr, s) + Vector3(-0.03 * sin(s * PI), 0.035 * sin(s * PI), 0.0)
+		elif t < 1.50:
+			target_wr = drag_wr
+		elif t < 2.05:
+			var s := _ease_in_out_cubic((t - 1.50) / 0.55)
+			target_wr = drag_wr.lerp(flourish_wr, s) + Vector3(-0.02 * sin(s * PI), 0.036 * sin(s * PI), 0.0)
+		elif t < 3.25:
+			var hold_s := _ease_in_out_cubic((t - 2.05) / 1.20)
+			target_wr = flourish_wr + Vector3(0.0, -0.010 * hold_s, 0.0)
+			# Exhale 2 curling 3D O-ring smoke rings + wispy FBM tendrils toward their look direction!
+			var mouth_world := skel.global_transform * mouth_skel
+			var look_off_yaw := clampf(float(r.get("social_target_yaw", 0.0)) + (float(r.get("remote_look_yaw", 0.0)) if bool(r.get("remote_look_active", false)) else 0.0), -0.85, 0.85)
+			var exhale_fwd := (Basis(Vector3.UP, look_off_yaw) * root.global_transform.basis.z).normalized()
+			if t >= 2.12 and not bool(r.get("social_puff1", false)):
+				r["social_puff1"] = true
+				var ring_dir1 := (exhale_fwd + Vector3(0.0, 0.16, 0.0)).normalized()
+				spawn_smoke_ring(mouth_world + exhale_fwd * 0.06, ring_dir1, false, 1.0)
+				spawn_smoke_puff(mouth_world + exhale_fwd * 0.03, ring_dir1, false)
+			if t >= 2.54 and not bool(r.get("social_puff2", false)):
+				r["social_puff2"] = true
+				var ring_dir2 := (exhale_fwd + root.global_transform.basis.x * 0.08 + Vector3(0.0, 0.22, 0.0)).normalized()
+				spawn_smoke_ring(mouth_world + exhale_fwd * 0.07, ring_dir2, false, 1.18)
+				spawn_smoke_puff(mouth_world + exhale_fwd * 0.04, ring_dir2, false)
+		elif t < 3.60:
+			target_wr = flourish_wr + Vector3(-0.025 * ash_flick, -0.045 * ash_flick, 0.02 * ash_flick)
+		else:
+			var s := _ease_in_out_cubic((t - 3.60) / 0.50)
+			target_wr = flourish_wr.lerp(rest_wr, s) + Vector3(0.0, sin(s * PI) * 0.028, 0.0)
+
+		if cn != null:
+			cn.visible = true
+			cn.set_emitting(true)
+			cn.set_inhale(drag_glow)
+			cn.tick(dt, elapsed)
+
+		target_wr.y = maxf(target_wr.y, rim_min_y + 0.01)
+		_solve_right_arm_ik(skel, bones, target_wr, ik_blend, ik_pole)
+		_aim_hand_bone_with_prop(skel, bones, _cigar_hand_local_basis(), desired_cig_basis, ik_blend)
+
+		if u >= 1.0:
+			_cancel_ai_social(pid)
+
+	elif social_act == "slam_point":
+		# Upgraded 3rd-person [3] 拍桌指人 (2.25s):
+		# Beat 1 (0.00-0.20): Right arm lifts decisively +0.24m above table rim
+		# Beat 2 (0.20-0.34): Heavy SLAM onto felt (felt dust puff + camera shake)
+		# Beat 3 (0.34-0.82): Right arm thrusts UP & FORWARD at shoulder/chest height pointing laser-straight toward target_yaw + 2 crisp accusatory jab pulses (0.48, 0.66)!
+		# Beat 4 (0.82-1.00): Smooth return to calm seated idle
+		var clamped_yaw := clampf(float(r.get("social_target_yaw", 0.0)), -0.82, 0.82)
+		var point_dir_local := Vector3(sin(clamped_yaw), 0.0, cos(clamped_yaw)).normalized()
+		var slam_wr := Vector3(clampf(rest_wr.x + 0.02, -0.34, -0.10), rim_min_y, clampf(rest_wr.z + 0.08, 0.30, 0.50))
+		var raise_wr := slam_wr + Vector3(0.0, 0.24, -0.02)
+		var point_wr := Vector3(
+			clampf(point_dir_local.x * 0.46 - 0.10, -0.44, 0.34),
+			maxf(rim_min_y + 0.24, head_gpos.y - 0.14),
+			clampf(point_dir_local.z * 0.64 - seat_z_off, 0.38, 0.66)
+		)
+		var target_wr := rest_wr
+		var ik_blend := 1.0
+		var use_point_aim := false
+		var cur_pole := Vector3(-0.70, -0.58, 0.22)
+
+		if u < 0.20:
+			var s := _ease_in_out_cubic(u / 0.20)
+			ik_blend = _smoothstep(0.0, 0.08, u)
+			target_wr = rest_wr.lerp(raise_wr, s)
+		elif u < 0.34:
+			var slam_s := pow(clampf((u - 0.20) / 0.075, 0.0, 1.0), 2.1)
+			var settle_u := clampf((u - 0.275) / 0.065, 0.0, 1.0)
+			target_wr = raise_wr.lerp(slam_wr, slam_s) + Vector3(0.0, sin(settle_u * PI) * 0.012, 0.0)
+			if u >= 0.245 and not bool(r.get("social_ev1", false)):
+				r["social_ev1"] = true
+				screen_shake = maxf(screen_shake, 0.026)
+				var impact_w := root.to_global(slam_wr)
+				spawn_table_dust_puff(impact_w, 1.05)
+		elif u < 0.82:
+			use_point_aim = true
+			cur_pole = Vector3(-0.50, -0.80, 0.20)
+			var snap_u := clampf((u - 0.34) / 0.11, 0.0, 1.0)
+			var s := _ease_out_back(snap_u, 1.08)
+			var jab1 := exp(-pow((u - 0.48) / 0.040, 2.0))
+			var jab2 := exp(-pow((u - 0.66) / 0.040, 2.0))
+			var jab := jab1 + jab2
+			var jab_off := Vector3(point_dir_local.x * 0.068 * jab, -0.022 * jab, point_dir_local.z * 0.068 * jab)
+			target_wr = slam_wr.lerp(point_wr, clampf(s, 0.0, 1.05)) + jab_off
+		else:
+			use_point_aim = true
+			cur_pole = Vector3(-0.58, -0.70, 0.22)
+			var s := _ease_in_out_cubic((u - 0.82) / 0.18)
+			ik_blend = 1.0 - _smoothstep(0.88, 1.0, u)
+			target_wr = point_wr.lerp(rest_wr, s)
+
+		target_wr.y = maxf(target_wr.y, rim_min_y - 0.004)
+		_solve_right_arm_ik(skel, bones, target_wr, ik_blend, cur_pole)
+
+		var char_fwd := root.global_transform.basis.z.normalized()
+		var char_right := root.global_transform.basis.x.normalized()
+		if use_point_aim:
+			var pdir_w := (Basis(Vector3.UP, clamped_yaw) * char_fwd + Vector3(0.0, -0.04, 0.0)).normalized()
+			var pr := Vector3.UP.cross(pdir_w).normalized()
+			if pr.length_squared() < 0.001:
+				pr = char_right
+			var pu := pdir_w.cross(pr).normalized()
+			var desired_point_basis := Basis(pr, pu, pdir_w).orthonormalized()
+			_aim_hand_bone_with_prop(skel, bones, _point_hand_local_basis(), desired_point_basis, ik_blend)
+		else:
+			var palm_down_basis := Basis(char_right, Vector3.UP, char_fwd).orthonormalized()
+			_aim_hand_bone_with_prop(skel, bones, _palm_down_hand_local_basis(), palm_down_basis, ik_blend)
+
+		if u >= 1.0:
+			_cancel_ai_social(pid)
+
+	elif social_act == "laugh":
+		# Upgraded 3rd-person [4] 狂笑嘲讽 (2.50s):
+		# Right hand visibly slaps the table rim rhythmically on each laugh burst (ZERO awkward hovering hands!)
+		var slap_base := Vector3(clampf(rest_wr.x + 0.02, -0.34, -0.10), rim_min_y + 0.002, clampf(rest_wr.z + 0.07, 0.30, 0.50))
+		var lift_base := slap_base + Vector3(-0.02, 0.165, -0.03)
+		var l_env := _trapezoid_beat(t, 0.18, 1.72, 0.60)
+		# Sync hand-slap valleys with the 4 rhythmic laugh bursts!
+		var lift_wave := pow(maxf(0.0, sin((t - 0.15) * 2.40 * TAU)), 1.25)
+		var target_wr := slap_base.lerp(lift_base, lift_wave * l_env)
+		var ik_blend := _smoothstep(0.0, 0.10, u) * (1.0 - _smoothstep(0.88, 1.0, u))
+		if u < 0.12:
+			target_wr = rest_wr.lerp(target_wr, _ease_in_out_cubic(u / 0.12))
+		elif u > 0.86:
+			target_wr = target_wr.lerp(rest_wr, _ease_in_out_cubic((u - 0.86) / 0.14))
+
+		if u >= 0.27 and not bool(r.get("social_ev1", false)):
+			r["social_ev1"] = true
+			spawn_table_dust_puff(root.to_global(slap_base), 0.60)
+
+		target_wr.y = maxf(target_wr.y, rim_min_y - 0.002)
+		_solve_right_arm_ik(skel, bones, target_wr, ik_blend, Vector3(-0.74, -0.52, 0.22))
+		var char_fwd := root.global_transform.basis.z.normalized()
+		var char_right := root.global_transform.basis.x.normalized()
+		var slap_tilt := Basis(char_right, -0.22 * lift_wave * l_env)
+		var palm_down_basis := (slap_tilt * Basis(char_right, Vector3.UP, char_fwd)).orthonormalized()
+		_aim_hand_bone_with_prop(skel, bones, _palm_down_hand_local_basis(), palm_down_basis, ik_blend)
+
+		if u >= 1.0:
+			_cancel_ai_social(pid)
+
+	elif social_act == "coin_flip":
+		# Upgraded 3rd-person [5] 抛金筹码 (2.30s):
+		# Beat 1 (0.00-0.22): Right arm raises clearly out to right-front above rim with gleaming gold_coin.glb perched visibly on thumb/index!
+		# Beat 2 (0.22-0.28): Crisp upward wrist flick launches gold_coin.glb cleanly into open spotlight air (clear of head/comb, apex ~0.46m)!
+		# Beat 3 (0.28-0.76): Hand_R stays visibly poised & gently cupped below while head/eyes tilt unmistakably UP tracking the spinning coin!
+		# Beat 4 (0.76-1.00): Hand_R snaps down/closed catching coin right on contact, coin reappears, smooth rest!
+		var ready_wr := Vector3(-0.34, maxf(rim_min_y + 0.17, head_gpos.y - 0.19), 0.50 - seat_z_off)
+		var flick_wr := ready_wr + Vector3(-0.02, 0.09, 0.03)
+		var catch_wr := ready_wr + Vector3(0.0, -0.055, 0.01)
+		var coin_n: Node3D = r.get("coin_node", null)
+		var coin_piv: Node3D = r.get("coin_hand_pivot", null)
+		var target_wr := rest_wr
+		var ik_blend := 1.0
+		var palm_pitch := 0.0
+
+		if u < 0.22:
+			var s := _ease_in_out_cubic(u / 0.22)
+			ik_blend = _smoothstep(0.0, 0.10, u)
+			target_wr = rest_wr.lerp(ready_wr, s)
+			if coin_n != null:
+				coin_n.visible = true
+		elif u < 0.28:
+			var s := _ease_in_out_cubic((u - 0.22) / 0.06)
+			target_wr = ready_wr.lerp(flick_wr, s)
+			palm_pitch = -0.34 * s
+		elif u < 0.76:
+			var s := _ease_in_out_cubic(clampf((u - 0.28) / 0.14, 0.0, 1.0))
+			target_wr = flick_wr.lerp(ready_wr, s)
+			palm_pitch = lerpf(-0.34, 0.06, s)
+			if coin_n != null:
+				coin_n.visible = false
+		elif u < 0.88:
+			var cs := clampf((u - 0.76) / 0.06, 0.0, 1.0)
+			var snap := sin(cs * PI)
+			target_wr = ready_wr.lerp(catch_wr, snap)
+			palm_pitch = 0.24 * snap
+			if coin_n != null:
+				coin_n.visible = true
+		else:
+			var s := _ease_in_out_cubic((u - 0.88) / 0.12)
+			ik_blend = 1.0 - _smoothstep(0.90, 1.0, u)
+			target_wr = ready_wr.lerp(rest_wr, s)
+			if coin_n != null:
+				coin_n.visible = (u < 0.93)
+
+		target_wr.y = maxf(target_wr.y, rim_min_y + 0.01)
+		_solve_right_arm_ik(skel, bones, target_wr, ik_blend, ik_pole)
+		var char_fwd := root.global_transform.basis.z.normalized()
+		var char_right := root.global_transform.basis.x.normalized()
+		# Natural zero-twist thumb-up hand tilted gently +42 deg (+0.73 rad) into cupped coin-flick posture (ZERO 180-deg wrist twist!)
+		var cup_roll := Basis(char_fwd, 0.73)
+		var coin_hand_basis := (Basis(char_right, palm_pitch) * cup_roll * Basis(char_right, Vector3.UP, char_fwd)).orthonormalized()
+		_aim_hand_bone_with_prop(skel, bones, _coin_hand_local_basis(), coin_hand_basis, ik_blend)
+
+		# Launch coin AFTER IK & Hand_R pose update so Hand_R world position is 100% exact even in synchronous QA loops!
+		if u >= 0.245 and not bool(r.get("social_ev1", false)):
+			r["social_ev1"] = true
+			if coin_n != null:
+				coin_n.visible = false
+			var toss_world := _get_coin_hand_world_pos(r)
+			var air_dur := (0.76 - u) * maxf(0.1, float(r.get("social_dur", 2.30)))
+			var coin_drift := (-char_right * 0.10 + char_fwd * 0.10)
+			spawn_coin_flip_vfx(toss_world, 0.46, air_dur, false, coin_piv, coin_drift, pid)
+
+		if u >= 1.0:
+			_cancel_ai_social(pid)
+
+func _attach_seat_glass_to_rig(r: Dictionary) -> void:
+	var seat_i: int = int(r["seat"])
+	var pivot: Node3D = r.get("drink_hand_pivot", null)
+	if pivot == null or not seat_glasses.has(seat_i):
+		return
+	var wg: Node3D = seat_glasses[seat_i]
+	if not is_instance_valid(wg):
+		return
+	var par := wg.get_parent()
+	if par != null:
+		par.remove_child(wg)
+	pivot.add_child(wg)
+	Props3D._set_coaster_visible(wg, false)
+	wg.position = Vector3(0.0, -0.026, 0.0)
+	wg.rotation = Vector3.ZERO
+	wg.scale = Vector3(1.12, 1.12, 1.12)
+	wg.visible = true
+	r["social_holding_glass"] = true

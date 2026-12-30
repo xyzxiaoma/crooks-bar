@@ -11,8 +11,29 @@ const MAX_ASKING_PRICE := 1200
 const PRICE_STEP := 50
 const PASS_DISCOUNT := 50
 const MIN_PASSED_PRICE := 50
-const MAX_CHEAT_CARDS := 3
+const MAX_CHEAT_CARDS := 2
 const NIGHT_STIPEND := 200
+const BAILOUT_THRESHOLD := 150
+const BAILOUT_CHIPS := 200
+const SURVIVAL_BONUS_CHIPS := 150
+const DRINK_COST := 20
+const SMOKE_COST := 20
+
+const TURN_TIMEOUT_PRICING := 20.0
+const TURN_TIMEOUT_BUYER := 15.0
+const TURN_TIMEOUT_SNIPE := 12.0
+const TURN_TIMEOUT_ROULETTE := 10.0
+const TURN_TIMEOUT_REVEAL := 4.0
+const TURN_TIMEOUT_RENT := 6.0
+
+const TURN_TIMEOUT_SEC := {
+	"MERCHANT_PEEK_AND_PRICE": TURN_TIMEOUT_PRICING,
+	"BUYER_DECISION": TURN_TIMEOUT_BUYER,
+	"SNIPE_TARGET": TURN_TIMEOUT_SNIPE,
+	"ROULETTE": TURN_TIMEOUT_ROULETTE,
+	"BOX_REVEAL": TURN_TIMEOUT_REVEAL,
+	"RENT_COLLECTION": TURN_TIMEOUT_RENT,
+}
 
 const CHARACTER_ORDER := ["don-porky", "clucky", "madame-foxy", "deadpan-shiba"]
 
@@ -23,6 +44,7 @@ const CHARACTERS := {
 		"title": "“金牙”猪老大",
 		"en": "Don Porky",
 		"species": "暴发户黑猪",
+		"tags": ["贪财豪赌", "重金施压"],
 		"tagline": "“哥还能坑你？这价我都亏哭了！”",
 		"portrait": "res://assets/characters/don-porky.jpg",
 		"model": "res://assets/models/rigged/don-porky.glb",
@@ -49,6 +71,7 @@ const CHARACTERS := {
 		"title": "“神算”歪嘴鸡",
 		"en": "Clucky",
 		"species": "焦虑尖叫公鸡",
+		"tags": ["神经质诈唬", "混沌变数"],
 		"tagline": "“信我信我信我！绝对不是雷咯咯哒！”",
 		"portrait": "res://assets/characters/clucky.jpg",
 		"model": "res://assets/models/rigged/clucky.glb",
@@ -75,6 +98,7 @@ const CHARACTERS := {
 		"title": "“红桃”狐老板",
 		"en": "Madame Foxy",
 		"species": "黑心古董红狐",
+		"tags": ["老谋深算", "笑里藏刀"],
 		"tagline": "“亲爱的，这盒真是亏本让给你的~”",
 		"portrait": "res://assets/characters/madame-foxy.jpg",
 		"model": "res://assets/models/rigged/madame-foxy.glb",
@@ -101,6 +125,7 @@ const CHARACTERS := {
 		"title": "“冷面”柴探长",
 		"en": "Deadpan Shiba",
 		"species": "破产侦探柴犬",
+		"tags": ["冷面演技", "精准算计"],
 		"tagline": "“货真价实。爱买不买。”",
 		"portrait": "res://assets/characters/deadpan-shiba.jpg",
 		"model": "res://assets/models/rigged/deadpan-shiba.glb",
@@ -177,27 +202,93 @@ static func get_odds_text(p: Dictionary) -> String:
 	var rem: int = max(1, int(p["total_chambers"]) - int(p["shots_fired"]))
 	return "1/%d" % rem
 
+static func get_turn_timeout_for_phase(p: String) -> float:
+	return float(TURN_TIMEOUT_SEC.get(p, 0.0))
+
+func get_active_actor_id() -> String:
+	match phase:
+		"MERCHANT_PEEK_AND_PRICE":
+			return merchant_id
+		"BUYER_DECISION":
+			return current_buyer_id
+		"SNIPE_TARGET":
+			return snipe_shooter_id
+		"ROULETTE":
+			return roulette_target_id
+		_:
+			return ""
+
 func start_game(human_character_id: String, seed_val: int = -1) -> void:
+	var valid_char := human_character_id if CHARACTERS.has(human_character_id) else CHARACTER_ORDER[0]
+	var order: Array = [valid_char]
+	for cid in CHARACTER_ORDER:
+		if cid != valid_char:
+			order.append(cid)
+
+	var seat_configs: Array = []
+	for i in range(4):
+		var cid: String = order[i]
+		var prof: Dictionary = CHARACTERS[cid]
+		seat_configs.append({
+			"seat": i,
+			"pid": "p%d" % i,
+			"character_id": cid,
+			"name": ("%s (你)" % prof["name"]) if i == 0 else prof["name"],
+			"is_human": i == 0,
+		})
+	start_multiplayer_game(seat_configs, seed_val)
+
+## Initializes a 1-4 human (plus AI fill) match from lobby seat descriptors.
+## Accepts NetManager.get_lobby_seats() entries directly (supports both "char_id" and "character_id").
+func start_multiplayer_game(seat_configs: Array, seed_val: int = -1) -> void:
 	if seed_val >= 0:
 		rng.seed = seed_val
 	else:
 		rng.randomize()
 
-	var order: Array = [human_character_id]
+	var by_seat: Dictionary = {}
+	var used_chars: Array = []
+	for idx in range(seat_configs.size()):
+		var raw: Dictionary = seat_configs[idx]
+		var seat_i: int = clampi(int(raw.get("seat", idx)), 0, 3)
+		var cid: String = str(raw.get("character_id", raw.get("char_id", "")))
+		if not CHARACTERS.has(cid):
+			cid = ""
+		elif not used_chars.has(cid):
+			used_chars.append(cid)
+		by_seat[seat_i] = {
+			"seat": seat_i,
+			"pid": str(raw.get("pid", "p%d" % seat_i)),
+			"character_id": cid,
+			"name": str(raw.get("name", "")),
+			"is_human": bool(raw.get("is_human", false)),
+		}
+
+	var fallback_chars: Array = []
 	for cid in CHARACTER_ORDER:
-		if cid != human_character_id:
-			order.append(cid)
+		if not used_chars.has(cid):
+			fallback_chars.append(cid)
+	for cid in CHARACTER_ORDER:
+		fallback_chars.append(cid)
 
 	players.clear()
+	var fb_cursor := 0
 	for i in range(4):
-		var cid: String = order[i]
+		var cfg: Dictionary = by_seat.get(i, {})
+		var cid: String = str(cfg.get("character_id", ""))
+		if not CHARACTERS.has(cid):
+			cid = str(fallback_chars[fb_cursor % fallback_chars.size()])
+			fb_cursor += 1
 		var prof: Dictionary = CHARACTERS[cid]
+		var pname: String = str(cfg.get("name", "")).strip_edges()
+		if pname.is_empty():
+			pname = str(prof["name"])
 		players.append({
 			"id": "p%d" % i,
 			"seat": i,
 			"character_id": cid,
-			"name": ("%s (你)" % prof["name"]) if i == 0 else prof["name"],
-			"is_human": i == 0,
+			"name": pname,
+			"is_human": bool(cfg.get("is_human", false)),
 			"chips": INITIAL_CHIPS,
 			"alive": true,
 			"shots_fired": 0,
@@ -222,6 +313,14 @@ func start_game(human_character_id: String, seed_val: int = -1) -> void:
 	_deal_night_cards()
 	_push_event("GAME_STARTED", "", "欢迎入座《奸商酒馆》——首夜房租 $%d" % rent_amount)
 	_start_round("p0")
+
+## Allows Host to convert a disconnected human seat to AI (or restore human control) mid-match.
+func set_player_human(pid: String, is_human_flag: bool) -> bool:
+	var p := get_player(pid)
+	if p.is_empty():
+		return false
+	p["is_human"] = is_human_flag
+	return true
 
 func get_player(pid: String) -> Dictionary:
 	for p in players:
@@ -254,7 +353,7 @@ func _push_event(ev_type: String, actor_id: String, text: String, extra: Diction
 	if event_log.size() > 60:
 		event_log = event_log.slice(event_log.size() - 60)
 
-func _quip(pid: String, key: String) -> void:
+func _quip(pid: String, key: String, extra: Dictionary = {}) -> void:
 	var p := get_player(pid)
 	if p.is_empty():
 		return
@@ -262,31 +361,65 @@ func _quip(pid: String, key: String) -> void:
 	if lines.is_empty():
 		return
 	var line: String = lines[rng.randi_range(0, lines.size() - 1)]
-	_push_event("SPEECH", pid, line)
+	_push_event("SPEECH", pid, line, extra)
+
+func _grant_smart_card(p: Dictionary) -> String:
+	var cards: Array = p["cheat_cards"]
+	if cards.size() >= MAX_CHEAT_CARDS:
+		return ""
+	var has_peek := cards.has("PEEK")
+	var has_swap := cards.has("SWAP")
+	var drawn := ""
+	if has_peek and not has_swap:
+		drawn = "SWAP"
+	elif has_swap and not has_peek:
+		drawn = "PEEK"
+	else:
+		# Slightly favor SWAP (55%) over PEEK (45%) to enrich voice-chat deception & counterplay
+		drawn = "PEEK" if rng.randf() < 0.45 else "SWAP"
+	cards.append(drawn)
+	return drawn
 
 func _deal_night_cards() -> void:
+	var deals: Array = []
 	for p in players:
-		if p["alive"] and p["cheat_cards"].size() < MAX_CHEAT_CARDS:
-			p["cheat_cards"].append("PEEK" if rng.randf() < 0.55 else "SWAP")
+		if p["alive"]:
+			var drawn := _grant_smart_card(p)
+			if not drawn.is_empty():
+				deals.append({
+					"pid": str(p["id"]),
+					"seat": int(p["seat"]),
+					"card_type": drawn,
+				})
+	if not deals.is_empty():
+		_push_event("CARDS_DEALT", "", "新夜发牌", {"deals": deals})
 
 func _roll_box(m_id: String) -> Dictionary:
 	var r := rng.randf()
 	var item := "GOLD"
 	var gold_val := 0
-	if r < 0.46:
+	# Tuned for 4-human voice-chat drama: higher SNIPE (15%) & ROBIN_HOOD (13%) give rich peekers
+	# strong incentives to bluff "it's a bomb!" on mic, breaking pure PEEK-bomb collusion.
+	if r < 0.44:
 		item = "GOLD"
 		gold_val = 900 if rng.randf() < 0.5 else 1200
-	elif r < 0.78:
+	elif r < 0.72:
 		item = "BOMB"
-	elif r < 0.90:
+	elif r < 0.87:
 		item = "SNIPE"
 	else:
 		item = "ROBIN_HOOD"
 	return {
 		"actual_item": item,
 		"gold_value": gold_val,
+		"initial_item": item,
+		"initial_gold_value": gold_val,
 		"swapped_by": "",
 		"known_by": [m_id],
+		"public_peeked_by": [],
+		"peeked_snapshots": {
+			m_id: {"item": item, "gold_value": gold_val},
+		},
 	}
 
 func _build_buyer_queue(m_id: String) -> Array:
@@ -369,9 +502,18 @@ func _advance_to_next_night() -> void:
 	rent_amount = get_rent_for_night(night)
 	rent_outcomes.clear()
 	rent_queue.clear()
-	# Nightly stipend keeps chips circulating so the table never deadlocks at $0!
+	# Anti-soft-lock Black-Market Bailout (< $150 -> +$200) + Nightly Stipend (+$200)
+	# ensures broke Rent survivors re-enter the bluffing action ($400) while still needing wins to pay Rent!
 	for p in players:
 		if p["alive"]:
+			if int(p["chips"]) < BAILOUT_THRESHOLD:
+				p["chips"] = int(p["chips"]) + BAILOUT_CHIPS
+				_push_event(
+					"BLACK_MARKET_BAILOUT",
+					str(p["id"]),
+					"%s 濒临破产，黑市暗中垫付 $%d 救济筹码" % [p["name"], BAILOUT_CHIPS],
+					{"amount": BAILOUT_CHIPS}
+				)
 			p["chips"] = int(p["chips"]) + NIGHT_STIPEND
 	_deal_night_cards()
 	_push_event("NIGHT_STARTED", "", "第 %d 夜降临！全员领 $%d 续命底金与 1 张老千牌，本夜房租 $%d" % [night, NIGHT_STIPEND, rent_amount])
@@ -383,9 +525,13 @@ func act_set_price(pid: String, price: int, use_swap: bool = false) -> bool:
 	if phase != "MERCHANT_PEEK_AND_PRICE" or pid != merchant_id:
 		return false
 	var m := get_player(pid)
+	if m.is_empty() or not bool(m["alive"]):
+		return false
 	var clamped: int = clampi(int(round(float(price) / PRICE_STEP)) * PRICE_STEP, MIN_ASKING_PRICE, MAX_ASKING_PRICE)
 
 	if use_swap:
+		if str(box.get("swapped_by", "")) == pid:
+			return false
 		var idx: int = m["cheat_cards"].find("SWAP")
 		if idx == -1:
 			return false
@@ -394,31 +540,52 @@ func act_set_price(pid: String, price: int, use_swap: bool = false) -> bool:
 		box["gold_value"] = 0
 		box["swapped_by"] = pid
 		box["known_by"] = [pid]
-		_push_event("CHEAT_SWAP", pid, "%s 推盒瞬间悄悄动了手脚……" % m["name"])
+		var snaps: Dictionary = box.get("peeked_snapshots", {})
+		snaps[pid] = {"item": "BOMB", "gold_value": 0}
+		box["peeked_snapshots"] = snaps
+		_push_event("CHEAT_SWAP", pid, "%s 推盒瞬间悄悄动了手脚……" % m["name"], {"private_to": pid})
+	else:
+		var snaps_m: Dictionary = box.get("peeked_snapshots", {})
+		snaps_m[pid] = {"item": str(box["actual_item"]), "gold_value": int(box["gold_value"])}
+		box["peeked_snapshots"] = snaps_m
 
 	asking_price = clamped
 	buyer_queue = _build_buyer_queue(merchant_id)
-	current_buyer_id = buyer_queue[0] if not buyer_queue.is_empty() else ""
+	if buyer_queue.is_empty():
+		_check_game_over()
+		return true
+	current_buyer_id = buyer_queue[0]
 	phase = "BUYER_DECISION"
 	_push_event("MERCHANT_PRICED", pid, "%s 拍桌报价 $%d，推给下家" % [m["name"], clamped], {"price": clamped})
+	# Pitch quips vary by actual_item, so mark private_to merchant to prevent event-log side-channel leaks in MP
 	if box["actual_item"] == "GOLD":
-		_quip(pid, "pitch_gold")
+		_quip(pid, "pitch_gold", {"private_to": pid})
 	elif box["actual_item"] == "BOMB":
-		_quip(pid, "pitch_bomb")
+		_quip(pid, "pitch_bomb", {"private_to": pid})
 	else:
-		_quip(pid, "pitch_special")
+		_quip(pid, "pitch_special", {"private_to": pid})
 	return true
 
 func act_use_peek(pid: String) -> bool:
 	if phase != "BUYER_DECISION" or pid != current_buyer_id:
 		return false
+	if box.get("known_by", []).has(pid):
+		return false
 	var b := get_player(pid)
+	if b.is_empty() or not bool(b["alive"]):
+		return false
 	var idx: int = b["cheat_cards"].find("PEEK")
 	if idx == -1:
 		return false
 	b["cheat_cards"].remove_at(idx)
-	if not box["known_by"].has(pid):
-		box["known_by"].append(pid)
+	box["known_by"].append(pid)
+	var pub_peeks: Array = box.get("public_peeked_by", [])
+	if not pub_peeks.has(pid):
+		pub_peeks.append(pid)
+	box["public_peeked_by"] = pub_peeks
+	var snaps: Dictionary = box.get("peeked_snapshots", {})
+	snaps[pid] = {"item": str(box["actual_item"]), "gold_value": int(box["gold_value"])}
+	box["peeked_snapshots"] = snaps
 	_push_event("CHEAT_PEEK", pid, "%s 发动偷窥镜，瞄了一眼盒内真相" % b["name"])
 	_quip(pid, "peek")
 	return true
@@ -428,7 +595,11 @@ func act_use_swap(pid: String) -> bool:
 	var ok_b := phase == "BUYER_DECISION" and pid == current_buyer_id
 	if not ok_m and not ok_b:
 		return false
+	if str(box.get("swapped_by", "")) == pid:
+		return false
 	var actor := get_player(pid)
+	if actor.is_empty() or not bool(actor["alive"]):
+		return false
 	var idx: int = actor["cheat_cards"].find("SWAP")
 	if idx == -1:
 		return false
@@ -437,8 +608,14 @@ func act_use_swap(pid: String) -> bool:
 	box["gold_value"] = 0
 	box["swapped_by"] = pid
 	box["known_by"] = [pid]
-	_push_event("CHEAT_SWAP", pid, "%s 悄悄发动掉包计，盒内已换为定时炸弹！" % actor["name"])
-	_quip(pid, "swap")
+	var snaps: Dictionary = box.get("peeked_snapshots", {})
+	snaps[pid] = {"item": "BOMB", "gold_value": 0}
+	box["peeked_snapshots"] = snaps
+	_push_event("CHEAT_SWAP", pid, "%s 悄悄发动掉包计，盒内已换为定时炸弹！" % actor["name"], {"private_to": pid})
+	_quip(pid, "swap", {"private_to": pid})
+	# Buyer SWAP turns the box into a Bomb AND stealth-passes it onward (never forcing swapper to eat their own bomb!)
+	if ok_b:
+		_pass_box_internal(pid, true)
 	return true
 
 func act_buy_box(pid: String) -> bool:
@@ -452,6 +629,7 @@ func act_buy_box(pid: String) -> bool:
 
 	var item: String = box["actual_item"]
 	var gval: int = int(box["gold_value"])
+	var swapped_by: String = str(box.get("swapped_by", ""))
 	var headline := ""
 
 	if item == "GOLD":
@@ -460,7 +638,14 @@ func act_buy_box(pid: String) -> bool:
 		headline = "%s 花 $%d 开出纯金筹码 +$%d（净赚 %s$%d）" % [b["name"], asking_price, gval, "+" if net >= 0 else "-", abs(net)]
 	elif item == "BOMB":
 		m["swindles"] = int(m["swindles"]) + 1
-		headline = "%s 花 $%d 买到一颗定时炸弹！" % [b["name"], asking_price]
+		if swapped_by != "" and swapped_by != merchant_id:
+			var swp := get_player(swapped_by)
+			var swp_name: String = str(swp.get("name", swapped_by))
+			headline = "%s 花 $%d 买到一颗定时炸弹！（遭 %s 暗中掉包！）" % [b["name"], asking_price, swp_name]
+		elif swapped_by == merchant_id:
+			headline = "%s 花 $%d 买到一颗定时炸弹！（掌柜暗中掉包！）" % [b["name"], asking_price]
+		else:
+			headline = "%s 花 $%d 买到一颗定时炸弹！" % [b["name"], asking_price]
 	elif item == "SNIPE":
 		headline = "%s 开出【借刀杀人】，可指定任意一人立刻开枪！" % b["name"]
 	elif item == "ROBIN_HOOD":
@@ -482,11 +667,12 @@ func act_buy_box(pid: String) -> bool:
 		"merchant_id": merchant_id,
 		"item": item,
 		"gold_value": gval,
-		"swapped": box["swapped_by"] != "",
+		"swapped": swapped_by != "",
+		"swapped_by": swapped_by,
 		"headline": headline,
 	}
 	phase = "BOX_REVEAL"
-	_push_event("BOX_BOUGHT", pid, headline, {"item": item})
+	_push_event("BOX_BOUGHT", pid, headline, {"item": item, "swapped": swapped_by != "", "swapped_by": swapped_by})
 	if item == "BOMB":
 		_quip(merchant_id, "swindle")
 	else:
@@ -496,35 +682,47 @@ func act_buy_box(pid: String) -> bool:
 func act_pass_box(pid: String) -> bool:
 	if phase != "BUYER_DECISION" or pid != current_buyer_id:
 		return false
+	return _pass_box_internal(pid, false)
+
+func _pass_box_internal(pid: String, from_swap: bool) -> bool:
 	var b := get_player(pid)
-	_quip(pid, "pass")
+	if not from_swap:
+		_quip(pid, "pass")
 	buyer_queue.remove_at(0)
 
 	if not buyer_queue.is_empty():
 		asking_price = max(MIN_PASSED_PRICE, asking_price - PASS_DISCOUNT)
 		current_buyer_id = buyer_queue[0]
-		_push_event("BUYER_PASSED", pid, "%s 跳过！黑匣子滑给下家，降至 $%d" % [b["name"], asking_price])
+		_push_event("BUYER_PASSED", pid, "%s 跳过！黑匣子滑给下家，降至 $%d" % [b["name"], asking_price], {"price": asking_price})
 		return true
 
 	current_buyer_id = ""
 	var m := get_player(merchant_id)
 	var item: String = box["actual_item"]
-	var headline := (
-		"无人上钩！炸弹退回掌柜 %s 手中，自作自受必须开枪！" % m["name"]
-		if item == "BOMB"
-		else "全员流拍！盒内 %s 被酒馆没收，%s 颗粒无收" % [get_item_label(item, int(box["gold_value"])), m["name"]]
-	)
+	var swapped_by: String = str(box.get("swapped_by", ""))
+	var headline := ""
+	if item == "BOMB":
+		if swapped_by != "" and swapped_by != merchant_id:
+			var swp := get_player(swapped_by)
+			var swp_name: String = str(swp.get("name", swapped_by))
+			headline = "无人上钩！%s 暗中掉包的炸弹退回掌柜 %s 手中，必须开枪！" % [swp_name, m["name"]]
+		else:
+			headline = "无人上钩！炸弹退回掌柜 %s 手中，自作自受必须开枪！" % m["name"]
+	else:
+		headline = "全员流拍！盒内 %s 被酒馆没收，%s 颗粒无收" % [get_item_label(item, int(box["gold_value"])), m["name"]]
+
 	last_resolution = {
 		"kind": "UNSOLD",
 		"buyer_id": "",
 		"merchant_id": merchant_id,
 		"item": item,
 		"gold_value": int(box["gold_value"]),
-		"swapped": box["swapped_by"] != "",
+		"swapped": swapped_by != "",
+		"swapped_by": swapped_by,
 		"headline": headline,
 	}
 	phase = "BOX_REVEAL"
-	_push_event("BOX_UNSOLD", merchant_id, headline, {"item": item})
+	_push_event("BOX_UNSOLD", merchant_id, headline, {"item": item, "swapped": swapped_by != "", "swapped_by": swapped_by})
 	if item == "BOMB":
 		_quip(merchant_id, "bomb_self")
 	return true
@@ -582,7 +780,29 @@ func act_pull_trigger(pid: String) -> Dictionary:
 		_quip(pid, "die")
 	else:
 		v["bombs_survived"] = int(v["bombs_survived"]) + 1
-		_push_event("ROULETTE_CLICK", pid, "咔哒——空枪！%s 捡回一条命（下次 %s）" % [v["name"], get_odds_text(v)])
+		var bonus_card := _grant_smart_card(v)
+		var reward_txt := ""
+		if bonus_card == "PEEK":
+			reward_txt = "，大难不死获赠【偷窥镜】"
+		elif bonus_card == "SWAP":
+			reward_txt = "，大难不死获赠【掉包计】"
+		else:
+			v["chips"] = int(v["chips"]) + SURVIVAL_BONUS_CHIPS
+			reward_txt = "，改赠 $%d 压惊金" % SURVIVAL_BONUS_CHIPS
+		# Mid-night anti-soft-lock: if a non-rent Roulette survivor is broke (< $150) and got a card,
+		# also top them up with SURVIVAL_BONUS_CHIPS so they can immediately keep buying boxes this night.
+		if reason != "RENT" and not bonus_card.is_empty() and int(v["chips"]) < BAILOUT_THRESHOLD:
+			v["chips"] = int(v["chips"]) + SURVIVAL_BONUS_CHIPS
+			reward_txt += " + $%d 压惊救急金" % SURVIVAL_BONUS_CHIPS
+		_push_event("ROULETTE_CLICK", pid, "咔哒——空枪！%s 捡回一条命%s（下次 %s）" % [v["name"], reward_txt, get_odds_text(v)])
+		if not bonus_card.is_empty():
+			_push_event("CARDS_DEALT", pid, "空枪奖励千术牌", {
+				"deals": [{
+					"pid": str(v["id"]),
+					"seat": int(v["seat"]),
+					"card_type": bonus_card,
+				}],
+			})
 		_quip(pid, "survive")
 
 	roulette_target_id = ""
@@ -614,6 +834,282 @@ func act_advance_rent() -> bool:
 			return true
 	_advance_to_next_night()
 	return true
+
+func act_drink(pid: String) -> bool:
+	if phase == "GAME_OVER" or phase == "TITLE":
+		return false
+	var p := get_player(pid)
+	if p.is_empty() or not bool(p["alive"]) or int(p["chips"]) < DRINK_COST:
+		return false
+	p["chips"] = int(p["chips"]) - DRINK_COST
+	_push_event("PLAYER_DRANK", pid, "%s 举杯喝了一口威士忌 (-$%d)" % [p["name"], DRINK_COST], {"cost": DRINK_COST})
+	return true
+
+func act_smoke(pid: String) -> bool:
+	if phase == "GAME_OVER" or phase == "TITLE":
+		return false
+	var p := get_player(pid)
+	if p.is_empty() or not bool(p["alive"]) or int(p["chips"]) < SMOKE_COST:
+		return false
+	p["chips"] = int(p["chips"]) - SMOKE_COST
+	_push_event("PLAYER_SMOKED", pid, "%s 慢悠悠抽了一口雪茄 (-$%d)" % [p["name"], SMOKE_COST], {"cost": SMOKE_COST})
+	return true
+
+# --- Multiplayer Anti-Cheat State Masking & AFK Timeout Resolution ---
+
+## Returns an information-safe state snapshot tailored strictly for `viewer_pid`.
+## - Never leaks `bullet_slot` to ANY client (not even `viewer_pid`).
+## - Never leaks other players' private cheat card types (masked as ["HIDDEN", ...]).
+## - Never leaks unrevealed `box_content` / `actual_item` to unauthorized buyers, and preserves
+##   stealth SWAP deception by showing each peeker only what they last saw until BOX_REVEAL.
+## - Filters private events and masks other players' card types in CARDS_DEALT events.
+func get_state_for_player(viewer_pid: String, spectator_spoilers: bool = false) -> Dictionary:
+	var viewer := get_player(viewer_pid)
+	var viewer_dead := (not viewer.is_empty()) and (not bool(viewer.get("alive", true)))
+	var public_reveal := phase == "BOX_REVEAL" or phase == "GAME_OVER"
+
+	var masked_item := "HIDDEN"
+	var masked_gold_val := 0
+	var masked_swapped_by := ""
+	var snaps: Dictionary = box.get("peeked_snapshots", {})
+	var true_swapped_by: String = str(box.get("swapped_by", ""))
+
+	if public_reveal or (viewer_dead and spectator_spoilers):
+		masked_item = str(box.get("actual_item", "HIDDEN"))
+		masked_gold_val = int(box.get("gold_value", 0))
+		masked_swapped_by = true_swapped_by
+	elif viewer_pid == merchant_id and phase == "MERCHANT_PEEK_AND_PRICE":
+		masked_item = str(box.get("actual_item", "HIDDEN"))
+		masked_gold_val = int(box.get("gold_value", 0))
+		if true_swapped_by == viewer_pid:
+			masked_swapped_by = viewer_pid
+	elif true_swapped_by == viewer_pid and viewer_pid != "":
+		masked_item = str(box.get("actual_item", "HIDDEN"))
+		masked_gold_val = int(box.get("gold_value", 0))
+		masked_swapped_by = viewer_pid
+	elif true_swapped_by == "" and (box.get("known_by", []).has(viewer_pid) or snaps.has(viewer_pid)):
+		masked_item = str(box.get("actual_item", "HIDDEN"))
+		masked_gold_val = int(box.get("gold_value", 0))
+	elif snaps.has(viewer_pid):
+		# Stealth SWAP active by someone else: show viewer only what they previously saw!
+		var seen: Dictionary = snaps[viewer_pid]
+		masked_item = str(seen.get("item", "HIDDEN"))
+		masked_gold_val = int(seen.get("gold_value", 0))
+
+	var masked_known_by: Array = []
+	if public_reveal:
+		masked_known_by = box.get("known_by", []).duplicate()
+	else:
+		if merchant_id != "":
+			masked_known_by.append(merchant_id)
+		for pk in box.get("public_peeked_by", []):
+			if not masked_known_by.has(pk):
+				masked_known_by.append(pk)
+		if (snaps.has(viewer_pid) or masked_item != "HIDDEN") and viewer_pid != "" and not masked_known_by.has(viewer_pid):
+			masked_known_by.append(viewer_pid)
+
+	var masked_players: Array = []
+	for p in players:
+		var pid: String = str(p["id"])
+		var raw_cards: Array = p.get("cheat_cards", [])
+		var masked_cards: Array = []
+		if pid == viewer_pid:
+			masked_cards = raw_cards.duplicate()
+		else:
+			for _i in range(raw_cards.size()):
+				masked_cards.append("HIDDEN")
+		masked_players.append({
+			"id": pid,
+			"seat": int(p["seat"]),
+			"character_id": str(p["character_id"]),
+			"name": str(p["name"]),
+			"is_human": bool(p["is_human"]),
+			"chips": int(p["chips"]),
+			"alive": bool(p["alive"]),
+			"shots_fired": int(p["shots_fired"]),
+			"total_chambers": int(p["total_chambers"]),
+			"bullet_slot": -1,
+			"cheat_cards": masked_cards,
+			"cheat_card_count": raw_cards.size(),
+			"boxes_bought": int(p.get("boxes_bought", 0)),
+			"bombs_survived": int(p.get("bombs_survived", 0)),
+			"swindles": int(p.get("swindles", 0)),
+		})
+
+	var masked_events: Array = []
+	for ev in event_log:
+		var priv_to: String = str(ev.get("private_to", ""))
+		if not priv_to.is_empty() and priv_to != viewer_pid:
+			continue
+		var ev_copy: Dictionary = ev.duplicate(true)
+		if str(ev_copy.get("type", "")) == "CARDS_DEALT" and ev_copy.has("deals"):
+			var safe_deals: Array = []
+			for d in ev_copy["deals"]:
+				var d_copy: Dictionary = d.duplicate()
+				if str(d_copy.get("pid", "")) != viewer_pid:
+					d_copy["card_type"] = "HIDDEN"
+				safe_deals.append(d_copy)
+			ev_copy["deals"] = safe_deals
+		masked_events.append(ev_copy)
+
+	return {
+		"viewer_pid": viewer_pid,
+		"phase": phase,
+		"night": night,
+		"round_in_night": round_in_night,
+		"total_round": total_round,
+		"rent_amount": rent_amount,
+		"merchant_id": merchant_id,
+		"asking_price": asking_price,
+		"buyer_queue": buyer_queue.duplicate(),
+		"current_buyer_id": current_buyer_id,
+		"box_content": masked_item,
+		"box": {
+			"actual_item": masked_item,
+			"gold_value": masked_gold_val,
+			"swapped_by": masked_swapped_by,
+			"known_by": masked_known_by,
+		},
+		"last_resolution": last_resolution.duplicate(true),
+		"roulette_target_id": roulette_target_id,
+		"roulette_reason": roulette_reason,
+		"snipe_shooter_id": snipe_shooter_id,
+		"rent_queue": rent_queue.duplicate(),
+		"rent_outcomes": rent_outcomes.duplicate(true),
+		"winner_id": winner_id,
+		"players": masked_players,
+		"event_log": masked_events,
+		"next_event_id": next_event_id,
+		"turn_timeout_sec": get_turn_timeout_for_phase(phase),
+		"active_actor_id": get_active_actor_id(),
+	}
+
+## Hydrates a remote client's local GameCore mirror from a Host-sent masked snapshot.
+func apply_network_snapshot(snap: Dictionary) -> bool:
+	if snap.is_empty() or not snap.has("phase") or not snap.has("players"):
+		return false
+	phase = str(snap.get("phase", "TITLE"))
+	night = int(snap.get("night", 1))
+	round_in_night = int(snap.get("round_in_night", 1))
+	total_round = int(snap.get("total_round", 1))
+	rent_amount = int(snap.get("rent_amount", get_rent_for_night(night)))
+	merchant_id = str(snap.get("merchant_id", "p0"))
+	asking_price = int(snap.get("asking_price", 450))
+	buyer_queue = snap.get("buyer_queue", []).duplicate()
+	current_buyer_id = str(snap.get("current_buyer_id", ""))
+	box = snap.get("box", {}).duplicate(true)
+	if not box.has("actual_item"):
+		box["actual_item"] = str(snap.get("box_content", "HIDDEN"))
+	last_resolution = snap.get("last_resolution", {}).duplicate(true)
+	roulette_target_id = str(snap.get("roulette_target_id", ""))
+	roulette_reason = str(snap.get("roulette_reason", ""))
+	snipe_shooter_id = str(snap.get("snipe_shooter_id", ""))
+	rent_queue = snap.get("rent_queue", []).duplicate()
+	rent_outcomes = snap.get("rent_outcomes", []).duplicate(true)
+	winner_id = str(snap.get("winner_id", ""))
+	players = snap.get("players", []).duplicate(true)
+	event_log = snap.get("event_log", []).duplicate(true)
+	next_event_id = int(snap.get("next_event_id", next_event_id))
+	return true
+
+## Auto-resolves an AFK / timed-out turn on the Host so an online room can never stall.
+## Returns {"handled": bool, "action": String, "actor_id": String, ...}.
+func auto_act_timeout() -> Dictionary:
+	match phase:
+		"MERCHANT_PEEK_AND_PRICE":
+			var pid := merchant_id
+			var m := get_player(pid)
+			if m.is_empty():
+				return {"handled": false, "action": "", "actor_id": ""}
+			var fallback_price := clampi(450, MIN_ASKING_PRICE, MAX_ASKING_PRICE)
+			_push_event("TURN_TIMEOUT", pid, "%s 思考超时，自动拍桌报价 $%d" % [m["name"], fallback_price], {"action": "SET_PRICE"})
+			var ok := act_set_price(pid, fallback_price, false)
+			return {"handled": ok, "action": "SET_PRICE", "actor_id": pid, "price": fallback_price}
+
+		"BUYER_DECISION":
+			var pid := current_buyer_id
+			var b := get_player(pid)
+			if b.is_empty():
+				return {"handled": false, "action": "", "actor_id": ""}
+			_push_event("TURN_TIMEOUT", pid, "%s 思考超时，自动跳过黑匣子" % b["name"], {"action": "PASS_BOX"})
+			var ok := act_pass_box(pid)
+			return {"handled": ok, "action": "PASS_BOX", "actor_id": pid}
+
+		"SNIPE_TARGET":
+			var pid := snipe_shooter_id
+			var s := get_player(pid)
+			if s.is_empty():
+				return {"handled": false, "action": "", "actor_id": ""}
+			var best_id := ""
+			var best_chips := -1
+			for p in get_alive_players():
+				if str(p["id"]) == pid:
+					continue
+				if int(p["chips"]) > best_chips:
+					best_chips = int(p["chips"])
+					best_id = str(p["id"])
+			if best_id.is_empty():
+				_check_game_over()
+				return {"handled": false, "action": "", "actor_id": pid}
+			var t := get_player(best_id)
+			_push_event("TURN_TIMEOUT", pid, "%s 瞄准超时，枪口自动锁定 %s" % [s["name"], t["name"]], {"action": "CHOOSE_SNIPE", "target_id": best_id})
+			var ok := act_choose_snipe(pid, best_id)
+			return {"handled": ok, "action": "CHOOSE_SNIPE", "actor_id": pid, "target_id": best_id}
+
+		"ROULETTE":
+			var pid := roulette_target_id
+			var v := get_player(pid)
+			if v.is_empty():
+				return {"handled": false, "action": "", "actor_id": ""}
+			_push_event("TURN_TIMEOUT", pid, "%s 犹豫超时，被迫扣动扳机！" % v["name"], {"action": "PULL_TRIGGER"})
+			var res := act_pull_trigger(pid)
+			return {"handled": not res.is_empty(), "action": "PULL_TRIGGER", "actor_id": pid, "live": bool(res.get("live", false))}
+
+		"BOX_REVEAL":
+			var ok := act_continue_reveal()
+			return {"handled": ok, "action": "CONTINUE_REVEAL", "actor_id": ""}
+
+		"RENT_COLLECTION":
+			var ok := act_advance_rent()
+			return {"handled": ok, "action": "ADVANCE_RENT", "actor_id": ""}
+
+		_:
+			return {"handled": false, "action": "", "actor_id": ""}
+
+## Fast-forwards remaining AI-only turns to GAME_OVER (used when human exits Spectator Mode).
+func fast_forward_to_game_over(max_steps: int = 400) -> bool:
+	if phase == "GAME_OVER":
+		return true
+	var human := get_player("p0")
+	if not human.is_empty() and bool(human.get("alive", false)):
+		return false
+	var steps := 0
+	while phase != "GAME_OVER" and steps < max_steps:
+		steps += 1
+		if phase == "BOX_REVEAL":
+			act_continue_reveal()
+		elif phase == "RENT_COLLECTION":
+			act_advance_rent()
+		else:
+			var act := decide_ai_action()
+			if act.is_empty():
+				break
+			match act["type"]:
+				"SET_PRICE":
+					act_set_price(act["player_id"], int(act["price"]), bool(act["use_swap"]))
+				"USE_PEEK":
+					act_use_peek(act["player_id"])
+				"USE_SWAP":
+					act_use_swap(act["player_id"])
+				"BUY_BOX":
+					act_buy_box(act["player_id"])
+				"PASS_BOX":
+					act_pass_box(act["player_id"])
+				"CHOOSE_SNIPE":
+					act_choose_snipe(act["player_id"], act["target_id"])
+				"PULL_TRIGGER":
+					act_pull_trigger(act["player_id"])
+	return phase == "GAME_OVER"
 
 # --- Personality-Driven AI Decision ---
 
@@ -674,10 +1170,20 @@ func decide_ai_action() -> Dictionary:
 					return {"type": "PASS_BOX", "player_id": current_buyer_id}
 				if it == "SNIPE" and affordable and asking_price <= 650:
 					return {"type": "BUY_BOX", "player_id": current_buyer_id}
+				if it == "ROBIN_HOOD" and affordable:
+					var richest_opp := 0
+					for p in get_alive_players():
+						if str(p["id"]) != current_buyer_id:
+							richest_opp = maxi(richest_opp, int(p["chips"]))
+					if richest_opp > int(b["chips"]) - asking_price + 200:
+						return {"type": "BUY_BOX", "player_id": current_buyer_id}
 				return {"type": "PASS_BOX", "player_id": current_buyer_id}
 
-			if b["cheat_cards"].has("SWAP") and buyer_queue.size() > 1 and asking_price <= 450 and rng.randf() < 0.22:
-				return {"type": "USE_SWAP", "player_id": current_buyer_id}
+			if b["cheat_cards"].has("SWAP") and str(box.get("swapped_by", "")) != current_buyer_id:
+				if buyer_queue.size() > 1 and asking_price <= 450 and rng.randf() < 0.24:
+					return {"type": "USE_SWAP", "player_id": current_buyer_id}
+				if buyer_queue.size() == 1 and (not affordable or rng.randf() < 0.16 * float(st["chaos"])):
+					return {"type": "USE_SWAP", "player_id": current_buyer_id}
 
 			if not affordable:
 				return {"type": "PASS_BOX", "player_id": current_buyer_id}
