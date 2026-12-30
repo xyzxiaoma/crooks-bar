@@ -1,11 +1,11 @@
 class_name LobbyHubScreen
 extends Control
 
-## Online Tavern Lounge (`联机酒馆广场`) for Crook's Bar.
+## Online Tavern Lounge (`联机酒馆广场`) for Crook's Bar — AAA Noir Editorial UI.
 ## - ZERO raw IP/Port exposed in main UI (tucked-away LAN fallback link at bottom-right).
-## - Soft radial scrim over wide 3D tavern table backdrop.
-## - Left 60%: 9-Slice panel-ledger.png public rooms ledger with filters, search, refresh & empty state.
-## - Right 40%: Quick Join by 6-char Cinzel Room Code + Host New Table card with button-brass.png CTA.
+## - Soft obsidian velvet scrim (0.72 alpha) over the wide 3D tavern table.
+## - Borderless top bar & footer; clean 2-column glass layout (60% Public Tables / 40% Quick Join + Host Table).
+## - Sleek hoverable hairline rows with zero box-in-box clutter.
 ## - Cleanly responsive across 1280x720, 1600x900, and 1920x1080.
 
 signal back_requested
@@ -54,7 +54,7 @@ class _SeatDotsGlyph extends Control:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	func _draw() -> void:
-		var r := 3.6
+		var r := 3.4
 		var spacing := 10.6
 		var start_x := (size.x - spacing * float(capacity - 1)) * 0.5
 		var cy := size.y * 0.5
@@ -62,10 +62,10 @@ class _SeatDotsGlyph extends Control:
 			var p := Vector2(start_x + float(i) * spacing, cy)
 			if i < occupied:
 				draw_circle(p, r, CrooksTheme.BRASS_GOLD)
-				draw_circle(p, r * 0.45, CrooksTheme.BRASS_HOT)
+				draw_circle(p, r * 0.42, CrooksTheme.BRASS_HOT)
 			else:
-				draw_circle(p, r, Color(CrooksTheme.INK_DEEP.r, CrooksTheme.INK_DEEP.g, CrooksTheme.INK_DEEP.b, 0.65))
-				draw_arc(p, r, 0.0, TAU, 16, Color(CrooksTheme.BRASS_DIM.r, CrooksTheme.BRASS_DIM.g, CrooksTheme.BRASS_DIM.b, 0.65), 1.2, true)
+				draw_circle(p, r, Color(CrooksTheme.INK_DEEP.r, CrooksTheme.INK_DEEP.g, CrooksTheme.INK_DEEP.b, 0.55))
+				draw_arc(p, r, 0.0, TAU, 16, Color(CrooksTheme.BRASS_DIM.r, CrooksTheme.BRASS_DIM.g, CrooksTheme.BRASS_DIM.b, 0.55), 1.2, true)
 
 ## Small live green beacon dot for footer stats
 class _LiveStatDot extends Control:
@@ -83,7 +83,7 @@ var _root_vbox: VBoxContainer
 var _back_btn: Button
 var _account_badge: AccountBadge
 
-# Left column (Public Rooms Ledger)
+# Left column (Public Tables Glass Card)
 var _filter_btns: Dictionary = {}  # id -> Button
 var _active_filter := "all"        # "all" | "lobby" | "standard" | "blitz" | "chaos"
 var _search_edit: LineEdit
@@ -131,23 +131,23 @@ func _ready() -> void:
 	set_rooms([], {"online_users": 0, "active_rooms": 0})
 
 func _build_ui() -> void:
-	# 1. Soft full-screen radial scrim (~0.55 alpha) so ledger reads clearly over wide 3D tavern
+	# 1. Soft dark obsidian velvet scrim (~0.72 alpha) over wide 3D tavern table
 	var scrim := TextureRect.new()
 	scrim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	scrim.mouse_filter = Control.MOUSE_FILTER_STOP
 	scrim.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	var grad := Gradient.new()
 	grad.colors = PackedColorArray([
-		Color(CrooksTheme.INK_DEEP.r, CrooksTheme.INK_DEEP.g, CrooksTheme.INK_DEEP.b, 0.48),
-		Color(CrooksTheme.INK_DEEP.r, CrooksTheme.INK_DEEP.g, CrooksTheme.INK_DEEP.b, 0.62),
-		Color(CrooksTheme.INK_DEEP.r, CrooksTheme.INK_DEEP.g, CrooksTheme.INK_DEEP.b, 0.80),
+		Color(CrooksTheme.INK_DEEP.r, CrooksTheme.INK_DEEP.g, CrooksTheme.INK_DEEP.b, 0.66),
+		Color(CrooksTheme.INK_DEEP.r, CrooksTheme.INK_DEEP.g, CrooksTheme.INK_DEEP.b, 0.72),
+		Color(CrooksTheme.INK_DEEP.r, CrooksTheme.INK_DEEP.g, CrooksTheme.INK_DEEP.b, 0.82),
 	])
-	grad.offsets = PackedFloat32Array([0.0, 0.58, 1.0])
+	grad.offsets = PackedFloat32Array([0.0, 0.56, 1.0])
 	var gtex := GradientTexture2D.new()
 	gtex.gradient = grad
 	gtex.fill = GradientTexture2D.FILL_RADIAL
-	gtex.fill_from = Vector2(0.5, 0.48)
-	gtex.fill_to = Vector2(1.08, 0.5)
+	gtex.fill_from = Vector2(0.5, 0.46)
+	gtex.fill_to = Vector2(1.06, 0.5)
 	gtex.width = 256
 	gtex.height = 192
 	scrim.texture = gtex
@@ -156,15 +156,15 @@ func _build_ui() -> void:
 	# 2. Padded Full-Screen Root VBox
 	var margin := MarginContainer.new()
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", 24)
-	margin.add_theme_constant_override("margin_right", 24)
-	margin.add_theme_constant_override("margin_top", 10)
-	margin.add_theme_constant_override("margin_bottom", 8)
+	margin.add_theme_constant_override("margin_left", 28)
+	margin.add_theme_constant_override("margin_right", 28)
+	margin.add_theme_constant_override("margin_top", 14)
+	margin.add_theme_constant_override("margin_bottom", 12)
 	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(margin)
 
 	_root_vbox = VBoxContainer.new()
-	_root_vbox.add_theme_constant_override("separation", 6)
+	_root_vbox.add_theme_constant_override("separation", 12)
 	_root_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	margin.add_child(_root_vbox)
 
@@ -173,50 +173,47 @@ func _build_ui() -> void:
 	_build_footer()
 
 func _build_top_bar() -> void:
+	# Borderless floating editorial top bar (no opaque rectangle!)
 	var bar := HBoxContainer.new()
-	bar.custom_minimum_size = Vector2(0, 44)
+	bar.custom_minimum_size = Vector2(0, 42)
 	bar.alignment = BoxContainer.ALIGNMENT_CENTER
-	bar.add_theme_constant_override("separation", 16)
+	bar.add_theme_constant_override("separation", 14)
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root_vbox.add_child(bar)
 
-	_back_btn = CrooksTheme.make_noir_button("← 返回大厅", 14, Vector2(148, 34), CrooksTheme.BRASS_DIM, "ESC")
-	_apply_compact_btn(_back_btn, CrooksTheme.BRASS_DIM, 10.0, 3.0)
+	_back_btn = CrooksTheme.make_ghost_button("← 返回大厅", 14, Vector2(104, 34), CrooksTheme.PARCHMENT)
 	_back_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_back_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_back_btn.pressed.connect(func() -> void:
 		ui_sfx.emit("click")
 		back_requested.emit()
 	)
 	bar.add_child(_back_btn)
 
-	var left_sp := Control.new()
-	left_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	left_sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bar.add_child(left_sp)
+	var vsep := ColorRect.new()
+	vsep.color = Color(CrooksTheme.BRASS_GOLD.r, CrooksTheme.BRASS_GOLD.g, CrooksTheme.BRASS_GOLD.b, 0.22)
+	vsep.custom_minimum_size = Vector2(1, 20)
+	vsep.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	vsep.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.add_child(vsep)
 
 	var title_group := HBoxContainer.new()
-	title_group.alignment = BoxContainer.ALIGNMENT_CENTER
+	title_group.alignment = BoxContainer.ALIGNMENT_BEGIN
 	title_group.add_theme_constant_override("separation", 10)
 	title_group.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bar.add_child(title_group)
 
-	var zh_lbl := CrooksTheme.make_label("联机酒馆广场", 24, CrooksTheme.BRASS_HOT, false, true)
+	var zh_lbl := CrooksTheme.make_label("联机酒馆广场", 22, CrooksTheme.PARCHMENT, false, true)
 	zh_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	title_group.add_child(zh_lbl)
 
-	var dia := CrooksTheme.ArtDecoDiamond.new(CrooksTheme.BRASS_GOLD, Vector2(8, 8))
-	dia.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	title_group.add_child(dia)
-
-	var en_lbl := CrooksTheme.make_label("TAVERN LOUNGE", 13, CrooksTheme.BRASS_GOLD, true, true)
+	var en_lbl := CrooksTheme.make_label("TAVERN LOUNGE", 11, Color(CrooksTheme.ASH_MUTED.r, CrooksTheme.ASH_MUTED.g, CrooksTheme.ASH_MUTED.b, 0.80), true, true)
 	en_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	title_group.add_child(en_lbl)
 
-	var right_sp := Control.new()
-	right_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	right_sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bar.add_child(right_sp)
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.add_child(spacer)
 
 	_account_badge = AccountBadge.new()
 	_account_badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -231,12 +228,12 @@ func _build_main_columns() -> void:
 	cols.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root_vbox.add_child(cols)
 
-	# --- LEFT 60%: Public Rooms Ledger (panel-ledger.png 9-Slice) ---
+	# --- LEFT 60%: Public Tables Glass Card ---
 	var ledger := PanelContainer.new()
 	ledger.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ledger.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	ledger.size_flags_stretch_ratio = 1.50
-	ledger.add_theme_stylebox_override("panel", CrooksTheme.make_ledger_panel_style(22.0, 16.0))
+	ledger.add_theme_stylebox_override("panel", CrooksTheme.make_glass_card_style(22.0, 18.0, true, 0.82))
 	cols.add_child(ledger)
 
 	var lv := VBoxContainer.new()
@@ -244,34 +241,48 @@ func _build_main_columns() -> void:
 	lv.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ledger.add_child(lv)
 
+	# Header Row 1: Title + Compact Search + Refresh Ghost Button
 	var l_head := HBoxContainer.new()
+	l_head.alignment = BoxContainer.ALIGNMENT_CENTER
 	l_head.add_theme_constant_override("separation", 10)
 	l_head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	lv.add_child(l_head)
 
-	var l_title := CrooksTheme.make_label("公开牌桌账本", 19, CrooksTheme.BRASS_HOT, false, true)
+	var l_title := CrooksTheme.make_label("公开牌桌", 16, CrooksTheme.BRASS_HOT, false, true)
 	l_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	l_head.add_child(l_title)
 
-	var l_sub := CrooksTheme.make_label("PUBLIC TABLES", 11, CrooksTheme.BRASS_GOLD, true, true)
+	var l_sub := CrooksTheme.make_label("PUBLIC TABLES", 10, Color(CrooksTheme.ASH_MUTED.r, CrooksTheme.ASH_MUTED.g, CrooksTheme.ASH_MUTED.b, 0.72), true, true)
 	l_sub.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	l_sub.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	l_head.add_child(l_sub)
 
-	_refresh_btn = CrooksTheme.make_noir_button("刷新", 13, Vector2(68, 30), CrooksTheme.BRASS_GOLD)
-	_apply_compact_btn(_refresh_btn, CrooksTheme.BRASS_GOLD, 10.0, 4.0)
-	_refresh_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	var head_sp := Control.new()
+	head_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head_sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	l_head.add_child(head_sp)
+
+	_search_edit = CrooksTheme.make_input_field("搜索房名 / 房主 / 房码", Vector2(180, 32), false, false)
+	_search_edit.custom_minimum_size = Vector2(196, 32)
+	_search_edit.text_submitted.connect(func(_t: String) -> void: _emit_refresh())
+	l_head.add_child(_search_edit)
+
+	_refresh_btn = CrooksTheme.make_ghost_button("刷新", 13, Vector2(64, 32), CrooksTheme.BRASS_GOLD)
 	_refresh_btn.pressed.connect(func() -> void:
 		ui_sfx.emit("click")
 		_emit_refresh()
 	)
 	l_head.add_child(_refresh_btn)
 
-	# Filter & Search Row
+	# Header Row 2: Minimalist Underline Filter Tabs over Hairline
+	var tabs_wrap := VBoxContainer.new()
+	tabs_wrap.add_theme_constant_override("separation", 0)
+	tabs_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lv.add_child(tabs_wrap)
+
 	var frow := HBoxContainer.new()
-	frow.add_theme_constant_override("separation", 6)
+	frow.add_theme_constant_override("separation", 18)
 	frow.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	lv.add_child(frow)
+	tabs_wrap.add_child(frow)
 
 	var filter_defs := [
 		["all", "全部"],
@@ -284,9 +295,7 @@ func _build_main_columns() -> void:
 	for pair in filter_defs:
 		var fid: String = str(pair[0])
 		var flbl: String = str(pair[1])
-		var fb := CrooksTheme.make_noir_button(flbl, 12, Vector2(56, 30), CrooksTheme.BRASS_DIM)
-		_apply_compact_btn(fb, CrooksTheme.BRASS_DIM, 8.0, 4.0)
-		fb.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		var fb := CrooksTheme.make_underline_tab(flbl, fid == "all", 14)
 		var cap_id: String = fid
 		fb.pressed.connect(func() -> void:
 			_set_filter(cap_id, true)
@@ -295,14 +304,11 @@ func _build_main_columns() -> void:
 		frow.add_child(fb)
 		_filter_btns[fid] = fb
 
-	_search_edit = CrooksTheme.make_input_field("搜索房名 / 房主 / 房码", Vector2(140, 30), false, false)
-	_search_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_search_edit.text_submitted.connect(func(_t: String) -> void: _emit_refresh())
-	frow.add_child(_search_edit)
-
-	var l_rule := CrooksTheme.make_fading_rule(CrooksTheme.BRASS_DIM, 420.0, 1.0, true, true, 0.45)
-	l_rule.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lv.add_child(l_rule)
+	var baseline := ColorRect.new()
+	baseline.color = Color(CrooksTheme.BRASS_GOLD.r, CrooksTheme.BRASS_GOLD.g, CrooksTheme.BRASS_GOLD.b, 0.14)
+	baseline.custom_minimum_size = Vector2(0, 1)
+	baseline.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tabs_wrap.add_child(baseline)
 
 	# Scrollable Public Room List + Empty State Stack
 	var list_holder := Control.new()
@@ -318,7 +324,7 @@ func _build_main_columns() -> void:
 
 	_rooms_list = VBoxContainer.new()
 	_rooms_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_rooms_list.add_theme_constant_override("separation", 8)
+	_rooms_list.add_theme_constant_override("separation", 2)
 	_rooms_list.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	scroll.add_child(_rooms_list)
 
@@ -333,60 +339,49 @@ func _build_main_columns() -> void:
 	ev.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_empty_state.add_child(ev)
 
-	var crest_tex := CrooksTheme.load_tex(CrooksTheme.TEX_LOGO_CREST)
-	if crest_tex != null:
-		var crest := TextureRect.new()
-		crest.texture = crest_tex
-		crest.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		crest.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		crest.custom_minimum_size = Vector2(56, 56)
-		crest.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		crest.modulate = Color(1.0, 1.0, 1.0, 0.55)
-		crest.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		ev.add_child(crest)
+	var e_rule := CrooksTheme.make_fading_rule(CrooksTheme.BRASS_GOLD, 96.0, 1.0, true, true, 0.40)
+	e_rule.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	ev.add_child(e_rule)
 
-	var e_title := CrooksTheme.make_label("今晚尚无公开牌桌开张", 17, CrooksTheme.BRASS_GOLD, false, true)
+	var e_title := CrooksTheme.make_label("暂无公开牌桌", 17, CrooksTheme.PARCHMENT, false, true)
 	e_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ev.add_child(e_title)
 
-	var e_sub := CrooksTheme.make_label("在右侧开设新牌桌，将 6 位房间码发给好友即可随时开黑。", 13, CrooksTheme.ASH_MUTED, false, false)
+	var e_sub := CrooksTheme.make_label("在右侧开设一张新牌桌，或输入朋友的 6 位房间码入座", 13, CrooksTheme.ASH_MUTED, false, false)
 	e_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ev.add_child(e_sub)
 
-	# --- RIGHT 40%: 2 Stacked Cards (Join by Code + Create Table) ---
+	# --- RIGHT 40%: 2 Stacked Glass Cards (14px separation) ---
 	var right_col := VBoxContainer.new()
 	right_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right_col.size_flags_stretch_ratio = 1.0
-	right_col.add_theme_constant_override("separation", 8)
+	right_col.add_theme_constant_override("separation", 14)
 	right_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cols.add_child(right_col)
 
 	_build_join_code_card(right_col)
 	_build_create_table_card(right_col)
 
-func _apply_compact_input(le: LineEdit) -> void:
-	for state in ["normal", "focus", "read_only"]:
-		var sb := CrooksTheme.make_input_style(state == "focus")
-		sb.content_margin_top = 2.0
-		sb.content_margin_bottom = 2.0
-		le.add_theme_stylebox_override(state, sb)
-
 func _build_join_code_card(parent: Control) -> void:
 	var card := PanelContainer.new()
-	card.add_theme_stylebox_override("panel", CrooksTheme.make_noir_panel_style(14.0, 7.0, CrooksTheme.BRASS_GOLD, 0.88))
+	card.add_theme_stylebox_override("panel", CrooksTheme.make_glass_card_style(20.0, 16.0, false, 0.82))
 	parent.add_child(card)
 
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 4)
+	v.add_theme_constant_override("separation", 10)
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(v)
 
 	var hdr := HBoxContainer.new()
 	hdr.add_theme_constant_override("separation", 8)
 	hdr.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hdr.add_child(CrooksTheme.make_label("房间码快速入桌", 15, CrooksTheme.BRASS_HOT, false, true))
-	var sub := CrooksTheme.make_label("JOIN BY CODE", 10, CrooksTheme.BRASS_GOLD, true, true)
+	hdr.add_child(CrooksTheme.make_label("输入 6 位房间码", 15, CrooksTheme.BRASS_HOT, false, true))
+	var hdr_sp := Control.new()
+	hdr_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hdr_sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hdr.add_child(hdr_sp)
+	var sub := CrooksTheme.make_label("QUICK JOIN", 10, Color(CrooksTheme.ASH_MUTED.r, CrooksTheme.ASH_MUTED.g, CrooksTheme.ASH_MUTED.b, 0.72), true, true)
 	sub.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	hdr.add_child(sub)
 	v.add_child(hdr)
@@ -396,19 +391,17 @@ func _build_join_code_card(parent: Control) -> void:
 	code_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(code_row)
 
-	_code_edit = CrooksTheme.make_input_field("例如 A7K9P2", Vector2(180, 34), true, false)
-	_apply_compact_input(_code_edit)
+	_code_edit = CrooksTheme.make_input_field("A7K-9P2", Vector2(180, 36), true, false)
 	_code_edit.max_length = 7
+	_code_edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_code_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_code_edit.add_theme_font_size_override("font_size", 17)
+	_code_edit.add_theme_font_size_override("font_size", 18)
 	_code_edit.add_theme_color_override("font_color", CrooksTheme.BRASS_HOT)
 	_code_edit.text_changed.connect(_on_code_text_changed)
 	_code_edit.text_submitted.connect(func(_t: String) -> void: _on_join_code_pressed())
 	code_row.add_child(_code_edit)
 
-	_paste_btn = CrooksTheme.make_noir_button("粘贴", 12, Vector2(64, 34), CrooksTheme.BRASS_DIM)
-	_apply_compact_btn(_paste_btn, CrooksTheme.BRASS_DIM, 10.0, 3.0)
-	_paste_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_paste_btn = CrooksTheme.make_ghost_button("粘贴", 13, Vector2(58, 36), CrooksTheme.ASH_MUTED)
 	_paste_btn.pressed.connect(_on_paste_code)
 	code_row.add_child(_paste_btn)
 
@@ -417,27 +410,24 @@ func _build_join_code_card(parent: Control) -> void:
 	pwd_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(pwd_row)
 
-	_join_pwd_edit = CrooksTheme.make_input_field("房间密码（无密码留空）", Vector2(150, 30), false, true)
-	_apply_compact_input(_join_pwd_edit)
+	_join_pwd_edit = CrooksTheme.make_input_field("房间密码（若无留空）", Vector2(140, 34), false, true)
 	_join_pwd_edit.max_length = 24
 	_join_pwd_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_join_pwd_edit.text_submitted.connect(func(_t: String) -> void: _on_join_code_pressed())
 	pwd_row.add_child(_join_pwd_edit)
 
-	_join_code_btn = CrooksTheme.make_noir_button("立即入桌", 13, Vector2(100, 30), CrooksTheme.FELT_SAFE)
-	_apply_compact_btn(_join_code_btn, CrooksTheme.FELT_SAFE, 10.0, 3.0)
-	_join_code_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_join_code_btn = CrooksTheme.make_ghost_button("立即入桌", 14, Vector2(96, 34), CrooksTheme.BRASS_GOLD)
 	_join_code_btn.pressed.connect(_on_join_code_pressed)
 	pwd_row.add_child(_join_code_btn)
 
 func _build_create_table_card(parent: Control) -> void:
 	var card := PanelContainer.new()
 	card.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	card.add_theme_stylebox_override("panel", CrooksTheme.make_noir_panel_style(14.0, 7.0, CrooksTheme.BRASS_GOLD, 0.88))
+	card.add_theme_stylebox_override("panel", CrooksTheme.make_glass_card_style(20.0, 16.0, true, 0.82))
 	parent.add_child(card)
 
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 4)
+	v.add_theme_constant_override("separation", 10)
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(v)
 
@@ -445,79 +435,95 @@ func _build_create_table_card(parent: Control) -> void:
 	hdr.add_theme_constant_override("separation", 8)
 	hdr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hdr.add_child(CrooksTheme.make_label("开设新牌桌", 15, CrooksTheme.BRASS_HOT, false, true))
-	var sub := CrooksTheme.make_label("HOST A TABLE", 10, CrooksTheme.BRASS_GOLD, true, true)
+	var hdr_sp := Control.new()
+	hdr_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hdr_sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hdr.add_child(hdr_sp)
+	var sub := CrooksTheme.make_label("HOST A TABLE", 10, Color(CrooksTheme.ASH_MUTED.r, CrooksTheme.ASH_MUTED.g, CrooksTheme.ASH_MUTED.b, 0.72), true, true)
 	sub.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	hdr.add_child(sub)
 	v.add_child(hdr)
 
-	var div := CrooksTheme.make_fading_rule(CrooksTheme.BRASS_DIM, 280.0, 1.0, true, true, 0.42)
-	div.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var div := ColorRect.new()
+	div.color = Color(CrooksTheme.BRASS_GOLD.r, CrooksTheme.BRASS_GOLD.g, CrooksTheme.BRASS_GOLD.b, 0.14)
+	div.custom_minimum_size = Vector2(0, 1)
+	div.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(div)
 
-	# Room Name
-	_room_name_edit = CrooksTheme.make_input_field("输入牌桌名称", Vector2(180, 30), false, false)
-	_apply_compact_input(_room_name_edit)
+	# Room Name (stacked clean field)
+	var name_blk := VBoxContainer.new()
+	name_blk.add_theme_constant_override("separation", 4)
+	name_blk.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	name_blk.add_child(CrooksTheme.make_label("牌桌名称", 12, CrooksTheme.ASH_MUTED, false, false))
+	_room_name_edit = CrooksTheme.make_input_field("输入牌桌名称", Vector2(180, 34), false, false)
 	_room_name_edit.max_length = 24
 	_room_name_edit.text = "老千的牌桌"
+	_room_name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_room_name_edit.text_changed.connect(func(_t: String) -> void: _room_name_user_edited = true)
-	v.add_child(_make_labeled_row("牌桌名", _room_name_edit))
+	name_blk.add_child(_room_name_edit)
+	v.add_child(name_blk)
 
-	# Visibility Toggle
-	var vis_row := HBoxContainer.new()
-	vis_row.add_theme_constant_override("separation", 8)
-	vis_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_vis_public_btn = CrooksTheme.make_noir_button("公开牌桌", 12, Vector2(96, 28), CrooksTheme.BRASS_HOT)
-	_vis_public_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_vis_public_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	# Compact row: Visibility toggle pills (公开 / 私密) + optional Password
+	var vis_pwd_blk := VBoxContainer.new()
+	vis_pwd_blk.add_theme_constant_override("separation", 4)
+	vis_pwd_blk.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vis_pwd_blk.add_child(CrooksTheme.make_label("可见性与密码", 12, CrooksTheme.ASH_MUTED, false, false))
+
+	var vis_pwd_row := HBoxContainer.new()
+	vis_pwd_row.add_theme_constant_override("separation", 8)
+	vis_pwd_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	_vis_public_btn = _make_pill_toggle("公开", Vector2(62, 34))
 	_vis_public_btn.pressed.connect(func() -> void: _set_create_visibility(true, true))
-	vis_row.add_child(_vis_public_btn)
+	vis_pwd_row.add_child(_vis_public_btn)
 
-	_vis_private_btn = CrooksTheme.make_noir_button("仅限房码", 12, Vector2(96, 28), CrooksTheme.BRASS_DIM)
-	_vis_private_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_vis_private_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_vis_private_btn = _make_pill_toggle("私密", Vector2(62, 34))
 	_vis_private_btn.pressed.connect(func() -> void: _set_create_visibility(false, true))
-	vis_row.add_child(_vis_private_btn)
-	v.add_child(_make_labeled_row("可见性", vis_row))
+	vis_pwd_row.add_child(_vis_private_btn)
 
-	# Optional Password
-	_create_pwd_edit = CrooksTheme.make_input_field("留空则无需密码", Vector2(180, 30), false, true)
-	_apply_compact_input(_create_pwd_edit)
+	_create_pwd_edit = CrooksTheme.make_input_field("密码（选填）", Vector2(110, 34), false, true)
 	_create_pwd_edit.max_length = 24
-	v.add_child(_make_labeled_row("入桌密码", _create_pwd_edit))
+	_create_pwd_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vis_pwd_row.add_child(_create_pwd_edit)
 
-	# 3 Rule Preset Pills
+	vis_pwd_blk.add_child(vis_pwd_row)
+	v.add_child(vis_pwd_blk)
+
+	# 3 Clean Rule Preset Pills
+	var preset_blk := VBoxContainer.new()
+	preset_blk.add_theme_constant_override("separation", 4)
+	preset_blk.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	preset_blk.add_child(CrooksTheme.make_label("赌桌规则", 12, CrooksTheme.ASH_MUTED, false, false))
+
 	var p_row := HBoxContainer.new()
-	p_row.add_theme_constant_override("separation", 6)
+	p_row.add_theme_constant_override("separation", 8)
 	p_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_create_preset_btns.clear()
 	for pid in ["standard", "blitz", "chaos"]:
-		var pb := CrooksTheme.make_noir_button(str(PRESET_LABELS[pid]), 12, Vector2(76, 28), CrooksTheme.BRASS_DIM)
+		var pb := _make_pill_toggle(str(PRESET_LABELS[pid]), Vector2(82, 34))
 		pb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		pb.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		var cap_pid: String = pid
 		pb.pressed.connect(func() -> void: _set_create_preset(cap_pid, true))
 		p_row.add_child(pb)
 		_create_preset_btns[pid] = pb
-	v.add_child(_make_labeled_row("赌桌模式", p_row))
+	preset_blk.add_child(p_row)
+	v.add_child(preset_blk)
 
 	var sp := Control.new()
 	sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(sp)
 
-	var cta_wrap := CenterContainer.new()
-	cta_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	v.add_child(cta_wrap)
-
-	_create_cta_btn = CrooksTheme.make_primary_brass_cta("创建牌桌", Vector2(232, 40))
-	for st in ["normal", "hover", "focus", "pressed", "disabled"]:
-		_create_cta_btn.add_theme_stylebox_override(st, CrooksTheme.make_brass_button_style(st, CrooksTheme.BRASS_HOT if (st == "hover" or st == "focus") else CrooksTheme.BRASS_GOLD, 24.0, 4.0))
+	# Full-width solid burnished antique-gold CTA (NO make_brass_button_style override!)
+	_create_cta_btn = CrooksTheme.make_primary_brass_cta("创建牌桌", Vector2(220, 42))
+	_create_cta_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_create_cta_btn.pressed.connect(_on_create_pressed)
-	cta_wrap.add_child(_create_cta_btn)
+	v.add_child(_create_cta_btn)
 
 func _build_footer() -> void:
+	# Clean borderless footer
 	var footer := HBoxContainer.new()
-	footer.custom_minimum_size = Vector2(0, 26)
+	footer.custom_minimum_size = Vector2(0, 24)
 	footer.alignment = BoxContainer.ALIGNMENT_CENTER
 	footer.add_theme_constant_override("separation", 10)
 	footer.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -525,7 +531,7 @@ func _build_footer() -> void:
 
 	footer.add_child(_LiveStatDot.new())
 
-	_stats_lbl = CrooksTheme.make_label("在线酒客 0 · 活跃牌桌 0", 12, CrooksTheme.ASH_MUTED, false, false)
+	_stats_lbl = CrooksTheme.make_label("在线酒客 0 · 活跃牌桌 0", 12, Color(CrooksTheme.ASH_MUTED.r, CrooksTheme.ASH_MUTED.g, CrooksTheme.ASH_MUTED.b, 0.82), false, false)
 	_stats_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	footer.add_child(_stats_lbl)
 
@@ -552,7 +558,7 @@ func _build_footer() -> void:
 	_lan_link_btn.add_theme_stylebox_override("pressed", empty_link_sb)
 	_lan_link_btn.add_theme_font_override("font", CrooksTheme.zh_regular())
 	_lan_link_btn.add_theme_font_size_override("font_size", 12)
-	_lan_link_btn.add_theme_color_override("font_color", Color(CrooksTheme.ASH_MUTED.r, CrooksTheme.ASH_MUTED.g, CrooksTheme.ASH_MUTED.b, 0.72))
+	_lan_link_btn.add_theme_color_override("font_color", Color(CrooksTheme.ASH_MUTED.r, CrooksTheme.ASH_MUTED.g, CrooksTheme.ASH_MUTED.b, 0.70))
 	_lan_link_btn.add_theme_color_override("font_hover_color", CrooksTheme.BRASS_GOLD)
 	_lan_link_btn.add_theme_color_override("font_focus_color", CrooksTheme.BRASS_GOLD)
 	_lan_link_btn.pressed.connect(func() -> void:
@@ -561,25 +567,46 @@ func _build_footer() -> void:
 	)
 	footer.add_child(_lan_link_btn)
 
-func _make_labeled_row(cap: String, ctrl: Control) -> HBoxContainer:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var lbl := CrooksTheme.make_label(cap, 12, CrooksTheme.ASH_MUTED, false, true)
-	lbl.custom_minimum_size = Vector2(56, 0)
-	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	row.add_child(lbl)
-	ctrl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(ctrl)
-	return row
+func _make_pill_toggle(label_txt: String, min_size: Vector2) -> Button:
+	var b := Button.new()
+	b.text = label_txt
+	b.focus_mode = Control.FOCUS_ALL
+	b.custom_minimum_size = min_size
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	b.add_theme_font_override("font", CrooksTheme.zh_bold())
+	b.add_theme_font_size_override("font_size", 13)
+	_style_pill_toggle(b, false)
+	return b
 
-func _apply_compact_btn(btn: Button, accent: Color, pad_x: float, pad_y: float, focused := false) -> void:
-	btn.add_theme_stylebox_override("normal", CrooksTheme.make_noir_button_style("focus" if focused else "normal", accent, pad_x, pad_y))
-	btn.add_theme_stylebox_override("hover", CrooksTheme.make_noir_button_style("hover", accent, pad_x, pad_y))
-	btn.add_theme_stylebox_override("focus", CrooksTheme.make_noir_button_style("focus", accent, pad_x, pad_y))
-	btn.add_theme_stylebox_override("pressed", CrooksTheme.make_noir_button_style("pressed", accent, pad_x, pad_y))
-	btn.add_theme_stylebox_override("disabled", CrooksTheme.make_noir_button_style("disabled", CrooksTheme.BRASS_DIM, pad_x, pad_y))
+func _make_pill_box(active: bool, hover: bool) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.set_corner_radius_all(6)
+	sb.set_border_width_all(1)
+	sb.content_margin_left = 10.0
+	sb.content_margin_right = 10.0
+	sb.content_margin_top = 4.0
+	sb.content_margin_bottom = 4.0
+	if active:
+		sb.bg_color = Color(CrooksTheme.BRASS_GOLD.r, CrooksTheme.BRASS_GOLD.g, CrooksTheme.BRASS_GOLD.b, 0.18 if not hover else 0.24)
+		sb.border_color = Color(CrooksTheme.BRASS_GOLD.r, CrooksTheme.BRASS_GOLD.g, CrooksTheme.BRASS_GOLD.b, 0.78)
+	elif hover:
+		sb.bg_color = Color(1.0, 0.941, 0.831, 0.08)
+		sb.border_color = Color(CrooksTheme.BRASS_GOLD.r, CrooksTheme.BRASS_GOLD.g, CrooksTheme.BRASS_GOLD.b, 0.36)
+	else:
+		sb.bg_color = Color(1.0, 0.941, 0.831, 0.03)
+		sb.border_color = Color(CrooksTheme.BRASS_GOLD.r, CrooksTheme.BRASS_GOLD.g, CrooksTheme.BRASS_GOLD.b, 0.16)
+	return sb
+
+func _style_pill_toggle(btn: Button, active: bool) -> void:
+	if btn == null:
+		return
+	btn.add_theme_stylebox_override("normal", _make_pill_box(active, false))
+	btn.add_theme_stylebox_override("hover", _make_pill_box(active, true))
+	btn.add_theme_stylebox_override("focus", _make_pill_box(active, true))
+	btn.add_theme_stylebox_override("pressed", _make_pill_box(true, true))
+	btn.add_theme_color_override("font_color", CrooksTheme.BRASS_HOT if active else CrooksTheme.ASH_MUTED)
+	btn.add_theme_color_override("font_hover_color", CrooksTheme.BRASS_HOT if active else CrooksTheme.PARCHMENT)
+	btn.add_theme_color_override("font_focus_color", CrooksTheme.BRASS_HOT if active else CrooksTheme.PARCHMENT)
 
 func _set_filter(fid: String, play_sfx: bool) -> void:
 	_active_filter = fid
@@ -588,18 +615,14 @@ func _set_filter(fid: String, play_sfx: bool) -> void:
 	for raw_key in _filter_btns.keys():
 		var k: String = str(raw_key)
 		var btn: Button = _filter_btns[k]
-		var sel: bool = (k == _active_filter)
-		_apply_compact_btn(btn, CrooksTheme.BRASS_HOT if sel else CrooksTheme.BRASS_DIM, 8.0, 4.0, sel)
-		btn.add_theme_color_override("font_color", CrooksTheme.BRASS_HOT if sel else CrooksTheme.ASH_MUTED)
+		CrooksTheme.set_underline_tab_active(btn, k == _active_filter)
 
 func _set_create_visibility(is_public: bool, play_sfx: bool) -> void:
 	_create_is_public = is_public
 	if play_sfx:
 		ui_sfx.emit("click")
-	_apply_compact_btn(_vis_public_btn, CrooksTheme.BRASS_HOT if is_public else CrooksTheme.BRASS_DIM, 8.0, 2.0, is_public)
-	_apply_compact_btn(_vis_private_btn, CrooksTheme.BRASS_HOT if not is_public else CrooksTheme.BRASS_DIM, 8.0, 2.0, not is_public)
-	_vis_public_btn.add_theme_color_override("font_color", CrooksTheme.BRASS_HOT if is_public else CrooksTheme.ASH_MUTED)
-	_vis_private_btn.add_theme_color_override("font_color", CrooksTheme.BRASS_HOT if not is_public else CrooksTheme.ASH_MUTED)
+	_style_pill_toggle(_vis_public_btn, is_public)
+	_style_pill_toggle(_vis_private_btn, not is_public)
 
 func _set_create_preset(preset_id: String, play_sfx: bool) -> void:
 	if not PRESET_LABELS.has(preset_id):
@@ -610,9 +633,7 @@ func _set_create_preset(preset_id: String, play_sfx: bool) -> void:
 	for raw_k in _create_preset_btns.keys():
 		var k: String = str(raw_k)
 		var pb: Button = _create_preset_btns[k]
-		var sel: bool = (k == _create_preset)
-		_apply_compact_btn(pb, CrooksTheme.BRASS_HOT if sel else CrooksTheme.BRASS_DIM, 6.0, 2.0, sel)
-		pb.add_theme_color_override("font_color", CrooksTheme.BRASS_HOT if sel else CrooksTheme.ASH_MUTED)
+		_style_pill_toggle(pb, k == _create_preset)
 
 func _build_filters_dict() -> Dictionary:
 	var status := "all"
@@ -678,6 +699,35 @@ func _on_create_pressed() -> void:
 		"preset": _create_preset,
 	})
 
+func _make_room_row_style(hovered: bool, dim: bool) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	if hovered and not dim:
+		sb.bg_color = Color(0.878, 0.706, 0.353, 0.10)
+		sb.border_color = Color(CrooksTheme.BRASS_GOLD.r, CrooksTheme.BRASS_GOLD.g, CrooksTheme.BRASS_GOLD.b, 0.34)
+	else:
+		sb.bg_color = Color(1.0, 0.941, 0.831, 0.015 if dim else 0.03)
+		sb.border_color = Color(CrooksTheme.BRASS_GOLD.r, CrooksTheme.BRASS_GOLD.g, CrooksTheme.BRASS_GOLD.b, 0.10)
+	sb.border_width_bottom = 1
+	sb.corner_radius_top_left = 4
+	sb.corner_radius_top_right = 4
+	sb.content_margin_left = 12.0
+	sb.content_margin_right = 12.0
+	sb.content_margin_top = 10.0
+	sb.content_margin_bottom = 10.0
+	return sb
+
+func _make_subtle_preset_style(accented: bool) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(CrooksTheme.BRASS_GOLD.r, CrooksTheme.BRASS_GOLD.g, CrooksTheme.BRASS_GOLD.b, 0.11 if accented else 0.05)
+	sb.border_color = Color(CrooksTheme.BRASS_GOLD.r, CrooksTheme.BRASS_GOLD.g, CrooksTheme.BRASS_GOLD.b, 0.28 if accented else 0.15)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(4)
+	sb.content_margin_left = 8.0
+	sb.content_margin_right = 8.0
+	sb.content_margin_top = 2.0
+	sb.content_margin_bottom = 2.0
+	return sb
+
 func _make_room_row_card(room: Dictionary) -> PanelContainer:
 	var code: String = str(room.get("code", "")).strip_edges().to_upper()
 	var rname: String = str(room.get("name", "酒馆牌桌")).strip_edges()
@@ -692,77 +742,71 @@ func _make_room_row_card(room: Dictionary) -> PanelContainer:
 	var max_p: int = maxi(1, int(room.get("max_players", 4)))
 	var can_join: bool = (status == "lobby") and (pcount < max_p)
 
-	var card := PanelContainer.new()
-	card.add_theme_stylebox_override(
-		"panel",
-		CrooksTheme.make_noir_panel_style(14.0, 9.0, CrooksTheme.BRASS_GOLD if can_join else CrooksTheme.BRASS_DIM, 0.80 if can_join else 0.52)
+	var row := PanelContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_PASS
+	var norm_sb := _make_room_row_style(false, not can_join)
+	var hov_sb := _make_room_row_style(true, not can_join)
+	row.add_theme_stylebox_override("panel", norm_sb)
+	row.mouse_entered.connect(func() -> void:
+		if can_join:
+			row.add_theme_stylebox_override("panel", hov_sb)
+	)
+	row.mouse_exited.connect(func() -> void:
+		row.add_theme_stylebox_override("panel", norm_sb)
 	)
 
 	var hbox := HBoxContainer.new()
 	hbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	hbox.add_theme_constant_override("separation", 10)
+	hbox.add_theme_constant_override("separation", 12)
 	hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card.add_child(hbox)
+	row.add_child(hbox)
 
-	# Room Name + Host Nickname
+	# Room Name (15px parchment bold) + Host Nickname (12px muted)
 	var info := VBoxContainer.new()
 	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	info.add_theme_constant_override("separation", 2)
 	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hbox.add_child(info)
 
-	var title_row := HBoxContainer.new()
-	title_row.add_theme_constant_override("separation", 6)
-	title_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	info.add_child(title_row)
-
-	var name_lbl := CrooksTheme.make_label(rname, 15, CrooksTheme.BRASS_HOT if can_join else CrooksTheme.ASH_MUTED, false, true)
+	var name_lbl := CrooksTheme.make_label(rname, 15, CrooksTheme.PARCHMENT if can_join else CrooksTheme.ASH_MUTED, false, true)
 	name_lbl.clip_text = true
 	name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title_row.add_child(name_lbl)
+	info.add_child(name_lbl)
 
-	var sub_lbl := CrooksTheme.make_label("房主 · %s" % host_nick, 12, CrooksTheme.ASH_MUTED, false, false)
+	var sub_lbl := CrooksTheme.make_label("房主 · %s" % host_nick, 12, Color(CrooksTheme.ASH_MUTED.r, CrooksTheme.ASH_MUTED.g, CrooksTheme.ASH_MUTED.b, 0.85), false, false)
 	sub_lbl.clip_text = true
 	info.add_child(sub_lbl)
 
-	# Preset Pill
+	# Subtle Translucent Preset Pill
 	var p_pill := PanelContainer.new()
 	p_pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	p_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	p_pill.add_theme_stylebox_override("panel", CrooksTheme.make_badge_pill_style(CrooksTheme.BRASS_GOLD if preset != "standard" else CrooksTheme.BRASS_DIM))
-	p_pill.add_child(CrooksTheme.make_label(preset_lbl, 11, CrooksTheme.BRASS_HOT if preset != "standard" else CrooksTheme.PARCHMENT, false, true))
+	p_pill.add_theme_stylebox_override("panel", _make_subtle_preset_style(preset != "standard"))
+	p_pill.add_child(CrooksTheme.make_label(preset_lbl, 11, CrooksTheme.BRASS_HOT if preset != "standard" else CrooksTheme.ASH_MUTED, false, true))
 	hbox.add_child(p_pill)
 
-	# Optional Lock Badge
-	if has_pwd:
-		var lock_pill := PanelContainer.new()
-		lock_pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		lock_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		lock_pill.add_theme_stylebox_override("panel", CrooksTheme.make_badge_pill_style(CrooksTheme.BRASS_GOLD))
-		var lr := HBoxContainer.new()
-		lr.add_theme_constant_override("separation", 4)
-		lr.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		lr.add_child(_LockGlyph.new())
-		lr.add_child(CrooksTheme.make_label("密码", 10, CrooksTheme.BRASS_HOT, false, true))
-		lock_pill.add_child(lr)
-		hbox.add_child(lock_pill)
-
-	# Player Count Dots + Cinzel X/4
-	var occ_box := VBoxContainer.new()
+	# Occupancy Dots + Cinzel X/4
+	var occ_box := HBoxContainer.new()
 	occ_box.alignment = BoxContainer.ALIGNMENT_CENTER
-	occ_box.add_theme_constant_override("separation", 2)
+	occ_box.add_theme_constant_override("separation", 6)
 	occ_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var cnt_lbl := CrooksTheme.make_label("%d/%d" % [pcount, max_p], 13, CrooksTheme.BRASS_HOT if can_join else CrooksTheme.ASH_MUTED, true, true)
-	cnt_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	occ_box.add_child(cnt_lbl)
 	occ_box.add_child(_SeatDotsGlyph.new(pcount, max_p))
+	var cnt_lbl := CrooksTheme.make_label("%d/%d" % [pcount, max_p], 13, CrooksTheme.BRASS_HOT if can_join else CrooksTheme.ASH_MUTED, true, true)
+	cnt_lbl.custom_minimum_size = Vector2(30, 0)
+	cnt_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	occ_box.add_child(cnt_lbl)
 	hbox.add_child(occ_box)
 
-	# Join Button
-	var join_btn := CrooksTheme.make_noir_button("加入" if can_join else ("满员" if pcount >= max_p else "局中"), 13, Vector2(68, 32), CrooksTheme.FELT_SAFE if can_join else CrooksTheme.BRASS_DIM)
-	_apply_compact_btn(join_btn, CrooksTheme.FELT_SAFE if can_join else CrooksTheme.BRASS_DIM, 10.0, 4.0)
+	# Lock Icon if Password Protected (sleek inline glyph, zero chunky box!)
+	if has_pwd:
+		var lock_ic := _LockGlyph.new()
+		lock_ic.tooltip_text = "需要房间密码"
+		hbox.add_child(lock_ic)
+
+	# Sleek Ghost Join Button
+	var join_txt := "加入" if can_join else ("满员" if pcount >= max_p else "局中")
+	var join_btn := CrooksTheme.make_ghost_button(join_txt, 13, Vector2(68, 30), CrooksTheme.BRASS_GOLD if can_join else CrooksTheme.ASH_MUTED)
 	join_btn.disabled = (not can_join) or _busy
-	join_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if can_join else Control.CURSOR_ARROW
 	var cap_code: String = code
 	var cap_pwd: bool = has_pwd
 	join_btn.pressed.connect(func() -> void:
@@ -778,7 +822,7 @@ func _make_room_row_card(room: Dictionary) -> PanelContainer:
 	)
 	hbox.add_child(join_btn)
 
-	return card
+	return row
 
 # --- Public API ---
 
