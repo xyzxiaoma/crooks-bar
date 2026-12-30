@@ -399,6 +399,18 @@ func show_result(won: bool, winner_name: String, night: int, human: Dictionary, 
 	_apply_network_mode_ui()
 	_focus_primary_button()
 
+func show_screen(animate := true) -> void:
+	if animate and is_inside_tree():
+		CrooksTheme.animate_overlay(self, true, _sheet, 14.0)
+	else:
+		visible = true
+		modulate.a = 1.0
+	_apply_network_mode_ui()
+	_focus_primary_button()
+
+func hide_screen(animate := true) -> void:
+	hide_overlay(animate)
+
 func hide_overlay(animate := true) -> void:
 	_stop_glow_tween()
 	_stop_wait_tween()

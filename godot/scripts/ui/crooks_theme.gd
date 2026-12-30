@@ -893,6 +893,7 @@ static func make_brass_button(text: String, font_size := 18, min_size := Vector2
 	b.text = text
 	b.focus_mode = Control.FOCUS_ALL
 	b.custom_minimum_size = min_size
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	b.add_theme_font_override("font", zh_bold())
 	b.add_theme_font_size_override("font_size", font_size)
 	b.add_theme_color_override("font_color", PARCHMENT)
@@ -905,6 +906,143 @@ static func make_brass_button(text: String, font_size := 18, min_size := Vector2
 	b.add_theme_stylebox_override("pressed", make_brass_button_style("pressed", accent))
 	b.add_theme_stylebox_override("disabled", make_brass_button_style("disabled", accent))
 	return b
+
+## Bespoke carved-brass primary hero CTA using button-brass.png 9-Slice + warm BRASS_HOT highlight
+static func make_primary_brass_cta(text: String, min_size := Vector2(220, 48)) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.focus_mode = Control.FOCUS_ALL
+	b.custom_minimum_size = min_size
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	b.add_theme_font_override("font", zh_bold())
+	b.add_theme_font_size_override("font_size", 18)
+	b.add_theme_color_override("font_color", BRASS_HOT)
+	b.add_theme_color_override("font_hover_color", Color(1.0, 0.96, 0.82))
+	b.add_theme_color_override("font_focus_color", Color(1.0, 0.96, 0.82))
+	b.add_theme_color_override("font_pressed_color", PARCHMENT)
+	b.add_theme_color_override("font_disabled_color", Color(ASH_MUTED.r, ASH_MUTED.g, ASH_MUTED.b, 0.52))
+	b.add_theme_color_override("font_shadow_color", Color(INK_DEEP.r, INK_DEEP.g, INK_DEEP.b, 0.92))
+	b.add_theme_constant_override("shadow_offset_x", 1)
+	b.add_theme_constant_override("shadow_offset_y", 2)
+	b.add_theme_stylebox_override("normal", make_brass_button_style("normal", BRASS_GOLD, 28.0, 9.0))
+	b.add_theme_stylebox_override("hover", make_brass_button_style("hover", BRASS_HOT, 28.0, 9.0))
+	b.add_theme_stylebox_override("focus", make_brass_button_style("focus", BRASS_HOT, 28.0, 9.0))
+	b.add_theme_stylebox_override("pressed", make_brass_button_style("pressed", BRASS_GOLD, 28.0, 9.0))
+	b.add_theme_stylebox_override("disabled", make_brass_button_style("disabled", BRASS_DIM, 28.0, 9.0))
+	return b
+
+## Clean 9-Slice Victorian brass-and-wood ledger frame using panel-ledger.png
+static func make_ledger_panel_style(pad_x := 22.0, pad_y := 18.0) -> StyleBoxTexture:
+	var sb := StyleBoxTexture.new()
+	var tex := load_tex(TEX_PANEL_LEDGER)
+	if tex != null:
+		sb.texture = tex
+	sb.texture_margin_left = 56.0
+	sb.texture_margin_right = 56.0
+	sb.texture_margin_top = 50.0
+	sb.texture_margin_bottom = 50.0
+	sb.axis_stretch_horizontal = StyleBoxTexture.AXIS_STRETCH_MODE_STRETCH
+	sb.axis_stretch_vertical = StyleBoxTexture.AXIS_STRETCH_MODE_STRETCH
+	sb.content_margin_left = maxf(pad_x + 12.0, 32.0)
+	sb.content_margin_right = maxf(pad_x + 12.0, 32.0)
+	sb.content_margin_top = maxf(pad_y + 8.0, 24.0)
+	sb.content_margin_bottom = maxf(pad_y + 8.0, 24.0)
+	return sb
+
+## Framed character portrait card mounting res://assets/characters/<char_id>.jpg
+static func make_portrait_frame(char_id: String, size := Vector2(64, 68), selected := false) -> Control:
+	var frame := PanelContainer.new()
+	frame.custom_minimum_size = size
+	frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.add_theme_stylebox_override("panel", _make_portrait_frame_style(selected))
+
+	var tex_rect := TextureRect.new()
+	tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tex_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	tex_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tex_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var cid: String = char_id if not char_id.is_empty() else "deadpan-shiba"
+	var portrait_path := "res://assets/characters/%s.jpg" % cid
+	var tex := load_tex(portrait_path)
+	if tex == null:
+		tex = load_tex("res://assets/characters/deadpan-shiba.jpg")
+	tex_rect.texture = tex
+	frame.add_child(tex_rect)
+
+	frame.set_meta("_portrait_tex", tex_rect)
+	frame.set_meta("_char_id", cid)
+	return frame
+
+static func _make_portrait_frame_style(selected := false) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = WOOD_DARK
+	sb.border_color = BRASS_HOT if selected else Color(BRASS_DIM.r, BRASS_DIM.g, BRASS_DIM.b, 0.85)
+	sb.set_border_width_all(2 if selected else 1)
+	sb.set_corner_radius_all(4)
+	sb.set_content_margin_all(2.0)
+	if selected:
+		sb.shadow_color = Color(BRASS_GOLD.r * 0.55, BRASS_GOLD.g * 0.42, BRASS_GOLD.b * 0.16, 0.65)
+		sb.shadow_size = 8
+		sb.shadow_offset = Vector2(0, 2)
+	else:
+		sb.shadow_color = Color(INK_DEEP.r, INK_DEEP.g, INK_DEEP.b, 0.55)
+		sb.shadow_size = 4
+		sb.shadow_offset = Vector2(0, 2)
+	return sb
+
+static func update_portrait_frame(frame: Control, char_id: String, selected := false) -> void:
+	if frame == null:
+		return
+	if frame is PanelContainer:
+		(frame as PanelContainer).add_theme_stylebox_override("panel", _make_portrait_frame_style(selected))
+	if frame.has_meta("_portrait_tex"):
+		var tex_rect: TextureRect = frame.get_meta("_portrait_tex")
+		if tex_rect != null:
+			var cid: String = char_id if not char_id.is_empty() else "deadpan-shiba"
+			var tex := load_tex("res://assets/characters/%s.jpg" % cid)
+			if tex == null:
+				tex = load_tex("res://assets/characters/deadpan-shiba.jpg")
+			tex_rect.texture = tex
+			frame.set_meta("_char_id", cid)
+
+## Formats a 6-character room code cleanly for Cinzel display ("A7K9P2" -> "A7K-9P2")
+static func format_room_code(code: String) -> String:
+	var cleaned := code.strip_edges().to_upper().replace("-", "").replace(" ", "")
+	if cleaned.length() == 6:
+		return cleaned.substr(0, 3) + "-" + cleaned.substr(3, 3)
+	return cleaned
+
+## Tactile obsidian-and-brass input field style for Login / LobbyHub / LAN dialog
+static func make_input_style(focused := false) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(INK_DEEP.r * 1.10, INK_DEEP.g * 1.08, INK_DEEP.b * 1.05, 0.90)
+	sb.border_color = BRASS_HOT if focused else Color(BRASS_DIM.r, BRASS_DIM.g, BRASS_DIM.b, 0.68)
+	sb.set_border_width_all(1)
+	sb.border_width_bottom = 2 if focused else 1
+	sb.set_corner_radius_all(4)
+	sb.content_margin_left = 11.0
+	sb.content_margin_right = 11.0
+	sb.content_margin_top = 6.0
+	sb.content_margin_bottom = 6.0
+	return sb
+
+static func make_input_field(placeholder: String, min_size := Vector2(200, 36), use_num_font := false, secret := false) -> LineEdit:
+	var le := LineEdit.new()
+	le.placeholder_text = placeholder
+	le.custom_minimum_size = min_size
+	le.secret = secret
+	le.focus_mode = Control.FOCUS_ALL
+	le.add_theme_font_override("font", display_num() if use_num_font else zh_regular())
+	le.add_theme_font_size_override("font_size", 15 if use_num_font else 14)
+	le.add_theme_color_override("font_color", PARCHMENT)
+	le.add_theme_color_override("font_placeholder_color", Color(ASH_MUTED.r, ASH_MUTED.g, ASH_MUTED.b, 0.56))
+	le.add_theme_color_override("caret_color", BRASS_HOT)
+	le.add_theme_color_override("selection_color", Color(BRASS_GOLD.r, BRASS_GOLD.g, BRASS_GOLD.b, 0.35))
+	le.add_theme_stylebox_override("normal", make_input_style(false))
+	le.add_theme_stylebox_override("focus", make_input_style(true))
+	le.add_theme_stylebox_override("read_only", make_input_style(false))
+	return le
 
 static func make_keycap_row(key_txt: String, action_txt: String, accent: Color = BRASS_GOLD, highlight := false, compact := false) -> Dictionary:
 	var row := HBoxContainer.new()
@@ -959,12 +1097,12 @@ static func animate_overlay(root_node: Control, show: bool, slide_node: Control 
 		if prev != null and prev.is_valid():
 			prev.kill()
 
-	# Never overwrite position:y on a direct child of CenterContainer or bottom-anchored auto-grow docks!
-	var in_center_container := slide_node != null and slide_node.get_parent() is CenterContainer
+	# Never overwrite position:y on a direct child of a Container or bottom-anchored auto-grow docks!
+	var in_container := slide_node != null and slide_node.get_parent() is Container
 	var is_bottom_anchored := slide_node != null and slide_node.anchor_bottom >= 0.99 and slide_node.anchor_top >= 0.99
 	var target: Control = slide_node if slide_node != null else root_node
 	var base_y := 0.0
-	if not in_center_container and not is_bottom_anchored:
+	if not in_container and not is_bottom_anchored:
 		base_y = target.get_meta("_base_y") if target.has_meta("_base_y") else target.position.y
 		target.set_meta("_base_y", base_y)
 
@@ -973,9 +1111,9 @@ static func animate_overlay(root_node: Control, show: bool, slide_node: Control 
 	if show:
 		root_node.visible = true
 		root_node.modulate.a = 0.0
-		if in_center_container:
+		if in_container:
 			target.pivot_offset = target.size * 0.5
-			target.scale = Vector2(0.95, 0.95)
+			target.scale = Vector2(0.96, 0.96)
 			tw.tween_property(target, "scale", Vector2.ONE, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 		elif is_bottom_anchored:
 			target.pivot_offset = Vector2(target.size.x * 0.5, target.size.y)
@@ -987,14 +1125,14 @@ static func animate_overlay(root_node: Control, show: bool, slide_node: Control 
 		tw.tween_property(root_node, "modulate:a", 1.0, 0.20).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	else:
 		tw.tween_property(root_node, "modulate:a", 0.0, 0.14).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
-		if in_center_container or is_bottom_anchored:
+		if in_container or is_bottom_anchored:
 			target.pivot_offset = target.size * 0.5
 			tw.tween_property(target, "scale", Vector2(0.97, 0.97), 0.14).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
 		elif slide_node != null:
 			tw.tween_property(target, "position:y", base_y + slide_px * 0.6, 0.14).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
 		tw.chain().tween_callback(func() -> void:
 			root_node.visible = false
-			if in_center_container or is_bottom_anchored:
+			if in_container or is_bottom_anchored:
 				target.scale = Vector2.ONE
 			elif slide_node != null:
 				target.position.y = base_y
