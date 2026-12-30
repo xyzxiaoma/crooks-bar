@@ -42,21 +42,48 @@ const SEATED_REST_WRIST := {
 	"deadpan-shiba": Vector3(0.310, 0.942, 0.310),
 }
 
-# Liar's Bar-Style Standing Character Lineup Stage (Title Screen)
-const LINEUP_CAM_POS := Vector3(0.0, 1.04, 3.56)
-const LINEUP_CAM_TARGET := Vector3(0.0, 0.80, -0.24)
-const LINEUP_CAM_FOV := 44.0
+enum StagePreset {
+	AMBIENT,      # Login screen: warm atmospheric tavern bar & table slow drift, ALL 4 standing lineup models HIDDEN
+	HOME_HERO,    # Main Menu (HOME): ONLY the 1 selected hero character stands on right 62% open stage
+	TABLE_WIDE,   # Lobby Hub (Room Browser): ALL 4 standing lineup models HIDDEN, elevated wide lit poker table
+	ROOM_STAGE,   # Room Waiting Stage: ALL 4 seats visible at LOBBY_SLOT_TRANSFORMS[0..3], middle vertical band
+	SEATED_FPS,   # Active match first-person seated at table
+}
+
+# Pre-Match 3D Stage Presets & Camera Framing Constants (calibrated for 1600x900 & 1280x720)
+const AMBIENT_CAM_POS := Vector3(-1.42, 1.70, 2.38)
+const AMBIENT_CAM_TARGET := Vector3(0.08, 1.00, -0.32)
+const AMBIENT_CAM_FOV := 48.0
+
+const HOME_HERO_CAM_POS := Vector3(-0.20, 1.10, 3.38)
+const HOME_HERO_CAM_TARGET := Vector3(-0.08, 0.80, -0.18)
+const HOME_HERO_CAM_FOV := 41.0
+const HOME_HERO_CHAR_POS := Vector3(0.62, 0.0, -0.08)
+const HOME_HERO_CHAR_ROT_Y := -0.34
+
+const TABLE_WIDE_CAM_POS := Vector3(0.92, 2.18, 2.52)
+const TABLE_WIDE_CAM_TARGET := Vector3(-0.04, 0.88, -0.10)
+const TABLE_WIDE_CAM_FOV := 50.0
+
+const ROOM_STAGE_CAM_POS := Vector3(0.0, 1.06, 4.18)
+const ROOM_STAGE_CAM_TARGET := Vector3(0.0, 0.70, -0.18)
+const ROOM_STAGE_CAM_FOV := 43.0
+
+# Legacy aliases retained for backward compatibility
+const LINEUP_CAM_POS := ROOM_STAGE_CAM_POS
+const LINEUP_CAM_TARGET := ROOM_STAGE_CAM_TARGET
+const LINEUP_CAM_FOV := ROOM_STAGE_CAM_FOV
 const LINEUP_SLOTS := {
-	"don-porky": {"pos": Vector3(-1.54, 0.0, -0.14), "rot_y": 0.20},
-	"clucky": {"pos": Vector3(-0.50, 0.0, -0.34), "rot_y": 0.06},
-	"madame-foxy": {"pos": Vector3(0.50, 0.0, -0.34), "rot_y": -0.06},
-	"deadpan-shiba": {"pos": Vector3(1.54, 0.0, -0.14), "rot_y": -0.20},
+	"don-porky": {"pos": Vector3(-1.66, 0.0, -0.12), "rot_y": 0.20},
+	"clucky": {"pos": Vector3(-0.55, 0.0, -0.32), "rot_y": 0.06},
+	"madame-foxy": {"pos": Vector3(0.55, 0.0, -0.32), "rot_y": -0.06},
+	"deadpan-shiba": {"pos": Vector3(1.66, 0.0, -0.12), "rot_y": -0.20},
 }
 const LOBBY_SLOT_TRANSFORMS := [
-	{"pos": Vector3(-1.54, 0.0, -0.14), "rot_y": 0.20},
-	{"pos": Vector3(-0.50, 0.0, -0.34), "rot_y": 0.06},
-	{"pos": Vector3(0.50, 0.0, -0.34), "rot_y": -0.06},
-	{"pos": Vector3(1.54, 0.0, -0.14), "rot_y": -0.20},
+	{"pos": Vector3(-1.66, 0.0, -0.12), "rot_y": 0.20},
+	{"pos": Vector3(-0.55, 0.0, -0.32), "rot_y": 0.06},
+	{"pos": Vector3(0.55, 0.0, -0.32), "rot_y": -0.06},
+	{"pos": Vector3(1.66, 0.0, -0.12), "rot_y": -0.20},
 ]
 
 # Right-hand palm-grip mount constants (exact specs synced with @rig-polish Hand_R standardized frame:
@@ -226,27 +253,31 @@ var _ashtray_node: Node3D = null
 var _ashtray_smoke_node: GPUParticles3D = null
 var _neon_sign_node: MeshInstance3D = null
 
-# Dedicated Title Screen Full-Body Standing Lineup Stage (Liar's Bar style)
+# Dedicated Pre-Match Standing Stage (HOME_HERO single showcase & ROOM_STAGE 4-seat stage)
 var lineup_stage_root := Node3D.new()
 var lineup_rigs: Dictionary = {}            # char_id -> Dictionary
 var lineup_overhead_spot := SpotLight3D.new()
 var lineup_select_spot := SpotLight3D.new()
 var lineup_rim_light := OmniLight3D.new()
 var lineup_floor_halo := MeshInstance3D.new()
+var _stage_preset: int = StagePreset.AMBIENT
 var _title_lineup_mode := false
 var _lineup_built := false
 var _lineup_selected_id := "deadpan-shiba"
 var _lineup_hovered_id := ""
-var _lineup_spot_pos_cur := Vector3(1.42, 0.95, -0.14)
-var _lineup_halo_pos_cur := Vector3(1.42, 0.006, -0.14)
+var _hero_switch_t := 1.0
+var _lineup_spot_pos_cur := Vector3(0.62, 0.95, -0.08)
+var _lineup_halo_pos_cur := Vector3(0.62, 0.006, -0.08)
 var _lobby_stage_mode := false
 var _lobby_seats: Array = []
+var _lobby_seat_char_ids: Array[String] = ["", "", "", ""]
 var _lobby_speaker_rms: Array[float] = [0.0, 0.0, 0.0, 0.0]
 var _lobby_char_to_seat: Dictionary = {}
 var _transition_layer: CanvasLayer = null
 var _transition_curtain: ColorRect = null
 var _seat_transition_tw: Tween = null
 var _transition_fov_bias := 0.0
+var _in_seat_transition_midpoint := false
 
 var char_rigs: Dictionary = {}       # player_id -> Dictionary
 var chip_stacks: Dictionary = {}     # player_id -> ChipStackNode
@@ -1485,117 +1516,322 @@ func rebuild_lineup_stage() -> void:
 		_lineup_halo_pos_cur = sp + Vector3(0.0, 0.006, 0.24)
 
 func _apply_stage_visibility() -> void:
-	var lineup_on := _title_lineup_mode
-	lineup_stage_root.visible = lineup_on
-	lineup_overhead_spot.visible = lineup_on
-	lineup_select_spot.visible = lineup_on
-	lineup_rim_light.visible = lineup_on
-	lineup_floor_halo.visible = lineup_on
+	var standing_on := (_stage_preset == StagePreset.HOME_HERO or _stage_preset == StagePreset.ROOM_STAGE)
+	var ambient_table_on := (_stage_preset == StagePreset.AMBIENT or _stage_preset == StagePreset.TABLE_WIDE)
+	var match_on := (_stage_preset == StagePreset.SEATED_FPS)
+	var table_props_on := match_on or ambient_table_on
 
-	var match_on := not lineup_on
+	lineup_stage_root.visible = standing_on
+	lineup_overhead_spot.visible = standing_on
+	lineup_select_spot.visible = standing_on
+	lineup_rim_light.visible = standing_on
+	lineup_floor_halo.visible = (_stage_preset == StagePreset.HOME_HERO)
+
+	if _lineup_built:
+		for cid in lineup_rigs.keys():
+			var lr: Dictionary = lineup_rigs[cid]
+			var r_root: Node3D = lr["root"]
+			if not is_instance_valid(r_root):
+				continue
+			if _stage_preset == StagePreset.HOME_HERO:
+				r_root.visible = (str(cid) == _lineup_selected_id)
+			elif _stage_preset == StagePreset.ROOM_STAGE:
+				r_root.visible = true
+			else:
+				r_root.visible = false
+
 	if is_instance_valid(_tavern_table_node):
-		_tavern_table_node.visible = match_on
+		_tavern_table_node.visible = table_props_on
 	if is_instance_valid(_ashtray_node):
-		_ashtray_node.visible = match_on
+		_ashtray_node.visible = table_props_on
 	if is_instance_valid(_ashtray_smoke_node):
-		_ashtray_smoke_node.visible = match_on
+		_ashtray_smoke_node.visible = table_props_on
 	if is_instance_valid(_neon_sign_node):
-		# Hide 3D back-wall neon logo during Title Lineup so the 2D top header crest reads crisply without double-logo overlap!
+		# Hide 3D back-wall neon logo on pre-match screens so 2D crests/top bars read crisply without overlap
 		_neon_sign_node.visible = match_on
 	for wg in seat_glasses.values():
 		if is_instance_valid(wg):
-			wg.visible = match_on
+			wg.visible = table_props_on
 	players_root.visible = match_on
 	cards_root.visible = match_on
 	card_vfx_root.visible = match_on
-	mystery_box.visible = match_on
-	if lineup_on:
+	mystery_box.visible = table_props_on
+
+	if ambient_table_on:
+		mystery_box.slide_to(Vector3(-0.16, TABLE_Y, -0.08), 0.28)
+		mystery_box.set_lid_mode("closed")
+		revolver.visible = true
+		revolver.position = Vector3(0.32, TABLE_Y + 0.024, 0.22)
+		revolver.rotation = Vector3(0.0, -0.68, PI * 0.5)
+		revolver.scale = Vector3.ONE
+		table_proj_root.visible = false
+		snipe_spotlight.visible = false
+	elif standing_on:
 		revolver.visible = false
+		revolver.position = Vector3.ZERO
+		revolver.rotation = Vector3.ZERO
+		revolver.scale = Vector3.ONE
 		table_proj_root.visible = false
 		snipe_spotlight.visible = false
 
-func set_title_lineup_mode(enabled: bool, instant := false) -> void:
-	_title_lineup_mode = enabled
-	is_title_mode = enabled
-	if enabled:
+func _compute_stage_camera_goal(preset: int, with_drift := true) -> Dictionary:
+	var par_x := clampf(-look_yaw * 0.55, -0.14, 0.14) if with_drift else 0.0
+	var par_y := clampf((look_pitch + 0.14) * 0.32, -0.06, 0.06) if with_drift else 0.0
+	match preset:
+		StagePreset.AMBIENT:
+			var drift_pos := Vector3(
+				sin(elapsed * 0.14) * 0.14 + par_x * 0.65,
+				sin(elapsed * 0.19 + 0.8) * 0.032 + par_y * 0.55,
+				cos(elapsed * 0.11) * 0.07
+			) if with_drift else Vector3.ZERO
+			var drift_tgt := Vector3(
+				sin(elapsed * 0.10) * 0.05,
+				cos(elapsed * 0.15) * 0.02,
+				0.0
+			) if with_drift else Vector3.ZERO
+			return {
+				"pos": AMBIENT_CAM_POS + drift_pos,
+				"target": AMBIENT_CAM_TARGET + drift_tgt,
+				"fov": AMBIENT_CAM_FOV,
+			}
+		StagePreset.HOME_HERO:
+			var drift_pos := Vector3(
+				par_x * 0.75 + sin(elapsed * 0.18) * 0.035,
+				par_y * 0.60 + cos(elapsed * 0.22) * 0.015,
+				0.0
+			) if with_drift else Vector3.ZERO
+			return {
+				"pos": HOME_HERO_CAM_POS + drift_pos,
+				"target": HOME_HERO_CAM_TARGET,
+				"fov": HOME_HERO_CAM_FOV,
+			}
+		StagePreset.TABLE_WIDE:
+			var drift_pos := Vector3(
+				sin(elapsed * 0.13 + 1.2) * 0.12 + par_x * 0.50,
+				cos(elapsed * 0.17) * 0.028 + par_y * 0.45,
+				sin(elapsed * 0.10) * 0.06
+			) if with_drift else Vector3.ZERO
+			var drift_tgt := Vector3(
+				cos(elapsed * 0.11) * 0.04,
+				sin(elapsed * 0.14) * 0.015,
+				0.0
+			) if with_drift else Vector3.ZERO
+			return {
+				"pos": TABLE_WIDE_CAM_POS + drift_pos,
+				"target": TABLE_WIDE_CAM_TARGET + drift_tgt,
+				"fov": TABLE_WIDE_CAM_FOV,
+			}
+		StagePreset.ROOM_STAGE:
+			var drift_pos := Vector3(
+				par_x * 0.45 + sin(elapsed * 0.18) * 0.025,
+				par_y * 0.40,
+				0.0
+			) if with_drift else Vector3.ZERO
+			return {
+				"pos": ROOM_STAGE_CAM_POS + drift_pos,
+				"target": ROOM_STAGE_CAM_TARGET,
+				"fov": ROOM_STAGE_CAM_FOV,
+			}
+		_:
+			return {
+				"pos": cam_base_pos,
+				"target": cam_base_pos + Vector3(0.0, -0.18, -1.0),
+				"fov": 54.0,
+			}
+
+func _snap_camera_to_stage_preset(preset: int) -> void:
+	if preset == StagePreset.SEATED_FPS:
+		current_cam_pos = cam_base_pos
+		current_yaw = look_yaw
+		current_pitch = look_pitch
+		current_fov = 54.0
+		_fp_head_roll = 0.0
+		_fp_head_pitch = 0.0
+		if is_instance_valid(camera):
+			camera.position = current_cam_pos
+			camera.rotation = Vector3(current_pitch, current_yaw, 0.0)
+			camera.fov = current_fov
+		return
+	var goal := _compute_stage_camera_goal(preset, false)
+	var pos: Vector3 = goal["pos"]
+	var tgt: Vector3 = goal["target"]
+	var d := (tgt - pos).normalized()
+	current_cam_pos = pos
+	current_yaw = atan2(-d.x, -d.z)
+	current_pitch = asin(clampf(d.y, -0.95, 0.95))
+	current_fov = float(goal["fov"])
+	_fp_head_roll = 0.0
+	_fp_head_pitch = 0.0
+	if is_instance_valid(camera):
+		camera.position = current_cam_pos
+		camera.rotation = Vector3(current_pitch, current_yaw, 0.0)
+		camera.fov = current_fov
+
+func _normalize_room_stage_seats(seats: Array) -> void:
+	_lobby_seats.clear()
+	_lobby_char_to_seat.clear()
+	_lobby_seat_char_ids = ["", "", "", ""]
+	var used_chars: Dictionary = {}
+	var normalized: Array = []
+	if seats.is_empty():
+		var remaining: Array[String] = []
+		for c in GameCore.CHARACTER_ORDER:
+			var c_str := str(c)
+			if c_str != _lineup_selected_id:
+				remaining.append(c_str)
+		for i in range(4):
+			var cid: String = _lineup_selected_id if i == 0 else remaining[(i - 1) % remaining.size()]
+			normalized.append({"seat": i, "char_id": cid, "is_human": (i == 0), "ready": (i == 0), "is_host": (i == 0)})
+	else:
+		for i in range(4):
+			if i < seats.size() and seats[i] is Dictionary:
+				var sd: Dictionary = (seats[i] as Dictionary).duplicate(true)
+				sd["seat"] = i
+				normalized.append(sd)
+			else:
+				normalized.append({"seat": i, "char_id": str(GameCore.CHARACTER_ORDER[i % 4]), "is_human": false, "ready": false, "is_host": false})
+	for i in range(4):
+		var s: Dictionary = normalized[i]
+		var cid := str(s.get("char_id", ""))
+		var has_rig := lineup_rigs.has(cid) if _lineup_built else GameCore.CHARACTERS.has(cid)
+		if not has_rig or used_chars.has(cid):
+			for fallback_cid in GameCore.CHARACTER_ORDER:
+				var fb_str := str(fallback_cid)
+				var fb_ok := lineup_rigs.has(fb_str) if _lineup_built else GameCore.CHARACTERS.has(fb_str)
+				if fb_ok and not used_chars.has(fb_str):
+					cid = fb_str
+					break
+		s["char_id"] = cid
+		used_chars[cid] = true
+		_lobby_char_to_seat[cid] = i
+		_lobby_seat_char_ids[i] = cid
+	_lobby_seats = normalized
+
+func _snap_lineup_rigs_for_preset(preset: int) -> void:
+	if not _lineup_built:
+		return
+	if preset == StagePreset.HOME_HERO:
+		for cid in lineup_rigs.keys():
+			var lr: Dictionary = lineup_rigs[cid]
+			var r_root: Node3D = lr["root"]
+			if not is_instance_valid(r_root):
+				continue
+			if str(cid) == _lineup_selected_id:
+				r_root.visible = true
+				r_root.position = HOME_HERO_CHAR_POS
+				r_root.rotation.y = HOME_HERO_CHAR_ROT_Y + 0.30
+				r_root.scale = Vector3(0.95, 0.95, 0.95)
+				var sel_h: float = float(lr.get("height", 1.65))
+				_lineup_spot_pos_cur = HOME_HERO_CHAR_POS + Vector3(0.0, sel_h * 0.56, 0.0)
+				_lineup_halo_pos_cur = Vector3(HOME_HERO_CHAR_POS.x, 0.006, HOME_HERO_CHAR_POS.z)
+			else:
+				r_root.visible = false
+				r_root.scale = Vector3.ONE
+		_hero_switch_t = 0.0
+	elif preset == StagePreset.ROOM_STAGE:
+		for i in range(4):
+			var cid := _lobby_seat_char_ids[i]
+			if not lineup_rigs.has(cid):
+				continue
+			var lr: Dictionary = lineup_rigs[cid]
+			var r_root: Node3D = lr["root"]
+			if not is_instance_valid(r_root):
+				continue
+			var lt: Dictionary = LOBBY_SLOT_TRANSFORMS[i]
+			var base_pos: Vector3 = lt["pos"]
+			var base_rot_y: float = float(lt["rot_y"])
+			var ls: Dictionary = _lobby_seats[i] if i < _lobby_seats.size() else {}
+			var is_human := bool(ls.get("is_human", false))
+			var is_ready := bool(ls.get("ready", false))
+			var is_host := bool(ls.get("is_host", false))
+			var z_off := 0.18 if (is_human and (is_ready or is_host)) else (0.08 if is_human else -0.08)
+			r_root.visible = true
+			r_root.position = base_pos + Vector3(0.0, 0.0, z_off)
+			r_root.rotation.y = base_rot_y
+			r_root.scale = Vector3.ONE
+
+func get_stage_preset() -> int:
+	return _stage_preset
+
+func set_stage_preset(preset: int, seats: Array = [], instant := false) -> void:
+	if preset < StagePreset.AMBIENT or preset > StagePreset.SEATED_FPS:
+		preset = StagePreset.AMBIENT
+	var prev_preset := _stage_preset
+	_stage_preset = preset
+	is_title_mode = (preset != StagePreset.SEATED_FPS)
+	_title_lineup_mode = (preset == StagePreset.HOME_HERO or preset == StagePreset.ROOM_STAGE)
+	_lobby_stage_mode = (preset == StagePreset.ROOM_STAGE)
+
+	if preset != StagePreset.SEATED_FPS:
 		_detach_revolver_to_world()
 		_cancel_fp_social()
 		set_spectator_mode(false)
 		landlord_rent_mode = false
-		if not _lineup_built:
-			rebuild_lineup_stage()
-		_apply_stage_visibility()
-		if instant:
-			var d := (LINEUP_CAM_TARGET - LINEUP_CAM_POS).normalized()
-			current_cam_pos = LINEUP_CAM_POS
-			current_yaw = atan2(-d.x, -d.z)
-			current_pitch = asin(clampf(d.y, -0.95, 0.95))
-			current_fov = LINEUP_CAM_FOV
-			_fp_head_roll = 0.0
-			_fp_head_pitch = 0.0
-			camera.position = current_cam_pos
-			camera.rotation = Vector3(current_pitch, current_yaw, 0.0)
-			camera.fov = current_fov
-	else:
-		_lobby_stage_mode = false
-		_lobby_seats.clear()
-		_lobby_char_to_seat.clear()
-		_lobby_speaker_rms = [0.0, 0.0, 0.0, 0.0]
-		_lineup_hovered_id = ""
-		_apply_stage_visibility()
-		if instant:
-			current_cam_pos = cam_base_pos
-			current_yaw = look_yaw
-			current_pitch = look_pitch
-			current_fov = 54.0
-			camera.position = current_cam_pos
-			camera.rotation = Vector3(current_pitch, current_yaw, 0.0)
-			camera.fov = current_fov
+
+	match preset:
+		StagePreset.HOME_HERO:
+			if not _lineup_built:
+				rebuild_lineup_stage()
+			_lobby_seats.clear()
+			_lobby_char_to_seat.clear()
+			_lobby_seat_char_ids = ["", "", "", ""]
+			_lobby_speaker_rms = [0.0, 0.0, 0.0, 0.0]
+			if prev_preset != StagePreset.HOME_HERO or instant:
+				_snap_lineup_rigs_for_preset(StagePreset.HOME_HERO)
+		StagePreset.ROOM_STAGE:
+			if not _lineup_built:
+				rebuild_lineup_stage()
+			_lineup_hovered_id = ""
+			_normalize_room_stage_seats(seats)
+			if prev_preset != StagePreset.ROOM_STAGE or instant:
+				_snap_lineup_rigs_for_preset(StagePreset.ROOM_STAGE)
+		StagePreset.AMBIENT, StagePreset.TABLE_WIDE:
+			_lobby_seats.clear()
+			_lobby_char_to_seat.clear()
+			_lobby_seat_char_ids = ["", "", "", ""]
+			_lobby_speaker_rms = [0.0, 0.0, 0.0, 0.0]
+			_lineup_hovered_id = ""
+		StagePreset.SEATED_FPS:
+			_lobby_seats.clear()
+			_lobby_char_to_seat.clear()
+			_lobby_seat_char_ids = ["", "", "", ""]
+			_lobby_speaker_rms = [0.0, 0.0, 0.0, 0.0]
+			_lineup_hovered_id = ""
+			if prev_preset != StagePreset.SEATED_FPS:
+				if not _revolver_in_fp and _revolver_attached_pid == "":
+					revolver.visible = false
+					revolver.position = Vector3.ZERO
+					revolver.rotation = Vector3.ZERO
+					revolver.scale = Vector3.ONE
+				if prev_preset == StagePreset.AMBIENT or prev_preset == StagePreset.TABLE_WIDE:
+					mystery_box.slide_to(Vector3(0.0, TABLE_Y, 0.0), 0.0)
+					mystery_box.set_lid_mode("closed")
+
+	_apply_stage_visibility()
+	if instant or (_in_seat_transition_midpoint and preset == StagePreset.SEATED_FPS):
+		_snap_camera_to_stage_preset(preset)
+
+func set_title_mode(enabled: bool, instant := false) -> void:
+	set_stage_preset(StagePreset.HOME_HERO if enabled else StagePreset.SEATED_FPS, [], instant)
+
+func set_title_lineup_mode(enabled: bool, instant := false) -> void:
+	set_stage_preset(StagePreset.HOME_HERO if enabled else StagePreset.SEATED_FPS, [], instant)
 
 func set_mouse_sensitivity(mult: float) -> void:
 	_mouse_sensitivity = clampf(mult, 0.3, 2.5)
 
 func set_lobby_stage_mode(active: bool, seats: Array = []) -> void:
-	_lobby_stage_mode = active
 	if active:
-		if not _title_lineup_mode:
-			set_title_lineup_mode(true, false)
-		elif not _lineup_built:
-			rebuild_lineup_stage()
-		_lobby_seats.clear()
-		_lobby_char_to_seat.clear()
-		var used_chars: Dictionary = {}
-		var normalized: Array = []
-		if seats.is_empty():
-			var remaining: Array[String] = []
-			for c in GameCore.CHARACTER_ORDER:
-				if c != _lineup_selected_id:
-					remaining.append(c)
-			for i in range(4):
-				var cid := _lineup_selected_id if i == 0 else remaining[(i - 1) % remaining.size()]
-				normalized.append({"seat": i, "char_id": cid, "is_human": (i == 0), "ready": (i == 0), "is_host": (i == 0)})
-		else:
-			for i in range(mini(seats.size(), 4)):
-				if seats[i] is Dictionary:
-					normalized.append((seats[i] as Dictionary).duplicate(true))
-				else:
-					normalized.append({"seat": i, "char_id": GameCore.CHARACTER_ORDER[i % 4], "is_human": false, "ready": false, "is_host": false})
-		for i in range(normalized.size()):
-			var s: Dictionary = normalized[i]
-			var cid := str(s.get("char_id", ""))
-			if not lineup_rigs.has(cid) or used_chars.has(cid):
-				for fallback_cid in GameCore.CHARACTER_ORDER:
-					if lineup_rigs.has(fallback_cid) and not used_chars.has(fallback_cid):
-						cid = fallback_cid
-						break
-			s["char_id"] = cid
-			used_chars[cid] = true
-			_lobby_char_to_seat[cid] = i
-		_lobby_seats = normalized
+		set_stage_preset(StagePreset.ROOM_STAGE, seats, false)
 	else:
-		_lobby_seats.clear()
-		_lobby_char_to_seat.clear()
-		_lobby_speaker_rms = [0.0, 0.0, 0.0, 0.0]
+		if _stage_preset == StagePreset.ROOM_STAGE:
+			set_stage_preset(StagePreset.HOME_HERO, [], false)
+		else:
+			_lobby_stage_mode = false
+			_lobby_seats.clear()
+			_lobby_char_to_seat.clear()
+			_lobby_seat_char_ids = ["", "", "", ""]
+			_lobby_speaker_rms = [0.0, 0.0, 0.0, 0.0]
 
 func set_lobby_speaker_rms(seat_index: int, rms: float) -> void:
 	if seat_index < 0 or seat_index >= _lobby_speaker_rms.size():
@@ -1615,11 +1851,13 @@ func _ensure_transition_curtain() -> void:
 	_transition_curtain.visible = false
 	_transition_layer.add_child(_transition_curtain)
 
-## Smooth 0.35s camera draw-in + dark velvet curtain handoff from standing lineup to seated match
+## Smooth 0.35s camera draw-in + dark velvet curtain handoff from HOME_HERO / ROOM_STAGE to seated match
 func begin_seat_transition(on_midpoint: Callable) -> void:
 	if not is_inside_tree():
+		_in_seat_transition_midpoint = true
 		if on_midpoint.is_valid():
 			on_midpoint.call()
+		_in_seat_transition_midpoint = false
 		return
 	_ensure_transition_curtain()
 	if _seat_transition_tw != null and _seat_transition_tw.is_valid():
@@ -1633,14 +1871,19 @@ func begin_seat_transition(on_midpoint: Callable) -> void:
 	_seat_transition_tw.tween_property(self, "_transition_fov_bias", -5.0, 0.16).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
 	_seat_transition_tw.chain().tween_callback(func() -> void:
 		_transition_fov_bias = 0.0
+		_in_seat_transition_midpoint = true
 		if on_midpoint.is_valid():
 			on_midpoint.call()
+		_in_seat_transition_midpoint = false
 	)
 	_seat_transition_tw.tween_property(_transition_curtain, "color:a", 0.0, 0.19).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	_seat_transition_tw.chain().tween_callback(func() -> void:
 		if is_instance_valid(_transition_curtain):
 			_transition_curtain.visible = false
 	)
+
+func set_title_selected_character(char_id: String, trigger_reaction := true) -> void:
+	set_lineup_selected(char_id, trigger_reaction)
 
 func set_lineup_selected(char_id: String, trigger_reaction := true) -> void:
 	if not GameCore.CHARACTERS.has(char_id):
@@ -1649,6 +1892,19 @@ func set_lineup_selected(char_id: String, trigger_reaction := true) -> void:
 	_lineup_selected_id = char_id
 	if not _lineup_built and _title_lineup_mode:
 		rebuild_lineup_stage()
+	if _stage_preset == StagePreset.HOME_HERO and _lineup_built:
+		for cid in lineup_rigs.keys():
+			var rig: Dictionary = lineup_rigs[cid]
+			var rig_root: Node3D = rig["root"]
+			if not is_instance_valid(rig_root):
+				continue
+			var show_this := (str(cid) == _lineup_selected_id)
+			rig_root.visible = show_this
+			if show_this and changed:
+				rig_root.position = HOME_HERO_CHAR_POS
+				rig_root.rotation.y = HOME_HERO_CHAR_ROT_Y + 0.34
+				rig_root.scale = Vector3(0.94, 0.94, 0.94)
+				_hero_switch_t = 0.0
 	if lineup_rigs.has(char_id) and (trigger_reaction or changed):
 		var lr: Dictionary = lineup_rigs[char_id]
 		lr["react_t"] = float(lr.get("react_dur", 1.45))
@@ -1658,10 +1914,38 @@ func set_lineup_hovered(char_id: String) -> void:
 		char_id = ""
 	_lineup_hovered_id = char_id
 
-## Returns projected 2D screen anchors & bounding rects for all 4 standing lineup characters.
+func _project_standing_anchor(base_w: Vector3, cid: String, h: float) -> Dictionary:
+	var hw: float = 0.42 if cid == "don-porky" else 0.34
+	var foot_w := base_w + Vector3(0.0, 0.0, 0.06)
+	var head_w := base_w + Vector3(0.0, h + 0.04, 0.0)
+	var behind := camera.is_position_behind(base_w + Vector3(0.0, h * 0.5, 0.0))
+	if behind:
+		return {
+			"visible": false,
+			"foot": Vector2.ZERO,
+			"head": Vector2.ZERO,
+			"rect": Rect2(),
+		}
+	var foot_2d := camera.unproject_position(foot_w)
+	var head_2d := camera.unproject_position(head_w)
+	var left_2d := camera.unproject_position(base_w + Vector3(-hw, h * 0.52, 0.0))
+	var right_2d := camera.unproject_position(base_w + Vector3(hw, h * 0.52, 0.0))
+	var min_x := minf(left_2d.x, right_2d.x)
+	var max_x := maxf(left_2d.x, right_2d.x)
+	var min_y := minf(head_2d.y, foot_2d.y)
+	var max_y := maxf(head_2d.y, foot_2d.y)
+	var rect := Rect2(Vector2(min_x, min_y), Vector2(maxf(40.0, max_x - min_x), maxf(80.0, max_y - min_y)))
+	return {
+		"visible": true,
+		"foot": foot_2d,
+		"head": head_2d,
+		"rect": rect,
+	}
+
+## Returns projected 2D screen anchors & bounding rects for currently visible standing characters (keyed by char_id).
 func get_lineup_screen_anchors() -> Dictionary:
 	var out: Dictionary = {}
-	if not _title_lineup_mode or not _lineup_built or not is_instance_valid(camera):
+	if not _title_lineup_mode or not _lineup_built or not is_inside_tree() or not is_instance_valid(camera):
 		return out
 	var vp := get_viewport().get_visible_rect().size
 	if vp.x < 10.0 or vp.y < 10.0:
@@ -1671,35 +1955,62 @@ func get_lineup_screen_anchors() -> Dictionary:
 			continue
 		var lr: Dictionary = lineup_rigs[cid]
 		var r_root: Node3D = lr["root"]
-		if not is_instance_valid(r_root):
+		if not is_instance_valid(r_root) or not r_root.is_inside_tree():
 			continue
-		var h: float = float(lr.get("height", 1.65))
-		var hw: float = 0.42 if cid == "don-porky" else 0.34
-		var base_w := r_root.global_position
-		var foot_w := base_w + Vector3(0.0, 0.0, 0.06)
-		var head_w := base_w + Vector3(0.0, h + 0.04, 0.0)
-		var behind := camera.is_position_behind(base_w + Vector3(0.0, h * 0.5, 0.0))
-		if behind:
+		if not r_root.visible:
 			out[cid] = {"visible": false, "foot": Vector2.ZERO, "head": Vector2.ZERO, "rect": Rect2()}
 			continue
-		var foot_2d := camera.unproject_position(foot_w)
-		var head_2d := camera.unproject_position(head_w)
-		var left_2d := camera.unproject_position(base_w + Vector3(-hw, h * 0.52, 0.0))
-		var right_2d := camera.unproject_position(base_w + Vector3(hw, h * 0.52, 0.0))
-		var min_x := minf(left_2d.x, right_2d.x)
-		var max_x := maxf(left_2d.x, right_2d.x)
-		var min_y := minf(head_2d.y, foot_2d.y)
-		var max_y := maxf(head_2d.y, foot_2d.y)
-		var rect := Rect2(Vector2(min_x, min_y), Vector2(maxf(40.0, max_x - min_x), maxf(80.0, max_y - min_y)))
-		out[cid] = {
-			"visible": true,
-			"foot": foot_2d,
-			"head": head_2d,
-			"rect": rect,
-		}
+		var h: float = float(lr.get("height", 1.65))
+		out[cid] = _project_standing_anchor(r_root.global_position, str(cid), h)
 	return out
 
-## 3D screen-space picking for clicking/hovering directly on any standing character!
+## Returns projected 2D screen anchors of length 4 indexed STRICTLY by seat_idx (0..3) for ROOM_STAGE!
+## Permanently decouples room seat foot-plates from GameCore.CHARACTER_ORDER so seat-label shifts are impossible.
+func get_lobby_slot_screen_anchors() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var can_project := (_stage_preset == StagePreset.ROOM_STAGE) and is_instance_valid(camera) and is_inside_tree()
+	if can_project:
+		var vp := get_viewport().get_visible_rect().size
+		if vp.x < 10.0 or vp.y < 10.0:
+			can_project = false
+
+	for seat_idx in range(4):
+		var cid := _lobby_seat_char_ids[seat_idx] if seat_idx < _lobby_seat_char_ids.size() else ""
+		if not can_project:
+			out.append({
+				"visible": false,
+				"foot": Vector2.ZERO,
+				"head": Vector2.ZERO,
+				"rect": Rect2(),
+				"seat_idx": seat_idx,
+				"char_id": cid,
+			})
+			continue
+
+		var base_w := Vector3.ZERO
+		var h: float = float(CHAR_STANDING_HEIGHTS.get(cid, 1.65))
+		if cid != "" and _lineup_built and lineup_rigs.has(cid):
+			var lr: Dictionary = lineup_rigs[cid]
+			var r_root: Node3D = lr["root"]
+			if is_instance_valid(r_root) and r_root.is_inside_tree():
+				base_w = r_root.global_position
+				h = float(lr.get("height", h))
+			else:
+				var lt_fb: Dictionary = LOBBY_SLOT_TRANSFORMS[seat_idx]
+				var pos_fb: Vector3 = lt_fb["pos"]
+				base_w = lineup_stage_root.to_global(pos_fb)
+		else:
+			var lt: Dictionary = LOBBY_SLOT_TRANSFORMS[seat_idx]
+			var pos_slot: Vector3 = lt["pos"]
+			base_w = lineup_stage_root.to_global(pos_slot)
+
+		var proj := _project_standing_anchor(base_w, cid, h)
+		proj["seat_idx"] = seat_idx
+		proj["char_id"] = cid
+		out.append(proj)
+	return out
+
+## 3D screen-space picking for clicking/hovering directly on any visible standing character!
 func pick_lineup_character(screen_pos: Vector2) -> String:
 	var anchors := get_lineup_screen_anchors()
 	var best_cid := ""
@@ -1723,26 +2034,59 @@ func _tick_lineup_stage(dt: float) -> void:
 	if not _lineup_built:
 		rebuild_lineup_stage()
 
-	# Smoothly glide hero spotlight, rim light, and floor pool to the selected character (or active speaker in Lobby Stage)
-	var spot_target_cid := _lineup_selected_id
-	if _lobby_stage_mode:
-		var loudest_rms := 0.08
+	var is_home_hero := (_stage_preset == StagePreset.HOME_HERO)
+	var is_room_stage := (_stage_preset == StagePreset.ROOM_STAGE)
+	if not is_home_hero and not is_room_stage:
+		return
+
+	if is_home_hero:
+		_hero_switch_t = minf(1.0, _hero_switch_t + dt * 2.5)
+
+	# Smoothly glide overhead wash, hero spotlight, rim light, and floor pool per preset!
+	var light_k := 1.0 - exp(-dt * 6.0)
+	var spot_target_cid := _lineup_selected_id if is_home_hero else ""
+	var loudest_rms := 0.0
+	if is_home_hero:
+		lineup_overhead_spot.light_energy = lerpf(lineup_overhead_spot.light_energy, 2.2, light_k)
+	elif is_room_stage:
+		lineup_overhead_spot.light_energy = lerpf(lineup_overhead_spot.light_energy, 4.8, light_k)
+		var speaker_thresh := 0.08
 		var loudest_cid := ""
-		for i in range(_lobby_seats.size()):
-			if i < _lobby_speaker_rms.size() and _lobby_speaker_rms[i] > loudest_rms:
+		for i in range(mini(_lobby_seats.size(), 4)):
+			if i < _lobby_speaker_rms.size() and _lobby_speaker_rms[i] > speaker_thresh:
+				speaker_thresh = _lobby_speaker_rms[i]
 				loudest_rms = _lobby_speaker_rms[i]
 				loudest_cid = str(_lobby_seats[i].get("char_id", ""))
 		if not loudest_cid.is_empty() and lineup_rigs.has(loudest_cid):
 			spot_target_cid = loudest_cid
 		else:
+			# Quiet room stage: balance warm key softly across active human seats (or stage center)
+			var human_sum := Vector3.ZERO
+			var human_cnt := 0
+			for i in range(mini(_lobby_seats.size(), 4)):
+				if bool(_lobby_seats[i].get("is_human", false)):
+					var hcid := _lobby_seat_char_ids[i] if i < _lobby_seat_char_ids.size() else ""
+					if lineup_rigs.has(hcid):
+						var hr: Node3D = lineup_rigs[hcid]["root"]
+						if is_instance_valid(hr):
+							human_sum += hr.global_position
+							human_cnt += 1
+			var center_focus := Vector3(0.0, 0.94, -0.22)
+			if human_cnt > 0:
+				var avg_pos := human_sum / float(human_cnt)
+				center_focus = Vector3(avg_pos.x * 0.55, 0.94, avg_pos.z)
 			var lk_c := 1.0 - exp(-dt * 5.0)
-			_lineup_spot_pos_cur = _lineup_spot_pos_cur.lerp(Vector3(0.0, 0.96, -0.22), lk_c)
-			lineup_select_spot.position = lineup_select_spot.position.lerp(Vector3(0.0, 3.45, 1.38), lk_c)
+			_lineup_spot_pos_cur = _lineup_spot_pos_cur.lerp(center_focus, lk_c)
+			lineup_select_spot.position = lineup_select_spot.position.lerp(
+				Vector3(center_focus.x * 0.6, 3.48, 1.48),
+				lk_c
+			)
 			lineup_select_spot.look_at(_lineup_spot_pos_cur, Vector3.UP)
-			lineup_select_spot.spot_angle = lerpf(lineup_select_spot.spot_angle, 38.0, lk_c)
-			lineup_rim_light.position = lineup_rim_light.position.lerp(Vector3(0.0, 1.55, -1.10), lk_c)
+			lineup_select_spot.spot_angle = lerpf(lineup_select_spot.spot_angle, 36.0, lk_c)
+			lineup_select_spot.light_energy = lerpf(lineup_select_spot.light_energy, 4.6, lk_c)
+			lineup_rim_light.position = lineup_rim_light.position.lerp(Vector3(center_focus.x * 0.5, 1.58, -1.15), lk_c)
+			lineup_rim_light.light_energy = lerpf(lineup_rim_light.light_energy, 2.1, lk_c)
 			lineup_floor_halo.visible = false
-			spot_target_cid = ""
 
 	if not spot_target_cid.is_empty() and lineup_rigs.has(spot_target_cid):
 		lineup_floor_halo.visible = true
@@ -1754,30 +2098,47 @@ func _tick_lineup_stage(dt: float) -> void:
 		var lk := 1.0 - exp(-dt * 7.5)
 		_lineup_spot_pos_cur = _lineup_spot_pos_cur.lerp(target_focus, lk)
 		_lineup_halo_pos_cur = _lineup_halo_pos_cur.lerp(target_halo, lk)
-		lineup_select_spot.position = lineup_select_spot.position.lerp(
-			Vector3(_lineup_spot_pos_cur.x * 0.86, 3.32, _lineup_spot_pos_cur.z + 1.28),
-			lk
+		var spot_pos_goal := (
+			Vector3(_lineup_spot_pos_cur.x - 0.14, 3.24, _lineup_spot_pos_cur.z + 1.38)
+			if is_home_hero
+			else Vector3(_lineup_spot_pos_cur.x * 0.86, 3.32, _lineup_spot_pos_cur.z + 1.28)
 		)
+		lineup_select_spot.position = lineup_select_spot.position.lerp(spot_pos_goal, lk)
 		lineup_select_spot.look_at(_lineup_spot_pos_cur, Vector3.UP)
-		lineup_select_spot.spot_angle = lerpf(lineup_select_spot.spot_angle, 20.5, lk)
-		lineup_rim_light.position = lineup_rim_light.position.lerp(
-			Vector3(_lineup_spot_pos_cur.x, sel_h * 0.94, _lineup_spot_pos_cur.z - 0.82),
-			lk
+		lineup_select_spot.spot_angle = lerpf(lineup_select_spot.spot_angle, 22.0 if is_home_hero else 20.5, lk)
+		var target_spot_energy := 8.0 if is_home_hero else (7.4 + loudest_rms * 2.4)
+		lineup_select_spot.light_energy = lerpf(lineup_select_spot.light_energy, target_spot_energy, lk)
+		var rim_pos_goal := (
+			Vector3(_lineup_spot_pos_cur.x + 0.34, sel_h * 0.96, _lineup_spot_pos_cur.z - 0.88)
+			if is_home_hero
+			else Vector3(_lineup_spot_pos_cur.x, sel_h * 0.94, _lineup_spot_pos_cur.z - 0.82)
 		)
+		lineup_rim_light.position = lineup_rim_light.position.lerp(rim_pos_goal, lk)
+		var target_rim_energy := 3.2 if is_home_hero else (2.8 + loudest_rms * 1.2)
+		lineup_rim_light.light_energy = lerpf(lineup_rim_light.light_energy, target_rim_energy, lk)
 		lineup_floor_halo.position = _lineup_halo_pos_cur
 		var halo_pulse := 1.0 + sin(elapsed * 2.2) * 0.04
 		lineup_floor_halo.scale = Vector3(halo_pulse, 1.0, halo_pulse)
 
 	for cid in lineup_rigs.keys():
 		var lr: Dictionary = lineup_rigs[cid]
-		var is_sel: bool = (cid == _lineup_selected_id) and (not _lobby_stage_mode)
-		var is_hov: bool = (cid == _lineup_hovered_id and not is_sel) and (not _lobby_stage_mode)
-		var lobby_seat_idx := int(_lobby_char_to_seat.get(cid, -1)) if _lobby_stage_mode else -1
+		var r_root: Node3D = lr["root"]
+		if not is_instance_valid(r_root):
+			continue
+
+		if is_home_hero and str(cid) != _lineup_selected_id:
+			r_root.visible = false
+			continue
+		r_root.visible = true
+
+		var is_sel: bool = is_home_hero and (str(cid) == _lineup_selected_id)
+		var is_hov: bool = false
+		var lobby_seat_idx := int(_lobby_char_to_seat.get(cid, -1)) if is_room_stage else -1
 		var lobby_is_human := false
 		var lobby_is_ready := false
 		var lobby_is_host := false
 		var lobby_rms := 0.0
-		if _lobby_stage_mode and lobby_seat_idx >= 0 and lobby_seat_idx < _lobby_seats.size():
+		if is_room_stage and lobby_seat_idx >= 0 and lobby_seat_idx < _lobby_seats.size():
 			var ls_dict: Dictionary = _lobby_seats[lobby_seat_idx]
 			lobby_is_human = bool(ls_dict.get("is_human", false))
 			lobby_is_ready = bool(ls_dict.get("ready", false))
@@ -1785,16 +2146,15 @@ func _tick_lineup_stage(dt: float) -> void:
 			if lobby_seat_idx < _lobby_speaker_rms.size():
 				lobby_rms = _lobby_speaker_rms[lobby_seat_idx]
 
-		var r_root: Node3D = lr["root"]
 		var skel: Skeleton3D = lr["skel"]
 		var bones: Dictionary = lr["bones"]
 		var fill: OmniLight3D = lr["fill_light"]
 		var off: float = float(lr["phase_off"])
 
-		# Step forward smoothly when selected (or ready human in Lobby Stage), tiny lean-in when hovered
+		# Step forward smoothly for human seats in ROOM_STAGE; AI seats stand slightly recessed
 		var step_tgt := 1.0 if is_sel else 0.0
-		if _lobby_stage_mode:
-			step_tgt = 0.78 if (lobby_is_human and (lobby_is_ready or lobby_is_host)) else (0.28 if lobby_is_human else 0.0)
+		if is_room_stage:
+			step_tgt = 0.72 if (lobby_is_human and (lobby_is_ready or lobby_is_host)) else (0.32 if lobby_is_human else -0.30)
 		var hov_tgt := 1.0 if is_hov else 0.0
 		lr["cur_step"] = lerpf(float(lr["cur_step"]), step_tgt, 1.0 - exp(-dt * 6.5))
 		lr["cur_hover"] = lerpf(float(lr["cur_hover"]), hov_tgt, 1.0 - exp(-dt * 8.0))
@@ -1812,41 +2172,56 @@ func _tick_lineup_stage(dt: float) -> void:
 			react_u = clampf(react_elapsed / react_dur, 0.0, 1.0)
 			react_env = _trapezoid_beat(react_elapsed, 0.20, 0.68, 0.57)
 
-		# Plant feet cleanly on Y=0.0m, subtle comedic hop ONLY for Clucky's startled selection reaction!
-		var base_pos: Vector3 = lr["base_pos"]
-		var base_rot_y: float = float(lr["base_rot_y"])
-		if _lobby_stage_mode and lobby_seat_idx >= 0 and lobby_seat_idx < LOBBY_SLOT_TRANSFORMS.size():
-			var lt: Dictionary = LOBBY_SLOT_TRANSFORMS[lobby_seat_idx]
-			base_pos = lt["pos"]
-			base_rot_y = float(lt["rot_y"])
-		var fwd_z := step_f * 0.26 + hov_f * 0.06
 		var hop_y := 0.0
 		if cid == "clucky" and react_t > 0.0 and react_u < 0.34:
 			hop_y = sin((react_u / 0.34) * PI) * 0.065
-		var goal_root_pos := base_pos + Vector3(0.0, hop_y, fwd_z)
-		var goal_root_rot_y := lerpf(base_rot_y, base_rot_y * 0.32, step_f * 0.85 + hov_f * 0.25)
-		var pos_k := 1.0 - exp(-dt * 8.0)
-		r_root.position = r_root.position.lerp(goal_root_pos, pos_k)
-		r_root.rotation.y = lerp_angle(r_root.rotation.y, goal_root_rot_y, pos_k)
 
-		# Lighting contrast: Title selected pops; Lobby ready humans pop, AI/empty gently dimmed, speaking glows!
-		var target_fill := 0.72 if is_sel else (0.42 if is_hov else 0.20)
-		if _lobby_stage_mode:
+		var pos_k := 1.0 - exp(-dt * 8.0)
+		if is_home_hero:
+			var enter_e := _ease_in_out_cubic(_hero_switch_t)
+			var goal_root_pos := HOME_HERO_CHAR_POS + Vector3(0.0, hop_y, 0.0)
+			var goal_root_rot_y := lerpf(HOME_HERO_CHAR_ROT_Y + 0.34, HOME_HERO_CHAR_ROT_Y, enter_e) + sin(elapsed * 0.32) * 0.025
+			var s_val := lerpf(0.94, 1.0, enter_e)
+			r_root.position = r_root.position.lerp(goal_root_pos, pos_k)
+			r_root.rotation.y = lerp_angle(r_root.rotation.y, goal_root_rot_y, pos_k)
+			r_root.scale = r_root.scale.lerp(Vector3(s_val, s_val, s_val), pos_k)
+		else:
+			# ROOM_STAGE: map strictly onto LOBBY_SLOT_TRANSFORMS[lobby_seat_idx]
+			var base_pos: Vector3 = lr["base_pos"]
+			var base_rot_y: float = float(lr["base_rot_y"])
+			if lobby_seat_idx >= 0 and lobby_seat_idx < LOBBY_SLOT_TRANSFORMS.size():
+				var lt: Dictionary = LOBBY_SLOT_TRANSFORMS[lobby_seat_idx]
+				base_pos = lt["pos"]
+				base_rot_y = float(lt["rot_y"])
+			var fwd_z := step_f * 0.25 + hov_f * 0.05
+			var goal_root_pos := base_pos + Vector3(0.0, hop_y, fwd_z)
+			var turn_blend := clampf(step_f, 0.0, 1.0) * 0.55
+			var goal_root_rot_y := lerpf(base_rot_y, base_rot_y * 0.35, turn_blend)
+			r_root.position = r_root.position.lerp(goal_root_pos, pos_k)
+			r_root.rotation.y = lerp_angle(r_root.rotation.y, goal_root_rot_y, pos_k)
+			r_root.scale = r_root.scale.lerp(Vector3.ONE, pos_k)
+
+		# Lighting contrast:
+		# - HOME_HERO: warm bright key fill on single hero
+		# - ROOM_STAGE: human seats brightly warm-lit (ready pops), AI seats dimmer moody silhouette, voice adds glow!
+		var target_fill := 0.78 if is_home_hero else 0.10
+		if is_room_stage:
 			if lobby_is_human and (lobby_is_ready or lobby_is_host):
-				target_fill = 0.74 + lobby_rms * 0.32
+				target_fill = 0.78 + lobby_rms * 0.36
 			elif lobby_is_human:
-				target_fill = 0.44 + lobby_rms * 0.28
+				target_fill = 0.52 + lobby_rms * 0.32
 			else:
-				target_fill = 0.14
+				target_fill = 0.08
 		fill.light_energy = lerpf(fill.light_energy, target_fill, 1.0 - exp(-dt * 7.0))
 
 		if skel == null:
 			continue
 
-		# Full-body standing comedic idle + selection gesture per character!
+		# Full-body standing idle + selection gesture (calmer silhouette sway for AI seats in ROOM_STAGE)
+		var idle_scale := 0.58 if (is_room_stage and not lobby_is_human) else 1.0
 		var has_chest := bones.has("Chest")
 		var breath := sin(elapsed * (0.32 if cid == "clucky" else 0.25) * TAU + off)
-		var sway := sin(elapsed * 0.16 * TAU + off)
+		var sway := sin(elapsed * 0.16 * TAU + off) * idle_scale
 		var hips_rot := Vector3.ZERO
 		var spine_rot := Vector3(breath * 0.018, 0.0, sway * 0.015)
 		var chest_rot := Vector3(breath * 0.020, 0.0, -sway * 0.012)
@@ -1866,26 +2241,27 @@ func _tick_lineup_stage(dt: float) -> void:
 		for k in EXPR_KEYS:
 			tgt[k] = 0.0
 
+		var active_step := clampf(step_f, 0.0, 1.0)
 		match cid:
 			"don-porky":
 				# Confident mob-boss belly sway, cocky smirk, puffs chest & double chin-nod on pick!
 				hips_rot = Vector3(-0.02, sway * 0.06, sway * 0.035)
 				spine_rot = Vector3(-0.05 + breath * 0.022 - 0.10 * react_env, sway * 0.04, -sway * 0.02)
 				chest_rot = Vector3(-0.04 + breath * 0.025 - 0.08 * react_env, 0.0, 0.0)
-				head_rot = Vector3(-0.05 + sin(react_u * TAU * 1.5) * 0.10 * react_env, -sway * 0.08, 0.06 * step_f)
+				head_rot = Vector3(-0.05 + sin(react_u * TAU * 1.5) * 0.10 * react_env, -sway * 0.08, 0.06 * active_step)
 				arm_l_rot = Vector3(-0.04 - 0.12 * react_env, 0.0, 0.14 + 0.08 * react_env)
 				arm_r_rot = Vector3(-0.04 - 0.34 * react_env, 0.0, -0.14 - 0.12 * react_env)
 				fore_l_rot = Vector3(-0.14 - 0.12 * react_env, 0.0, 0.0)
 				fore_r_rot = Vector3(-0.14 - 0.45 * react_env, 0.0, 0.0)
-				tgt["smirk"] = 0.46 + 0.48 * react_env + 0.14 * step_f
+				tgt["smirk"] = 0.46 + 0.48 * react_env + 0.14 * active_step
 				tgt["jaw_open"] = 0.14 * react_env
 			"clucky":
 				# Neurotic goofy rooster: twitchy periodic glance left/right, startling double-take & wing flap on pick!
 				var glance_wave := sin(elapsed * 0.38 + off)
-				var glance_step := _smoothstep(0.55, 0.85, glance_wave) - _smoothstep(0.55, 0.85, -glance_wave)
-				spine_rot = Vector3(0.05 + breath * 0.020 - 0.12 * react_env, glance_step * 0.06, 0.03 * sin(elapsed * 1.1 + off))
+				var glance_step := (_smoothstep(0.55, 0.85, glance_wave) - _smoothstep(0.55, 0.85, -glance_wave)) * idle_scale
+				spine_rot = Vector3(0.05 + breath * 0.020 - 0.12 * react_env, glance_step * 0.06, 0.03 * sin(elapsed * 1.1 + off) * idle_scale)
 				neck_rot = Vector3(0.06 - 0.12 * react_env, glance_step * 0.24, -glance_step * 0.08)
-				head_rot = Vector3(-0.04 - 0.14 * react_env, glance_step * 0.32 + sin(react_u * TAU * 2.0) * 0.22 * react_env, 0.12 * (1.0 - step_f) - 0.16 * react_env)
+				head_rot = Vector3(-0.04 - 0.14 * react_env, glance_step * 0.32 + sin(react_u * TAU * 2.0) * 0.22 * react_env, 0.12 * (1.0 - active_step) - 0.16 * react_env)
 				neck_stretch = 1.0 + 0.14 * react_env + 0.04 * absf(glance_step)
 				var flap := sin(react_u * TAU * 3.0) * react_env
 				arm_l_rot = Vector3(-0.08, 0.0, 0.18 + 0.32 * react_env + 0.16 * flap)
@@ -1900,26 +2276,26 @@ func _tick_lineup_stage(dt: float) -> void:
 				spine_rot = Vector3(-0.03 + breath * 0.016, 0.06 - 0.10 * react_env, -0.05 - sway * 0.02)
 				chest_rot = Vector3(-0.02 + breath * 0.018, 0.06 - 0.14 * react_env, -0.03)
 				head_rot = Vector3(0.02 + 0.06 * react_env, -0.08 + 0.14 * react_env, -0.10 - 0.10 * react_env)
-				arm_l_rot = Vector3(-0.06, 0.0, 0.12 + 0.16 * step_f)
-				fore_l_rot = Vector3(-0.24 - 0.22 * step_f, 0.0, -0.12 * step_f)
+				arm_l_rot = Vector3(-0.06, 0.0, 0.12 + 0.16 * active_step)
+				fore_l_rot = Vector3(-0.24 - 0.22 * active_step, 0.0, -0.12 * active_step)
 				arm_r_rot = Vector3(-0.08 - 0.18 * react_env, 0.0, -0.08 - 0.10 * react_env)
 				fore_r_rot = Vector3(-0.18 - 0.32 * react_env, 0.0, 0.0)
-				tgt["smirk"] = 0.62 + 0.34 * react_env + 0.12 * step_f
+				tgt["smirk"] = 0.62 + 0.34 * react_env + 0.12 * active_step
 			"deadpan-shiba":
 				# Meme-worthy stone-cold detective: ultra-still upright posture, slow unbothered side-eye, single deadpan nod on pick!
-				var side_eye := _smoothstep(0.68, 0.92, sin(elapsed * 0.26 + off))
+				var side_eye := _smoothstep(0.68, 0.92, sin(elapsed * 0.26 + off)) * idle_scale
 				spine_rot = Vector3(0.01 + breath * 0.010, 0.0, 0.0)
-				head_rot = Vector3(0.14 * sin(clampf(react_u * 1.4, 0.0, 1.0) * PI) * react_env, -0.24 * side_eye * (1.0 - step_f), -0.03 * react_env)
+				head_rot = Vector3(0.14 * sin(clampf(react_u * 1.4, 0.0, 1.0) * PI) * react_env, -0.24 * side_eye * (1.0 - active_step), -0.03 * react_env)
 				arm_l_rot = Vector3(0.02, 0.0, 0.04)
 				arm_r_rot = Vector3(0.02, 0.0, -0.04)
 				fore_l_rot = Vector3(-0.08, 0.0, 0.0)
 				fore_r_rot = Vector3(-0.08, 0.0, 0.0)
 				tgt["smirk"] = 0.18 * react_env
 
-		# Lobby live voice speaking head-nod & subtle jaw lip-sync feedback
-		if _lobby_stage_mode and lobby_rms > 0.04:
+		# Room Stage live voice speaking head-nod & jaw lip-sync feedback
+		if is_room_stage and lobby_rms > 0.04:
 			var talk_ripple := 0.70 + 0.30 * sin(elapsed * 21.0 + off)
-			tgt["jaw_open"] = maxf(float(tgt.get("jaw_open", 0.0)), clampf(lobby_rms * 0.82 * talk_ripple, 0.0, 0.76))
+			tgt["jaw_open"] = maxf(float(tgt.get("jaw_open", 0.0)), clampf(lobby_rms * 0.86 * talk_ripple, 0.0, 0.80))
 			head_rot.x += sin(elapsed * 10.5 + off) * 0.055 * lobby_rms
 			head_rot.z += cos(elapsed * 7.2 + off) * 0.035 * lobby_rms
 
@@ -3037,7 +3413,10 @@ func qa_pose_card_deal(deals: Array = [], progress := 0.45) -> void:
 
 ## Snap camera immediately to Spectator Mode ("" / -1 = elevated Overview; "p1".."p3" / 1..3 = seat POV) for QA capture.
 func qa_pose_spectator(target_pid = "") -> void:
+	_stage_preset = StagePreset.SEATED_FPS
 	is_title_mode = false
+	_title_lineup_mode = false
+	_lobby_stage_mode = false
 	set_spectator_mode(true, target_pid)
 	var goal := _compute_spectator_camera_goal()
 	current_cam_pos = goal["pos"]
@@ -3836,30 +4215,46 @@ func _process(dt: float) -> void:
 	# Gentle natural chandelier sway & warm candle flicker
 	lamp_pivot.rotation.z = sin(elapsed * 0.85) * 0.020
 	lamp_pivot.rotation.x = cos(elapsed * 0.65) * 0.012
-	var base_lamp := 1.15 if _title_lineup_mode else (2.4 if snipe_highlight_id != "" else 4.4)
+	var base_lamp := 4.4
+	match _stage_preset:
+		StagePreset.AMBIENT:
+			base_lamp = 3.65
+		StagePreset.HOME_HERO:
+			base_lamp = 1.05
+		StagePreset.TABLE_WIDE:
+			base_lamp = 3.35
+		StagePreset.ROOM_STAGE:
+			base_lamp = 1.15
+		_:
+			base_lamp = 2.4 if snipe_highlight_id != "" else 4.4
 	main_lamp_light.light_energy = lerpf(main_lamp_light.light_energy, base_lamp + sin(elapsed * 4.8) * 0.08, dt * 4.0)
 
-	# Dedicated Title Screen Full-Body Standing Lineup Mode (Liar's Bar style!)
-	if _title_lineup_mode:
+	# Pre-Match 3D Stage Presets: AMBIENT (Login), HOME_HERO (Main Menu), TABLE_WIDE (Lobby Hub), ROOM_STAGE (4-Seat Waiting Stage)
+	if _stage_preset != StagePreset.SEATED_FPS:
 		snipe_spotlight.visible = false
 		table_proj_root.visible = false
-		var par_x := clampf(-look_yaw * 0.55, -0.14, 0.14)
-		var par_y := clampf((look_pitch + 0.14) * 0.32, -0.06, 0.06)
-		var goal_pos := LINEUP_CAM_POS + Vector3(par_x + sin(elapsed * 0.22) * 0.04, par_y, 0.0)
-		var d_lineup := (LINEUP_CAM_TARGET - goal_pos).normalized()
-		var goal_yaw := atan2(-d_lineup.x, -d_lineup.z)
-		var goal_pitch := asin(clampf(d_lineup.y, -0.95, 0.95))
-		var ls := 1.0 - exp(-dt * 6.0)
+		var stage_goal := _compute_stage_camera_goal(_stage_preset, true)
+		var goal_pos: Vector3 = stage_goal["pos"]
+		var goal_tgt: Vector3 = stage_goal["target"]
+		var goal_fov: float = float(stage_goal["fov"]) + _transition_fov_bias
+		var d_stage := (goal_tgt - goal_pos).normalized()
+		var goal_yaw := atan2(-d_stage.x, -d_stage.z)
+		var goal_pitch := asin(clampf(d_stage.y, -0.95, 0.95))
+		var ls := 1.0 - exp(-dt * 5.2)
 		current_cam_pos = current_cam_pos.lerp(goal_pos, ls)
 		current_yaw = lerp_angle(current_yaw, goal_yaw, ls)
 		current_pitch = lerpf(current_pitch, goal_pitch, ls)
-		current_fov = lerpf(current_fov, LINEUP_CAM_FOV + _transition_fov_bias, ls)
+		current_fov = lerpf(current_fov, goal_fov, ls)
 		_fp_head_roll = lerpf(_fp_head_roll, 0.0, ls)
 		_fp_head_pitch = lerpf(_fp_head_pitch, 0.0, ls)
 		camera.position = current_cam_pos
 		camera.rotation = Vector3(current_pitch, current_yaw, _fp_head_roll)
 		camera.fov = current_fov
-		_tick_lineup_stage(dt)
+		if _stage_preset == StagePreset.HOME_HERO or _stage_preset == StagePreset.ROOM_STAGE:
+			_tick_lineup_stage(dt)
+		else:
+			mystery_box.tick(dt, elapsed)
+			revolver.tick(dt)
 		_tick_landlord_owl(dt)
 		return
 
