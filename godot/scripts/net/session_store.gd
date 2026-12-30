@@ -7,7 +7,7 @@ extends RefCounted
 
 const DEFAULT_PATH := "user://session.cfg"
 const SECTION_NAME := "session"
-const DEFAULT_SERVER_URL := "http://127.0.0.1:8080"
+const DEFAULT_SERVER_URL := "https://8080-agrmmk4qir5i77457h5xszdgwi.instabox.tech"
 const DEFAULT_CHAR_ID := "deadpan-shiba"
 
 const DEFAULTS := {
@@ -40,6 +40,8 @@ static func load_session(path: String = DEFAULT_PATH) -> Dictionary:
 		var env_url: String = OS.get_environment("CROOKS_SERVER_URL").strip_edges()
 		if not env_url.is_empty():
 			merged["server_url"] = env_url
+		elif str(merged.get("server_url", "")).strip_edges().begins_with("http://127.0.0.1"):
+			merged["server_url"] = DEFAULT_SERVER_URL
 	return sanitize(merged)
 
 

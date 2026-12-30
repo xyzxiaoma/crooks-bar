@@ -41,7 +41,7 @@ class _ServerStatusDot extends Control:
 		draw_circle(c, 3.6, col)
 		draw_circle(c + Vector2(-1.0, -1.0), 1.2, Color(1.0, 0.98, 0.92, 0.78))
 
-const DEFAULT_SERVER_URL := "http://127.0.0.1:8080"
+const DEFAULT_SERVER_URL := SessionStore.DEFAULT_SERVER_URL
 
 var _mode := "login"  # "login" | "register"
 var _busy := false
