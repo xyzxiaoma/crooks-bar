@@ -24,6 +24,7 @@ func _ready() -> void:
 	_streams["slam"] = _make_slam()
 	_streams["slide"] = _make_slide()
 	_streams["box_slide"] = _make_box_slide()
+	_streams["box_latch"] = _make_box_latch()
 	_streams["box_open"] = _make_box_open()
 	_streams["gold"] = _make_gold()
 	_streams["bomb"] = _make_bomb()
@@ -42,6 +43,7 @@ func _ready() -> void:
 	_streams["card_whoosh"] = _make_card_whoosh()
 	_streams["tension_drone"] = _make_tension_drone()
 	_streams["relief"] = _make_relief()
+	_streams["relief_exhale"] = _make_relief_exhale()
 	_streams["victory"] = _make_victory()
 	_streams["heartbeat"] = _make_heartbeat()
 	_streams["tick"] = _make_tick()
@@ -67,7 +69,7 @@ func get_sfx_volume() -> float:
 func _effective_gain_db() -> float:
 	return UserSettings.linear_to_log_db(_master_volume * _sfx_volume)
 
-func play(key: String, vol_offset_db: float = 0.0) -> void:
+func play(key: String, vol_offset_db: float = 0.0, pitch_scale: float = 1.0) -> void:
 	if muted or _master_volume <= 0.001 or _sfx_volume <= 0.001:
 		return
 	if not _streams.has(key) or _players.is_empty():
@@ -75,6 +77,7 @@ func play(key: String, vol_offset_db: float = 0.0) -> void:
 	var p: AudioStreamPlayer = _players[_next_player]
 	_next_player = (_next_player + 1) % _players.size()
 	p.volume_db = clampf(vol_offset_db + _effective_gain_db(), -80.0, 6.0)
+	p.pitch_scale = clampf(pitch_scale if is_finite(pitch_scale) else 1.0, 0.25, 4.0)
 	p.stream = _streams[key]
 	p.play()
 
@@ -130,20 +133,59 @@ func _make_slide() -> AudioStreamWAV:
 		arr[i] = clampf(lp * env, -0.95, 0.95)
 	return _pack_wav(arr)
 
+func _make_box_latch() -> AudioStreamWAV:
+	# Sharp vintage brass clasp click & spring-pin pop right before lid bursts open
+	var n := int(SAMPLE_RATE * 0.14)
+	var arr := PackedFloat32Array()
+	arr.resize(n)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 149
+	var prev := 0.0
+	for i in range(n):
+		var t := float(i) / SAMPLE_RATE
+		var wn := rng.randf_range(-1.0, 1.0)
+		var hp := wn - prev * 0.80
+		prev = wn
+		# Stage 1: Brass clasp lip unhook metallic "tink" at t=0.0
+		var tink := (
+			sin(TAU * 3150.0 * t) * 0.52
+			+ sin(TAU * 4820.0 * t) * 0.30
+		) * exp(-t * 110.0) * 0.62 + hp * exp(-t * 185.0) * 0.38
+		# Stage 2: Crisp spring latch release clack + tiny wood box pop at t=0.028s
+		var clack := 0.0
+		if t >= 0.028:
+			var dt := t - 0.028
+			var metal := sin(TAU * lerpf(2680.0, 960.0, minf(1.0, dt / 0.018)) * dt) * exp(-dt * 95.0) * 0.66
+			var pin := hp * exp(-dt * 165.0) * 0.42
+			var wood := sin(TAU * 185.0 * dt) * exp(-dt * 42.0) * 0.24
+			clack = metal + pin + wood
+		arr[i] = clampf(tanh((tink + clack) * 1.12), -0.96, 0.96)
+	return _pack_wav(arr)
+
 func _make_box_open() -> AudioStreamWAV:
-	# Brass latch snap followed by low wooden hinge creak
+	# Crisp brass latch snap + resonant wooden hinge creak & lid-open thump
 	var n := int(SAMPLE_RATE * 0.42)
 	var arr := PackedFloat32Array()
 	arr.resize(n)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 157
+	var prev := 0.0
 	for i in range(n):
 		var t := float(i) / SAMPLE_RATE
-		var latch := sin(TAU * lerpf(2400.0, 900.0, minf(1.0, t / 0.03)) * t) * exp(-t * 90.0) * 0.55
+		var wn := rng.randf_range(-1.0, 1.0)
+		var hp := wn - prev * 0.78
+		prev = wn
+		var latch := sin(TAU * lerpf(2550.0, 920.0, minf(1.0, t / 0.028)) * t) * exp(-t * 92.0) * 0.60 + hp * exp(-t * 150.0) * 0.34
 		var creak := 0.0
-		if t > 0.04:
-			var ct := t - 0.04
-			var cf := 180.0 + sin(ct * 28.0) * 35.0 + ct * 140.0
-			creak = (sin(TAU * cf * ct) + 0.45 * sin(TAU * cf * 2.02 * ct)) * exp(-ct * 6.5) * 0.32
-		arr[i] = clampf(latch + creak, -0.95, 0.95)
+		if t > 0.036:
+			var ct := t - 0.036
+			var cf := 185.0 + sin(ct * 28.0) * 35.0 + ct * 145.0
+			creak = (sin(TAU * cf * ct) + 0.45 * sin(TAU * cf * 2.02 * ct)) * exp(-ct * 6.2) * 0.38
+		var stop_thump := 0.0
+		if t > 0.16:
+			var st := t - 0.16
+			stop_thump = sin(TAU * lerpf(155.0, 62.0, minf(1.0, st / 0.05)) * st) * exp(-st * 34.0) * 0.34
+		arr[i] = clampf(latch + creak + stop_thump, -0.95, 0.95)
 	return _pack_wav(arr)
 
 func _make_gold() -> AudioStreamWAV:
@@ -499,6 +541,41 @@ func _make_relief() -> AudioStreamWAV:
 		for f in chord:
 			pad += sin(TAU * float(f) * t) * 0.13
 		arr[i] = clampf(breath + pad * pad_env, -0.94, 0.94)
+	return _pack_wav(arr)
+
+func _make_relief_exhale() -> AudioStreamWAV:
+	# Subtle organic tense breath sigh on surviving a blank chamber click (pure breath, zero chord)
+	var dur := 0.62
+	var n := int(SAMPLE_RATE * dur)
+	var arr := PackedFloat32Array()
+	arr.resize(n)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 313
+	var lp_hi := 0.0
+	var lp_lo := 0.0
+	for i in range(n):
+		var t := float(i) / SAMPLE_RATE
+		var wn := rng.randf_range(-1.0, 1.0)
+		var u := clampf((t - 0.04) / 0.56, 0.0, 1.0)
+		# Descending airy mouth formant sweep (820 Hz -> 420 Hz)
+		var cut_hi := lerpf(0.24, 0.085, u)
+		var cut_lo := lerpf(0.055, 0.022, u)
+		lp_hi = lerpf(lp_hi, wn, cut_hi)
+		lp_lo = lerpf(lp_lo, wn, cut_lo)
+		var band := (lp_hi - lp_lo * 0.68) * 1.18
+		var v := 0.0
+		# Tiny stunned breath catch at 0.00..0.05s
+		if t < 0.055:
+			var catch_env := sin((t / 0.055) * PI)
+			v += band * catch_env * 0.16
+		# Main warm relieved sigh exhale (0.045..0.60s)
+		if t >= 0.045:
+			var dt := t - 0.045
+			var ex_env := smoothstep(0.0, 0.08, dt) * exp(-maxf(0.0, dt - 0.08) * 4.4)
+			var throat_f := lerpf(168.0, 118.0, u)
+			var throat := sin(TAU * throat_f * dt) * 0.055
+			v += (band * 0.72 + throat) * ex_env
+		arr[i] = clampf(tanh(v * 1.15), -0.92, 0.92)
 	return _pack_wav(arr)
 
 func _make_victory() -> AudioStreamWAV:
