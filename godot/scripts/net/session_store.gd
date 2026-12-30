@@ -36,6 +36,10 @@ static func load_session(path: String = DEFAULT_PATH) -> Dictionary:
 			var key: String = str(key_var)
 			if cf.has_section_key(SECTION_NAME, key):
 				merged[key] = cf.get_value(SECTION_NAME, key, DEFAULTS[key])
+	if target_path == DEFAULT_PATH:
+		var env_url: String = OS.get_environment("CROOKS_SERVER_URL").strip_edges()
+		if not env_url.is_empty():
+			merged["server_url"] = env_url
 	return sanitize(merged)
 
 
