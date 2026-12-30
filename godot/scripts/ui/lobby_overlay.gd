@@ -37,6 +37,7 @@ signal rule_preset_selected(preset_id: String)
 signal room_rules_updated(rules: Dictionary)
 signal kick_peer_requested(peer_id: int, player_name: String)
 signal peer_mute_toggled(pid: int, muted: bool)
+signal copy_address_requested
 signal streamer_mode_toggled(enabled: bool)
 
 const DEFAULT_PORT := 24567
@@ -1103,6 +1104,7 @@ func _on_copy_address() -> void:
 	var port := _parse_port()
 	var addr := _room_address_text if _in_room else "%s:%d" % [_local_ip, port]
 	DisplayServer.clipboard_set(addr)
+	copy_address_requested.emit()
 	var btn := _top_copy_btn if _in_room else _entry_copy_btn
 	var orig := "复制地址" if _in_room else "复制"
 	btn.text = "已复制!"

@@ -1,15 +1,29 @@
 extends SceneTree
 
-## Headless Godot 4.3 automated verification suite for NetManager + VoiceChat:
+## Headless Godot 4.3 automated verification suite for NetManager + VoiceChat + UserSettings:
 ## 1. Mu-law 8-bit codec roundtrip fidelity, extreme clamping & silence RMS gate.
-## 2. VoiceChat headless safety, 3D spatial AudioStreamPlayer3D binding & RMS decay.
-## 3. Real ENet 127.0.0.1 loopback Host <-> Client connection:
+## 2. VoiceChat headless safety, 3D spatial AudioStreamPlayer3D binding, RMS decay,
+##    per-peer mute & independent volume, voice master volume, VAD threshold & device API.
+## 3. UserSettings sanitization & logarithmic dB mapping.
+## 4. Real ENet 127.0.0.1 loopback Host <-> Client connection:
+##    - Protocol version mismatch rejection
 ##    - Seat assignment & lobby sync (2 humans + 2 AI)
-##    - Character change sync & uniqueness guarantee + Ready toggle
+##    - Character change sync & uniqueness guarantee + Ready validation + 3s cancellable countdown
+##    - Room rule presets (`blitz`/`standard`), custom rules & `spectator_voice_isolation` sync
 ##    - Host-authoritative match start & anti-cheat masked snapshot validation
 ##    - Illegal out-of-turn action rejection & valid turn progression (set_price -> pass)
+##    - Lightweight `turn_timer_updated` & `ai_cue_received` RPC delivery
 ##    - Emote broadcast & head-look relay over unreliable_ordered channel
 ##    - Live mu-law voice packet delivery + dead spectator voice isolation
+##    - Post-match `mark_match_ended()` + `return_to_lobby()` keeping connection & voice alive
+##    - Host `kick_peer()` kicking remote peer and reverting seat to AI
+
+class _BadProtocolClient extends NetManager:
+	func _on_connected_to_server() -> void:
+		if _is_host:
+			return
+		_set_connection_state("connected", "testing bad protocol")
+		_rpc_register_player.rpc_id(1, _pending_name, _pending_char_id, "0.0.1-mismatch")
 
 var _failed: int = 0
 var _assertions: int = 0
@@ -52,11 +66,12 @@ func _wait_until(pred: Callable, timeout_ms: int = 4000) -> bool:
 func _initialize() -> void:
 	await process_frame
 	_test_mulaw_and_rms()
+	_test_user_settings_and_log_db()
 	await _test_voice_chat_headless_and_3d()
 	await _test_enet_loopback()
 
-	if _assertions < 25:
-		_fail("Too few assertions executed (%d < 25); test aborted early" % _assertions)
+	if _assertions < 55:
+		_fail("Too few assertions executed (%d < 55); test aborted early" % _assertions)
 
 	if _failed > 0:
 		printerr("GODOT_NET_VOICE_TESTS_FAILED failures=%d assertions=%d" % [_failed, _assertions])
@@ -118,7 +133,29 @@ func _test_mulaw_and_rms() -> void:
 	_expect(absf(dec_ext[5] - 1.0) < 0.01 and absf(dec_ext[6] - 1.0) < 0.01, "Positive extreme clamping failed")
 
 
-# --- 2. VoiceChat Headless Safety, Spatial Binding & RMS Decay ---
+# --- 2. UserSettings & Logarithmic Volume Mapping ---
+
+func _test_user_settings_and_log_db() -> void:
+	var defs: Dictionary = UserSettings.get_defaults()
+	_expect(defs.size() == 11, "UserSettings.DEFAULTS must have 11 keys, found %d" % defs.size())
+	var clean: Dictionary = UserSettings.sanitize({
+		"master_vol": 9.0,
+		"sfx_vol": -2.0,
+		"mouse_sensitivity": 5.0,
+		"voice_mode": "open",
+		"window_mode": "invalid",
+	})
+	_expect(is_equal_approx(float(clean["master_vol"]), 1.0), "master_vol must clamp to 1.0")
+	_expect(is_equal_approx(float(clean["sfx_vol"]), 0.0), "sfx_vol must clamp to 0.0")
+	_expect(is_equal_approx(float(clean["mouse_sensitivity"]), 2.5), "mouse_sensitivity must clamp to 2.5")
+	_expect(str(clean["voice_mode"]) == "vad", "voice_mode 'open' must normalize to 'vad'")
+	_expect(str(clean["window_mode"]) == "windowed", "invalid window_mode must fall back to 'windowed'")
+	_expect(is_equal_approx(UserSettings.linear_to_log_db(0.0), -80.0), "linear_to_log_db(0.0) must be -80 dB")
+	_expect(is_equal_approx(UserSettings.linear_to_log_db(1.0), 0.0), "linear_to_log_db(1.0) must be 0 dB")
+	_expect(UserSettings.linear_to_log_db(0.5) < -5.5 and UserSettings.linear_to_log_db(0.5) > -6.5, "linear_to_log_db(0.5) must be ~-6.02 dB")
+
+
+# --- 3. VoiceChat Headless Safety, Spatial Binding, Per-Peer Mute/Volume & RMS Decay ---
 
 func _test_voice_chat_headless_and_3d() -> void:
 	var holder := Node3D.new()
@@ -142,15 +179,29 @@ func _test_voice_chat_headless_and_3d() -> void:
 	vc.set_muted(true)
 	_expect(vc.is_muted() and not vc.is_speaking(), "Muted VoiceChat must report not speaking")
 	vc.set_muted(false)
-	vc.set_mic_mode("open")
-	_expect(vc.get_mic_mode() == "open", "Mic mode should switch to open")
+	vc.set_mic_mode("vad")
+	_expect(vc.get_mic_mode() == "open", "Mic mode 'vad' should normalize to open")
+	vc.set_vad_threshold(0.075)
+	_expect(is_equal_approx(vc.get_vad_threshold(), 0.075), "VAD threshold getter/setter mismatch")
+
+	# Headless safe input device query/selection
+	var _devs: PackedStringArray = vc.get_input_devices()
+	vc.set_input_device("")
 
 	vc.bind_remote_speakers({"p1": head_p1})
-	var found_p3d: bool = false
+	var found_p3d: AudioStreamPlayer3D = null
 	for ch in head_p1.get_children():
 		if ch is AudioStreamPlayer3D:
-			found_p3d = true
-	_expect(found_p3d, "bind_remote_speakers must attach an AudioStreamPlayer3D to seat head Node3D")
+			found_p3d = ch as AudioStreamPlayer3D
+	_expect(found_p3d != null, "bind_remote_speakers must attach an AudioStreamPlayer3D to seat head Node3D")
+
+	# Voice master & per-peer volume controls
+	vc.set_voice_master_volume(0.8)
+	_expect(is_equal_approx(vc.get_voice_master_volume(), 0.8), "voice_master_volume getter/setter mismatch")
+	vc.set_peer_volume(1, 0.5)
+	_expect(is_equal_approx(vc.get_peer_volume(1), 0.5), "peer_volume getter/setter mismatch")
+	if found_p3d != null:
+		_expect(found_p3d.volume_db < -6.0 and found_p3d.volume_db > -10.0, "Effective 3D speaker dB should reflect 0.8*0.5=0.4 (~-7.96 dB), got %.2f" % found_p3d.volume_db)
 
 	var rms_events: Array = []
 	vc.speaker_rms_changed.connect(func(pid: String, rms: float) -> void:
@@ -163,9 +214,18 @@ func _test_voice_chat_headless_and_3d() -> void:
 		tone[i] = 0.6 * sin(TAU * 320.0 * float(i) / VoiceChat.SAMPLE_RATE)
 	var pkt: PackedByteArray = VoiceChat.encode_mulaw(tone)
 
+	# Per-peer mute must suppress RMS & playback
+	vc.set_peer_muted(1, true)
+	_expect(vc.is_peer_muted(1) and bool(vc.get_muted_peers().get(1, false)), "Peer 1 must be marked muted")
+	vc.receive_voice_packet("p1", pkt, 0.65)
+	_expect(vc.get_speaker_rms("p1") == 0.0, "Muted peer p1 must not raise speaker RMS")
+
+	# Unmute peer 1 -> packet raises RMS normally
+	vc.set_peer_muted(1, false)
+	_expect(not vc.is_peer_muted(1), "Peer 1 must be unmuted")
 	vc.receive_voice_packet("p1", pkt, 0.42)
 	_expect(vc.get_speaker_rms("p1") >= 0.4, "receive_voice_packet must raise speaker RMS")
-	_expect(not rms_events.is_empty() and str(rms_events[0]["pid"]) == "p1", "speaker_rms_changed must fire for p1")
+	_expect(not rms_events.is_empty() and str(rms_events[rms_events.size() - 1]["pid"]) == "p1", "speaker_rms_changed must fire for p1")
 
 	# Step decay manually so headless test doesn't depend on wall-clock delta jitter
 	for _i in range(45):
@@ -177,7 +237,7 @@ func _test_voice_chat_headless_and_3d() -> void:
 	holder.free()
 
 
-# --- 3. Real ENet 127.0.0.1 Loopback Host <-> Client Verification ---
+# --- 4. Real ENet 127.0.0.1 Loopback Host <-> Client Verification ---
 
 func _test_enet_loopback() -> void:
 	var host_branch := Node.new()
@@ -187,13 +247,18 @@ func _test_enet_loopback() -> void:
 	var client_branch := Node.new()
 	client_branch.name = "ClientBranch"
 	root.add_child(client_branch)
+
+	var bad_branch := Node.new()
+	bad_branch.name = "BadProtoBranch"
+	root.add_child(bad_branch)
 	await process_frame
 
 	_expect(host_branch.is_inside_tree() and client_branch.is_inside_tree(), "HostBranch and ClientBranch must enter SceneTree before set_multiplayer")
 	var host_path: NodePath = host_branch.get_path()
 	var client_path: NodePath = client_branch.get_path()
+	var bad_path: NodePath = bad_branch.get_path()
 
-	# Give Host and Client isolated SceneMultiplayer instances on identical relative RPC paths ("NetManager")
+	# Give Host, Client & BadProtoClient isolated SceneMultiplayer instances on identical relative RPC paths ("NetManager")
 	var host_mp := SceneMultiplayer.new()
 	host_mp.root_path = host_path
 	set_multiplayer(host_mp, host_path)
@@ -202,6 +267,10 @@ func _test_enet_loopback() -> void:
 	client_mp.root_path = client_path
 	set_multiplayer(client_mp, client_path)
 
+	var bad_mp := SceneMultiplayer.new()
+	bad_mp.root_path = bad_path
+	set_multiplayer(bad_mp, bad_path)
+
 	var host_net := NetManager.new()
 	host_net.name = "NetManager"
 	host_branch.add_child(host_net)
@@ -209,6 +278,10 @@ func _test_enet_loopback() -> void:
 	var client_net := NetManager.new()
 	client_net.name = "NetManager"
 	client_branch.add_child(client_net)
+
+	var bad_net := _BadProtocolClient.new()
+	bad_net.name = "NetManager"
+	bad_branch.add_child(bad_net)
 
 	var host_voice := VoiceChat.new()
 	host_voice.name = "HostVoice"
@@ -233,12 +306,31 @@ func _test_enet_loopback() -> void:
 	_expect(host_err == OK, "Host failed to bind ENet loopback server, err=%d" % host_err)
 	_expect(host_net.is_online() and host_net.is_room_host(), "Host state flags should be online + room_host")
 	_expect(host_net.get_local_pid() == "p0" and host_net.get_local_seat() == 0, "Host must own seat 0 / p0")
+	_expect(host_net.get_protocol_version() == NetManager.PROTOCOL_VERSION, "Protocol version mismatch")
 	_expect(not host_net.get_local_ip().is_empty(), "get_local_ip must return non-empty address")
 
-	# Track signals
+	# 4A. Protocol Version Mismatch Rejection Test
+	var bad_state := {"rejected": ""}
+	bad_net.action_rejected.connect(func(r: String) -> void: bad_state["rejected"] = r)
+	var bad_join_err: int = bad_net.join_room("127.0.0.1", test_port, "旧版玩家", "don-porky")
+	_expect(bad_join_err == OK, "BadProtocolClient failed to initiate join")
+	var bad_rejected: bool = await _wait_until(func() -> bool:
+		return not str(bad_state["rejected"]).is_empty() and not bad_net.is_online()
+	, 3000)
+	_expect(bad_rejected, "Host must reject and disconnect client with mismatched protocol version")
+	_expect(str(bad_state["rejected"]).contains("版本"), "Protocol rejection reason should mention version mismatch, got: %s" % str(bad_state["rejected"]))
+
+	# Track signals for valid Host <-> Client flow
 	var state := {
 		"host_lobby": [],
 		"client_lobby": [],
+		"client_room_snap": {},
+		"host_countdown": -1,
+		"client_countdown": -1,
+		"host_returned": false,
+		"client_returned": false,
+		"client_timer": {"rem": -1.0, "phase": -1},
+		"client_ai_cue": {},
 		"host_started": false,
 		"client_started": false,
 		"host_snap": {},
@@ -255,6 +347,15 @@ func _test_enet_loopback() -> void:
 
 	host_net.lobby_updated.connect(func(seats: Array) -> void: state["host_lobby"] = seats)
 	client_net.lobby_updated.connect(func(seats: Array) -> void: state["client_lobby"] = seats)
+	client_net.room_state_changed.connect(func(snap: Dictionary) -> void: state["client_room_snap"] = snap)
+	host_net.countdown_changed.connect(func(sec: int) -> void: state["host_countdown"] = sec)
+	client_net.countdown_changed.connect(func(sec: int) -> void: state["client_countdown"] = sec)
+	host_net.returned_to_lobby.connect(func() -> void: state["host_returned"] = true)
+	client_net.returned_to_lobby.connect(func() -> void: state["client_returned"] = true)
+	client_net.turn_timer_updated.connect(func(rem: float, ph: int) -> void: state["client_timer"] = {"rem": rem, "phase": ph})
+	client_net.ai_cue_received.connect(func(kind: String, pid: int, payload: String) -> void:
+		state["client_ai_cue"] = {"kind": kind, "pid": pid, "payload": payload}
+	)
 	host_net.match_started.connect(func(_p: Dictionary) -> void: state["host_started"] = true)
 	client_net.match_started.connect(func(_p: Dictionary) -> void: state["client_started"] = true)
 	host_net.state_snapshot_received.connect(func(s: Dictionary, _e: Array) -> void: state["host_snap"] = s)
@@ -282,7 +383,7 @@ func _test_enet_loopback() -> void:
 			state["host_voice_rms_seen"] = maxf(float(state["host_voice_rms_seen"]), rms)
 	)
 
-	# Client joins Host over 127.0.0.1
+	# 4B. Valid Client joins Host over 127.0.0.1
 	var join_err: int = client_net.join_room("127.0.0.1", test_port, "好友狐狸", "madame-foxy")
 	_expect(join_err == OK, "Client failed to initiate ENet join_room, err=%d" % join_err)
 
@@ -298,6 +399,12 @@ func _test_enet_loopback() -> void:
 		_expect(not bool(cseats[2]["is_human"]) and not bool(cseats[3]["is_human"]), "Seats 2 & 3 must auto-fill as AI")
 		_expect(str(cseats[1]["char_id"]) == "madame-foxy", "Client requested char_id madame-foxy should be assigned")
 
+		# 4C. Ready validation & 3s countdown cancellation
+		var pre_check: Dictionary = host_net.can_start_match()
+		_expect(not bool(pre_check["ok"]), "Host can_start_match must be false before client is ready")
+		host_net.request_start_countdown()
+		_expect(int(state["host_countdown"]) <= 0, "Countdown must not start while a human peer is unready")
+
 		# Character switch sync & uniqueness check
 		client_net.request_change_character("clucky")
 		var char_synced: bool = await _wait_until(func() -> bool:
@@ -312,14 +419,63 @@ func _test_enet_loopback() -> void:
 			seen_chars[str(s["char_id"])] = true
 		_expect(seen_chars.size() == 4, "All 4 lobby seats must retain 4 distinct characters after swap")
 
-		# Ready toggle sync
+		# Ready toggle sync -> start 3s countdown -> cancel on unready!
 		client_net.request_toggle_ready()
 		var ready_synced: bool = await _wait_until(func() -> bool:
 			return bool(host_net.get_lobby_seats()[1]["ready"]) and bool(client_net.get_lobby_seats()[1]["ready"])
 		, 2500)
 		_expect(ready_synced, "Ready toggle did not sync between Host and Client")
+		_expect(bool(host_net.can_start_match()["ok"]), "Host can_start_match must be true once all human peers ready")
 
-		# Start network match & verify anti-cheat masked snapshot!
+		host_net.request_start_countdown()
+		var cd_started: bool = await _wait_until(func() -> bool:
+			return int(state["host_countdown"]) == 3 and int(state["client_countdown"]) == 3
+		, 2500)
+		_expect(cd_started, "3s start countdown did not broadcast to Host and Client")
+
+		client_net.request_toggle_ready()  # Client unreadies -> countdown MUST auto-cancel!
+		var cd_cancelled: bool = await _wait_until(func() -> bool:
+			return int(state["host_countdown"]) == 0 and int(state["client_countdown"]) == 0 and not bool(host_net.get_lobby_seats()[1]["ready"])
+		, 2500)
+		_expect(cd_cancelled, "Client unreadying during countdown must abort countdown to 0")
+
+		# Re-ready and test Host manual cancel_start_countdown
+		client_net.request_toggle_ready()
+		await _wait_until(func() -> bool: return bool(host_net.get_lobby_seats()[1]["ready"]), 2500)
+		host_net.request_start_countdown()
+		await _wait_until(func() -> bool: return int(state["client_countdown"]) == 3, 2500)
+		host_net.cancel_start_countdown("房主临时取消")
+		var cd_manual_cancel: bool = await _wait_until(func() -> bool:
+			return int(state["host_countdown"]) == 0 and int(state["client_countdown"]) == 0
+		, 2500)
+		_expect(cd_manual_cancel, "Host cancel_start_countdown did not reset countdown to 0 on Client")
+
+		# 4D. Room rule presets & spectator_voice_isolation sync
+		host_net.apply_rule_preset("blitz")
+		var blitz_synced: bool = await _wait_until(func() -> bool:
+			var r: Dictionary = client_net.get_room_rules()
+			return client_net.get_rule_preset() == "blitz" and int(r.get("rounds_per_night", 0)) == 2 and int(r.get("starting_chips", 0)) == 800
+		, 2500)
+		_expect(blitz_synced, "Blitz preset did not sync to Client")
+		_expect(not bool(host_net.get_lobby_seats()[1]["ready"]), "Changing core room rules must reset client ready flag")
+
+		host_net.set_room_rules({"cheat_cards_enabled": false, "spectator_voice_isolation": true})
+		var custom_synced: bool = await _wait_until(func() -> bool:
+			var r: Dictionary = client_net.get_room_rules()
+			return client_net.get_rule_preset() == "custom" and not bool(r.get("cheat_cards_enabled", true)) and bool(r.get("spectator_voice_isolation", false)) and client_net.spectator_voice_isolation
+		, 2500)
+		_expect(custom_synced, "Custom rules + spectator_voice_isolation did not sync to Client")
+
+		# Restore standard preset (cheat cards enabled, spectator_voice_isolation false) for full match test
+		host_net.set_spectator_voice_isolation(false)
+		host_net.apply_rule_preset("standard")
+		await _wait_until(func() -> bool:
+			return client_net.get_rule_preset() == "standard" and not client_net.spectator_voice_isolation
+		, 2500)
+		client_net.request_toggle_ready()
+		await _wait_until(func() -> bool: return bool(host_net.get_lobby_seats()[1]["ready"]), 2500)
+
+		# 4E. Start network match & verify anti-cheat masked snapshot!
 		_expect(host_net.start_network_match(2026), "Host start_network_match must return true")
 		var started: bool = await _wait_until(func() -> bool:
 			return bool(state["host_started"]) and bool(state["client_started"]) and not (state["client_snap"] as Dictionary).is_empty()
@@ -364,6 +520,16 @@ func _test_enet_loopback() -> void:
 					for d in ev.get("deals", []):
 						if str(d.get("pid", "")) == "p0":
 							_expect(str(d.get("card_type", "")) == "HIDDEN", "Anti-cheat violation: CARDS_DEALT leaked p0 card to p1")
+
+			# Lightweight turn_timer_updated & ai_cue_received RPC delivery
+			host_net.broadcast_turn_timer(11.5, 2)
+			host_net.broadcast_ai_cue("roulette_stage", 2, "aim_temple")
+			var lw_ok: bool = await _wait_until(func() -> bool:
+				var ct: Dictionary = state["client_timer"]
+				var cc: Dictionary = state["client_ai_cue"]
+				return absf(float(ct.get("rem", -1.0)) - 11.5) < 0.01 and int(ct.get("phase", -1)) == 2 and str(cc.get("kind", "")) == "roulette_stage" and int(cc.get("pid", -1)) == 2 and str(cc.get("payload", "")) == "aim_temple"
+			, 2500)
+			_expect(lw_ok, "Lightweight broadcast_turn_timer / broadcast_ai_cue RPC failed to reach Client")
 
 			# Anti-cheat turn authority check: Client p1 tries illegal set_price on Host's turn
 			state["client_rejected"] = ""
@@ -432,11 +598,44 @@ func _test_enet_loopback() -> void:
 			await _pump_ms(140)
 			_expect(int(state["host_voice_packets"]) == count_before, "Spectator voice isolation failed: dead p1 voice reached alive p0!")
 
+			# 4F. Post-match mark_match_ended + return_to_lobby keeping connection & voice alive
+			host_net.mark_match_ended()
+			_expect(not host_net.is_match_active(), "mark_match_ended must clear Host _match_active")
+
+			host_net.return_to_lobby()
+			var returned_ok: bool = await _wait_until(func() -> bool:
+				return bool(state["host_returned"]) and bool(state["client_returned"]) and not client_net.is_match_active()
+			, 3000)
+			_expect(returned_ok, "return_to_lobby did not transition both Host and Client back to lobby")
+			_expect(host_net.is_online() and client_net.is_online(), "return_to_lobby must keep both peers online")
+			_expect(not bool(client_net.get_lobby_seats()[1]["ready"]), "return_to_lobby must reset non-host ready flag")
+
+			# Verify voice chat STILL flows after returning to lobby!
+			var lobby_voice_before: int = int(state["host_voice_packets"])
+			client_net.send_voice_packet(voice_pkt, 0.55)
+			var lobby_voice_ok: bool = await _wait_until(func() -> bool:
+				return int(state["host_voice_packets"]) > lobby_voice_before
+			, 2500)
+			_expect(lobby_voice_ok, "Voice chat stopped working after return_to_lobby()")
+
+			# 4G. Host kick_peer removes Client and reverts seat 1 to AI
+			var client_peer_id: int = host_net.get_peer_for_pid("p1")
+			_expect(client_peer_id > 1, "Expected valid remote peer_id > 1 for p1")
+			state["client_rejected"] = ""
+			host_net.kick_peer(client_peer_id, "测试移出房间")
+			var kicked_ok: bool = await _wait_until(func() -> bool:
+				return (not client_net.is_online()) and str(state["client_rejected"]).contains("测试移出房间") and (not bool(host_net.get_lobby_seats()[1]["is_human"]))
+			, 3000)
+			_expect(kicked_ok, "Host kick_peer did not kick Client or revert Host seat 1 to AI")
+
+	bad_net.leave_room()
 	client_net.leave_room()
 	host_net.leave_room()
 	_expect(not client_net.is_online() and not host_net.is_online(), "leave_room must transition both peers to offline")
 	await _pump(4)
+	set_multiplayer(null, bad_path)
 	set_multiplayer(null, client_path)
 	set_multiplayer(null, host_path)
+	bad_branch.free()
 	client_branch.free()
 	host_branch.free()

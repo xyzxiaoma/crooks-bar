@@ -14,8 +14,9 @@ func _init() -> void:
 	_test_bankruptcy_recovery()
 	_test_turn_timeouts_and_afk_fallback()
 	_test_multiplayer_init_and_multi_seed_completion()
+	_test_apply_rules_and_custom_presets()
 
-	print("GODOT_CORE_TESTS_PASSED all_suites=9")
+	print("GODOT_CORE_TESTS_PASSED all_suites=10")
 	quit(0)
 
 func _test_core_basics_and_scheme_a() -> void:
@@ -409,3 +410,75 @@ func _test_multiplayer_init_and_multi_seed_completion() -> void:
 		assert(m.phase == "GAME_OVER", "Seed %d must finish cleanly within 600 steps" % seed_v)
 		assert(m.get_alive_players().size() <= 1, "Seed %d must end with <= 1 survivor" % seed_v)
 		print("MP_SEED_OK seed=%d steps=%d night=%d two_player=%s winner=%s" % [seed_v, steps, m.night, str(saw_two_player_endgame), m.winner_id])
+
+func _test_apply_rules_and_custom_presets() -> void:
+	# 1. Defaults match original constants
+	var defs := GameCore.get_default_rules()
+	assert(int(defs["starting_chips"]) == GameCore.INITIAL_CHIPS)
+	assert(int(defs["base_rent"]) == GameCore.DEFAULT_BASE_RENT)
+	assert(int(defs["rounds_per_night"]) == GameCore.ROUNDS_PER_NIGHT)
+	assert(int(defs["turn_timeout_sec"]) == GameCore.DEFAULT_TURN_TIMEOUT_SEC)
+	assert(bool(defs["cheat_cards_enabled"]) == true)
+
+	# 2. Custom rules: starting_chips=1500, base_rent=1200, rounds_per_night=2, turn_timeout_sec=15, cheat_cards_enabled=false
+	var c := GameCore.new()
+	c.apply_rules({
+		"starting_chips": 1500,
+		"base_rent": 1200,
+		"rounds_per_night": 2,
+		"turn_timeout_sec": 15,
+		"cheat_cards_enabled": false,
+	})
+	var active := c.get_active_rules()
+	assert(int(active["starting_chips"]) == 1500)
+	assert(int(active["base_rent"]) == 1200)
+	assert(int(active["rounds_per_night"]) == 2)
+	assert(int(active["turn_timeout_sec"]) == 15)
+	assert(bool(active["cheat_cards_enabled"]) == false)
+
+	c.start_game("deadpan-shiba", 2027)
+	assert(c.rent_amount == GameCore.compute_rent_for_night(1, 1200) and c.rent_amount == 700, "Scaled Night 1 rent for base_rent=1200 must be 700")
+	assert(is_equal_approx(c.get_phase_timeout("MERCHANT_PEEK_AND_PRICE"), 15.0), "Scaled merchant timeout must be 15.0s")
+	assert(c.get_phase_timeout("BUYER_DECISION") >= 11.0 and c.get_phase_timeout("BUYER_DECISION") <= 11.5, "Scaled buyer timeout must be ~11.5s")
+
+	for p in c.players:
+		assert(int(p["chips"]) == 1500, "All players must start with configured starting_chips=1500")
+		assert((p["cheat_cards"] as Array).is_empty(), "cheat_cards_enabled=false must not deal starting cheat cards")
+
+	# Play 2 rounds (matching rounds_per_night=2) -> must enter RENT_COLLECTION immediately after Round 2!
+	for r_i in range(2):
+		c.box["actual_item"] = "GOLD"
+		c.box["gold_value"] = 800
+		var merch := c.merchant_id
+		assert(c.act_set_price(merch, 400, false), "Merchant should set price in custom-rules round %d" % r_i)
+		var buyer := c.current_buyer_id
+		assert(c.act_buy_box(buyer), "Buyer should buy gold box in custom-rules round %d" % r_i)
+		assert(c.phase == "BOX_REVEAL")
+		assert(c.act_continue_reveal())
+	assert(c.phase == "RENT_COLLECTION", "With rounds_per_night=2, Night 1 must enter RENT_COLLECTION after 2 rounds")
+
+	# 3. Blank-shot survival with cheat_cards_enabled=false grants survival bonus chips instead of a card
+	var c2 := GameCore.new()
+	c2.apply_rules({"starting_chips": 1000, "cheat_cards_enabled": false})
+	c2.start_game("don-porky", 2028)
+	c2.box["actual_item"] = "BOMB"
+	c2.box["gold_value"] = 0
+	var p1 := c2.get_player("p1")
+	p1["bullet_slot"] = 5
+	p1["shots_fired"] = 0
+	assert(c2.act_set_price("p0", 400, false))
+	assert(c2.act_buy_box("p1"))
+	var chips_after_buy := int(p1["chips"])
+	assert(c2.act_continue_reveal())
+	assert(c2.phase == "ROULETTE" and c2.roulette_target_id == "p1")
+	var shot_res := c2.act_pull_trigger("p1")
+	assert(not bool(shot_res["live"]), "Blank chamber should survive")
+	assert((p1["cheat_cards"] as Array).is_empty(), "cheat_cards_enabled=false must never award cheat card on blank survival")
+	assert(int(p1["chips"]) == chips_after_buy + GameCore.SURVIVAL_BONUS_CHIPS, "Blank survival with cheat cards off must award SURVIVAL_BONUS_CHIPS")
+
+	# 4. reset_with_rules clamps extreme out-of-range parameters safely
+	c2.reset_with_rules({"starting_chips": 50, "base_rent": 99999, "rounds_per_night": 99, "turn_timeout_sec": 1})
+	assert(c2.starting_chips == GameCore.MIN_STARTING_CHIPS)
+	assert(c2.base_rent == GameCore.MAX_BASE_RENT)
+	assert(c2.rounds_per_night == GameCore.MAX_ROUNDS_PER_NIGHT)
+	assert(c2.turn_timeout_sec == GameCore.MIN_TURN_TIMEOUT_SEC)

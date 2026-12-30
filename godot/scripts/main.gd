@@ -4,10 +4,22 @@ extends Node
 ## - Layer 10: TensionVignette (1.2 Hz roulette heartbeat + gunshot flash)
 ## - Layer 20: MatchHud + CinemaBanner
 ## - Layer 30: TitleScreen + LobbyOverlay + RentOverlay + GameOverOverlay
-## - Layer 40: PauseOverlay + GuideOverlay
+## - Layer 40: PauseOverlay + GuideOverlay + SettingsOverlay + ConfirmDialog
+## - Layer 50: ToastStack (non-blocking top-right notifications)
 ## - Seamless Single-Player + Host-Authoritative LAN/Direct-IP Multiplayer (`NetManager`)
 ## - Live Spatial 3D Microphone Voice Chat (`VoiceChat` [V] PTT / [M] Mute) + Jaw Lip-Sync + Remote Head-Look
 ## - Viral Social Emotes (`[1]`–`[5]`: Drink, Ecstatic Cigar Smoke, Table Slam Point, Laugh, Coin Flip)
+
+const PHASE_IDS := {
+	"TITLE": 0,
+	"MERCHANT_PEEK_AND_PRICE": 1,
+	"BUYER_DECISION": 2,
+	"BOX_REVEAL": 3,
+	"SNIPE_TARGET": 4,
+	"ROULETTE": 5,
+	"RENT_COLLECTION": 6,
+	"GAME_OVER": 7,
+}
 
 var core := GameCore.new()
 var _client_world_core := GameCore.new()
@@ -20,6 +32,7 @@ var fx_layer := CanvasLayer.new()
 var hud_layer := CanvasLayer.new()
 var screen_layer := CanvasLayer.new()
 var modal_layer := CanvasLayer.new()
+var toast_layer := CanvasLayer.new()
 
 var tension_vignette := TensionVignette.new()
 var match_hud := MatchHud.new()
@@ -30,7 +43,11 @@ var rent_overlay := RentOverlay.new()
 var gameover_overlay := GameOverOverlay.new()
 var pause_overlay := PauseOverlay.new()
 var guide_overlay := GuideOverlay.new()
+var settings_overlay := SettingsOverlay.new()
+var confirm_dialog := ConfirmDialog.new()
+var toast_stack := ToastStack.new()
 
+var user_cfg: Dictionary = {}
 var selected_char_idx := 3  # Deadpan Shiba
 var draft_price := 450
 var draft_use_swap := false
@@ -45,6 +62,8 @@ var online_turn_timer := 0.0
 var online_turn_total := 0.0
 var _last_turn_key := ""
 var _timer_sync_accum := 0.0
+var _seat_transition_busy := false
+var _pending_confirm_payload: Dictionary = {}
 
 # Pacing & choreographed Roulette state
 const HUMAN_SOCIAL_COOLDOWN_SEC := 3.8
@@ -86,11 +105,14 @@ var spectator_rent_timer := 0.0
 var is_paused := false
 var show_rules := false
 var show_lobby := false
+var show_settings := false
+var _settings_return_to_pause := false
 var _tab_held := false
 var _ptt_held := false
 var _last_phase := ""
 
 func _ready() -> void:
+	user_cfg = UserSettings.load_settings()
 	add_child(world)
 	add_child(sfx)
 	add_child(net)
@@ -99,6 +121,7 @@ func _ready() -> void:
 	_setup_ui_layers()
 	_connect_ui_signals()
 	_connect_net_and_voice_signals()
+	_apply_user_settings(user_cfg, false)
 	_enter_title_screen(false)
 
 func _setup_ui_layers() -> void:
@@ -106,11 +129,13 @@ func _setup_ui_layers() -> void:
 	hud_layer.layer = 20
 	screen_layer.layer = 30
 	modal_layer.layer = 40
+	toast_layer.layer = 50
 
 	add_child(fx_layer)
 	add_child(hud_layer)
 	add_child(screen_layer)
 	add_child(modal_layer)
+	add_child(toast_layer)
 
 	fx_layer.add_child(tension_vignette)
 
@@ -124,11 +149,16 @@ func _setup_ui_layers() -> void:
 
 	modal_layer.add_child(pause_overlay)
 	modal_layer.add_child(guide_overlay)
+	modal_layer.add_child(settings_overlay)
+	modal_layer.add_child(confirm_dialog)
+
+	toast_layer.add_child(toast_stack)
 
 func _connect_ui_signals() -> void:
 	title_screen.play_requested.connect(_start_new_match)
 	title_screen.multiplayer_requested.connect(func() -> void: _set_lobby_visible(true))
 	title_screen.guide_requested.connect(func() -> void: _set_guide_visible(not show_rules))
+	title_screen.settings_requested.connect(_open_settings_overlay)
 	title_screen.quit_requested.connect(func() -> void: get_tree().quit())
 	title_screen.character_selected.connect(func(idx: int) -> void:
 		selected_char_idx = idx
@@ -144,8 +174,29 @@ func _connect_ui_signals() -> void:
 	lobby_overlay.character_change_requested.connect(_on_lobby_char_changed)
 	lobby_overlay.toggle_ready_requested.connect(func() -> void: net.request_toggle_ready())
 	lobby_overlay.start_match_requested.connect(_on_lobby_start_match)
+	lobby_overlay.cancel_connect_requested.connect(func() -> void: net.cancel_connect())
+	lobby_overlay.start_countdown_requested.connect(func() -> void:
+		net.bind_host_core(core)
+		net.request_start_countdown()
+	)
+	lobby_overlay.cancel_countdown_requested.connect(func() -> void:
+		net.cancel_start_countdown("房主已取消开局倒计时")
+	)
+	lobby_overlay.rule_preset_selected.connect(func(preset_id: String) -> void:
+		net.apply_rule_preset(preset_id)
+		toast_stack.push_toast("已切换房间规则预设", "info", 2.2)
+	)
+	lobby_overlay.room_rules_updated.connect(func(rules: Dictionary) -> void:
+		net.set_room_rules(rules)
+	)
+	lobby_overlay.kick_peer_requested.connect(_request_kick_peer_confirm)
+	lobby_overlay.peer_mute_toggled.connect(_on_peer_mute_toggled)
+	lobby_overlay.copy_address_requested.connect(_on_copy_address_toast)
+	lobby_overlay.streamer_mode_toggled.connect(_on_streamer_mode_toggled)
 	lobby_overlay.mic_mode_changed.connect(func(mode: String) -> void:
 		voice.set_mic_mode(mode)
+		user_cfg["voice_mode"] = "vad" if (mode == "open" or mode == "vad") else "ptt"
+		UserSettings.set_value("voice_mode", user_cfg["voice_mode"])
 		_sync_mic_ui_state()
 	)
 	lobby_overlay.mic_mute_toggled.connect(func(muted: bool) -> void:
@@ -156,11 +207,18 @@ func _connect_ui_signals() -> void:
 
 	pause_overlay.resume_requested.connect(func() -> void: _set_paused(false))
 	pause_overlay.guide_requested.connect(func() -> void: _set_guide_visible(true))
+	pause_overlay.settings_requested.connect(_open_settings_overlay)
 	pause_overlay.toggle_mute_requested.connect(func() -> void:
 		sfx.muted = not sfx.muted
+		user_cfg["sfx_enabled"] = not sfx.muted
+		UserSettings.set_value("sfx_enabled", user_cfg["sfx_enabled"])
 		pause_overlay.set_muted(sfx.muted)
 	)
-	pause_overlay.return_title_requested.connect(func() -> void: _enter_title_screen(true))
+	pause_overlay.return_title_requested.connect(_request_leave_from_pause)
+	pause_overlay.peer_mute_toggled.connect(_on_peer_mute_toggled)
+	pause_overlay.peer_kick_requested.connect(_request_kick_peer_confirm)
+	pause_overlay.copy_address_requested.connect(_on_copy_address_toast)
+	pause_overlay.streamer_mode_toggled.connect(_on_streamer_mode_toggled)
 	pause_overlay.ui_sfx.connect(func(key: String) -> void: sfx.play("tick" if key == "click" else key))
 
 	guide_overlay.close_requested.connect(func() -> void:
@@ -169,28 +227,281 @@ func _connect_ui_signals() -> void:
 	)
 	guide_overlay.ui_sfx.connect(func(key: String) -> void: sfx.play("tick" if key == "click" else key))
 
+	settings_overlay.settings_changed.connect(func(cfg: Dictionary) -> void: _apply_user_settings(cfg, true))
+	settings_overlay.closed.connect(_on_settings_closed)
+	settings_overlay.ui_sfx.connect(func(key: String) -> void: sfx.play("tick" if key == "click" else key))
+
+	confirm_dialog.confirmed.connect(_on_confirm_dialog_confirmed)
+	confirm_dialog.cancelled.connect(_on_confirm_dialog_cancelled)
+	confirm_dialog.ui_sfx.connect(func(key: String) -> void: sfx.play("tick" if key == "click" else key))
+
 	rent_overlay.advance_requested.connect(_do_advance_rent)
 
 	gameover_overlay.rematch_requested.connect(_on_rematch_requested)
-	gameover_overlay.return_title_requested.connect(func() -> void: _enter_title_screen(true))
+	gameover_overlay.return_to_lobby_requested.connect(_on_return_to_lobby_requested)
+	gameover_overlay.return_title_requested.connect(_request_return_title_from_gameover)
 
 func _connect_net_and_voice_signals() -> void:
 	net.lobby_updated.connect(_on_net_lobby_updated)
+	net.room_state_changed.connect(_on_net_room_state_changed)
 	net.connection_state_changed.connect(_on_net_connection_state_changed)
+	net.countdown_changed.connect(_on_net_countdown_changed)
+	net.room_notice.connect(func(level: String, text: String) -> void:
+		toast_stack.push_toast(text, level, 3.2)
+	)
+	net.returned_to_lobby.connect(_on_net_returned_to_lobby)
 	net.match_started.connect(_on_net_match_started)
 	net.state_snapshot_received.connect(_on_net_state_snapshot)
+	net.turn_timer_updated.connect(_on_net_turn_timer_updated)
+	net.ai_cue_received.connect(_on_net_ai_cue_received)
 	net.remote_emote_received.connect(_on_net_remote_emote)
 	net.remote_look_received.connect(_on_net_remote_look)
 	net.action_rejected.connect(func(reason: String) -> void:
 		if not reason.is_empty():
-			cinema_banner.show_banner(reason, CrooksTheme.BLOOD_DANGER, 1.6)
+			toast_stack.push_toast(reason, "warn", 2.8)
 	)
 
 	voice.speaker_rms_changed.connect(func(pid: String, rms: float) -> void:
 		var wpid := _net_to_world_pid(pid)
 		world.set_player_voice_level(wpid, rms)
 		match_hud.set_speaker_voice_level(pid, rms)
+		if show_lobby:
+			lobby_overlay.set_speaker_rms(pid, rms)
+			var seat_i := _pid_str_to_int(pid)
+			if seat_i >= 0:
+				world.set_lobby_speaker_rms(seat_i, rms)
 	)
+	voice.local_rms_changed.connect(func(rms: float) -> void:
+		if show_settings and settings_overlay.is_open():
+			settings_overlay.set_mic_rms(rms)
+	)
+
+# --- UserSettings, Confirmation & Helper Utilities ---
+
+func _phase_to_int(p: String) -> int:
+	return int(PHASE_IDS.get(p, 0))
+
+func _pid_str_to_int(pid: String) -> int:
+	var clean := pid.strip_edges().to_lower()
+	if clean.begins_with("p") and clean.length() > 1 and clean.substr(1).is_valid_int():
+		return int(clean.substr(1))
+	if clean.is_valid_int():
+		return int(clean)
+	return -1
+
+func _is_any_modal_open() -> bool:
+	return is_paused or show_rules or show_settings or confirm_dialog.is_open()
+
+func _count_other_human_peers() -> int:
+	if not net.is_online():
+		return 0
+	var count := 0
+	for s in net.get_lobby_seats():
+		if bool(s.get("is_human", false)) and str(s.get("pid", "")) != net.get_local_pid():
+			count += 1
+	return count
+
+func _apply_user_settings(cfg: Dictionary, save_to_disk := true) -> void:
+	user_cfg = UserSettings.sanitize(cfg)
+	if save_to_disk:
+		UserSettings.save_settings(user_cfg)
+	UserSettings.apply_display(user_cfg)
+
+	var master_v := float(user_cfg.get("master_vol", 0.85))
+	var sfx_v := float(user_cfg.get("sfx_vol", 0.85))
+	var voice_v := float(user_cfg.get("voice_vol", 0.90))
+	var sfx_en := bool(user_cfg.get("sfx_enabled", true))
+
+	sfx.set_master_volume(master_v)
+	sfx.set_sfx_volume(sfx_v)
+	sfx.muted = not sfx_en
+	pause_overlay.set_muted(sfx.muted)
+	voice.set_voice_master_volume(master_v * voice_v)
+
+	voice.set_input_device(str(user_cfg.get("mic_device", "")))
+	voice.set_vad_threshold(float(user_cfg.get("vad_threshold", 0.045)))
+	var vm := str(user_cfg.get("voice_mode", "ptt"))
+	if vm == "muted":
+		voice.set_muted(true)
+	else:
+		voice.set_muted(false)
+		voice.set_mic_mode(vm)
+
+	world.set_mouse_sensitivity(float(user_cfg.get("mouse_sensitivity", 1.0)))
+
+	var sm := bool(user_cfg.get("streamer_mode", false))
+	lobby_overlay.set_streamer_mode(sm)
+	if is_paused and is_online_match:
+		_sync_pause_network_context()
+	_sync_mic_ui_state()
+
+func _open_settings_overlay() -> void:
+	if show_settings:
+		return
+	show_settings = true
+	_settings_return_to_pause = is_paused
+	if is_paused:
+		pause_overlay.visible = false
+	if world.is_title_mode:
+		world.set_lineup_hovered("")
+		title_screen.set_hovered_character("")
+	voice.set_lobby_mic_test(true)
+	settings_overlay.open_settings(user_cfg, voice.get_input_devices(), voice.get_local_rms())
+	_sync_hud_visibility()
+	_update_mouse_capture()
+
+func _on_settings_closed() -> void:
+	show_settings = false
+	if not show_lobby:
+		voice.set_lobby_mic_test(false)
+	if _settings_return_to_pause and is_paused:
+		pause_overlay.visible = true
+		pause_overlay.modulate.a = 1.0
+		_sync_pause_network_context()
+		pause_overlay.focus_default()
+	elif world.is_title_mode and not show_lobby and not show_rules:
+		title_screen.focus_default()
+	_settings_return_to_pause = false
+	_sync_hud_visibility()
+	_update_mouse_capture()
+
+func _on_copy_address_toast() -> void:
+	toast_stack.push_toast("房间地址已复制到剪贴板", "safe", 2.2)
+
+func _on_streamer_mode_toggled(enabled: bool) -> void:
+	user_cfg["streamer_mode"] = enabled
+	UserSettings.set_value("streamer_mode", enabled)
+	lobby_overlay.set_streamer_mode(enabled)
+	if is_paused and is_online_match:
+		_sync_pause_network_context()
+	toast_stack.push_toast("已开启主播模式（隐藏房间地址）" if enabled else "已关闭主播模式", "info", 2.0)
+
+func _on_peer_mute_toggled(pid: int, muted: bool) -> void:
+	voice.set_peer_muted(pid, muted)
+	var muted_map := voice.get_muted_peers()
+	lobby_overlay.set_muted_pids(muted_map)
+	if is_paused and is_online_match:
+		_sync_pause_network_context()
+	var pname := "玩家 %d" % [pid + 1]
+	var pid_str := "p%d" % pid
+	if is_online_match:
+		var p := core.get_player(pid_str)
+		if not p.is_empty():
+			pname = str(p.get("name", pname))
+	else:
+		for s in net.get_lobby_seats():
+			if str(s.get("pid", "")) == pid_str:
+				pname = str(s.get("name", pname))
+				break
+	toast_stack.push_toast(("已静音 %s" % pname) if muted else ("已取消静音 %s" % pname), "info", 2.2)
+
+func _request_kick_peer_confirm(peer_id: int, player_name: String) -> void:
+	if not net.is_room_host() or peer_id <= 1:
+		return
+	var clean_name := player_name.strip_edges()
+	if clean_name.is_empty():
+		clean_name = "该玩家"
+	_pending_confirm_payload = {"peer_id": peer_id, "player_name": clean_name}
+	confirm_dialog.ask(
+		"kick_peer",
+		"移出玩家？",
+		"确定将「%s」移出当前房间吗？" % clean_name,
+		"确认移出",
+		"取消",
+		true
+	)
+	_update_mouse_capture()
+
+func _request_leave_from_pause() -> void:
+	if is_online_match:
+		if net.is_room_host():
+			confirm_dialog.ask(
+				"leave_online_match",
+				"解散进行中的牌局？",
+				"你是房主，现在退出将立即解散房间并中断全员牌局。",
+				"解散退出",
+				"继续牌局",
+				true
+			)
+		else:
+			confirm_dialog.ask(
+				"leave_online_match",
+				"离开进行中的联机局？",
+				"中途离开后，你的座位将由 AI 接管。",
+				"确认离开",
+				"继续牌局",
+				true
+			)
+		_update_mouse_capture()
+	else:
+		_enter_title_screen(true)
+
+func _request_return_title_from_gameover() -> void:
+	if is_online_match and net.is_room_host():
+		var others := _count_other_human_peers()
+		if others > 0:
+			confirm_dialog.ask(
+				"leave_online_gameover",
+				"解散房间并返回标题？",
+				"房内还有 %d 位牌友，解散将断开全员连接；你也可选择「返回房间候场」保留语聊。" % others,
+				"解散房间",
+				"取消",
+				true
+			)
+			_update_mouse_capture()
+			return
+	_enter_title_screen(true)
+
+func _on_confirm_dialog_confirmed(action_id: String) -> void:
+	var payload := _pending_confirm_payload.duplicate(true)
+	_pending_confirm_payload.clear()
+	match action_id:
+		"disband_lobby_room":
+			_perform_lobby_leave_room()
+		"leave_online_match", "leave_online_gameover":
+			_enter_title_screen(true)
+		"kick_peer":
+			var pid_to_kick := int(payload.get("peer_id", 0))
+			if pid_to_kick > 1:
+				net.kick_peer(pid_to_kick)
+			if is_paused and is_online_match:
+				_sync_pause_network_context()
+	_update_mouse_capture()
+
+func _on_confirm_dialog_cancelled(_action_id: String) -> void:
+	_pending_confirm_payload.clear()
+	if is_paused and pause_overlay.visible:
+		pause_overlay.focus_default()
+	_update_mouse_capture()
+
+func _build_pause_network_context() -> Dictionary:
+	var snap := net.get_room_snapshot() if net.is_online() else {}
+	var seats_out: Array = []
+	var raw_seats: Array = snap.get("seats", [])
+	for i in range(raw_seats.size()):
+		var s: Dictionary = (raw_seats[i] as Dictionary).duplicate(true)
+		var pid_s := str(s.get("pid", "p%d" % i))
+		var p := core.get_player(pid_s)
+		if not p.is_empty():
+			s["alive"] = bool(p.get("alive", true))
+		seats_out.append(s)
+	var actor := core.get_active_actor_id()
+	return {
+		"is_network": is_online_match,
+		"is_host": net.is_room_host(),
+		"room_address": str(snap.get("address", "")),
+		"streamer_mode": bool(user_cfg.get("streamer_mode", false)),
+		"seats": seats_out,
+		"muted_pids": voice.get_muted_peers(),
+		"turn_remaining": online_turn_timer,
+		"is_my_turn": is_online_match and (actor == local_pid),
+		"local_pid": local_pid,
+		"local_seat": local_seat,
+		"local_peer_id": net.get_peer_for_pid(local_pid) if net.is_online() else -1,
+	}
+
+func _sync_pause_network_context() -> void:
+	pause_overlay.set_network_context(_build_pause_network_context())
 
 # --- Seat Rotation Helpers (Keeps Local Player in FP Seat 0 on All 4 Online Clients!) ---
 
@@ -275,13 +586,22 @@ func _set_lobby_visible(open: bool) -> void:
 		title_screen.set_hovered_character("")
 		var cid: String = GameCore.CHARACTER_ORDER[selected_char_idx]
 		voice.set_lobby_mic_test(true)
+		lobby_overlay.set_streamer_mode(bool(user_cfg.get("streamer_mode", false)))
+		lobby_overlay.set_muted_pids(voice.get_muted_peers())
 		lobby_overlay.set_mic_state(voice.get_mic_mode(), voice.is_muted(), voice.is_speaking(), voice.get_local_rms(), voice.is_capture_available())
 		lobby_overlay.show_overlay(net.get_local_ip(), cid, true)
+		if net.is_online():
+			var snap := net.get_room_snapshot()
+			lobby_overlay.sync_room_state(snap)
+			world.set_lobby_stage_mode(true, snap.get("seats", []))
+		else:
+			world.set_lobby_stage_mode(true, [])
 	else:
 		if net.is_online() and not is_online_match:
 			net.leave_room()
 			lobby_overlay.set_room_info(false, false, "")
 		voice.set_lobby_mic_test(false)
+		world.set_lobby_stage_mode(false)
 		lobby_overlay.hide_overlay(true)
 		if world.is_title_mode:
 			title_screen.focus_default()
@@ -291,16 +611,39 @@ func _on_lobby_host_room(player_name: String, port: int, char_id: String) -> voi
 	var err := net.host_room(player_name, char_id, port)
 	if err == OK:
 		sfx.play("bell", -6.0)
-		lobby_overlay.set_room_info(true, true, "%s:%d" % [net.room_host_ip, net.room_port], net.get_local_pid())
-		lobby_overlay.update_seats(net.get_lobby_seats())
+		var snap := net.get_room_snapshot()
+		lobby_overlay.sync_room_state(snap)
+		world.set_lobby_stage_mode(true, snap.get("seats", []))
+	else:
+		toast_stack.push_toast("创建房间失败（端口 %d 可能被占用）" % port, "danger", 3.2)
 
 func _on_lobby_join_room(host_ip: String, port: int, player_name: String, char_id: String) -> void:
-	net.join_room(host_ip, port, player_name, char_id)
+	var err := net.join_room(host_ip, port, player_name, char_id)
+	if err != OK:
+		toast_stack.push_toast("无法发起连接：%s:%d" % [host_ip, port], "danger", 3.2)
 
 func _on_lobby_leave_room() -> void:
+	if net.is_room_host():
+		var others := _count_other_human_peers()
+		if others > 0:
+			confirm_dialog.ask(
+				"disband_lobby_room",
+				"解散私人牌桌？",
+				"房内还有 %d 位牌友，解散将关闭房间并断开全员连接。" % others,
+				"解散房间",
+				"留下",
+				true
+			)
+			_update_mouse_capture()
+			return
+	_perform_lobby_leave_room()
+
+func _perform_lobby_leave_room() -> void:
 	net.leave_room()
 	lobby_overlay.set_room_info(false, false, "")
 	lobby_overlay.set_connection_state("offline", "已离开房间")
+	if show_lobby:
+		world.set_lobby_stage_mode(true, [])
 
 func _on_lobby_char_changed(char_id: String) -> void:
 	var idx := GameCore.CHARACTER_ORDER.find(char_id)
@@ -309,34 +652,84 @@ func _on_lobby_char_changed(char_id: String) -> void:
 		_preview_selected_character()
 	if net.is_online():
 		net.request_change_character(char_id)
+	elif show_lobby:
+		world.set_lobby_stage_mode(true, [])
 
 func _on_lobby_start_match() -> void:
 	if not net.is_room_host():
 		return
 	net.bind_host_core(core)
-	net.start_network_match()
+	net.request_start_countdown()
 
-func _on_net_lobby_updated(seats: Array) -> void:
-	if net.is_online() and not is_online_match:
-		var addr := "%s:%d" % [net.room_host_ip, net.room_port]
-		lobby_overlay.set_room_info(true, net.is_room_host(), addr, net.get_local_pid())
-	lobby_overlay.update_seats(seats)
+func _on_net_lobby_updated(_seats: Array) -> void:
+	# Room snapshot handler (_on_net_room_state_changed) keeps seats, rules, countdown & 3D stage in sync.
+	pass
+
+func _on_net_room_state_changed(snapshot: Dictionary) -> void:
+	if not is_online_match:
+		lobby_overlay.sync_room_state(snapshot)
+		if show_lobby:
+			world.set_lobby_stage_mode(true, snapshot.get("seats", []) if bool(snapshot.get("in_room", false)) else [])
+	elif is_paused:
+		_sync_pause_network_context()
+
+func _on_net_countdown_changed(seconds_left: int) -> void:
+	lobby_overlay.set_countdown(seconds_left)
+	if seconds_left > 0:
+		sfx.play("tick", -2.0)
 
 func _on_net_connection_state_changed(state: String, detail: String) -> void:
 	lobby_overlay.set_connection_state(state, detail)
 	if state == "connected" and not net.is_room_host():
-		lobby_overlay.set_room_info(true, false, "%s:%d" % [net.room_host_ip, net.room_port], net.get_local_pid())
+		lobby_overlay.sync_room_state(net.get_room_snapshot())
 	elif state == "peer_left":
-		if is_online_match:
-			cinema_banner.show_banner(detail if not detail.is_empty() else "有玩家断线，AI 已接管座位", CrooksTheme.BRASS_GOLD, 2.4)
+		if is_online_match and is_paused:
+			_sync_pause_network_context()
 	elif state == "disconnected" or state == "error":
 		if is_online_match:
-			var notice := detail if not detail.is_empty() else "房主已离开房间或连接断开"
 			is_online_match = false
 			_enter_title_screen(false)
-			cinema_banner.show_impact("联机中断", notice, CrooksTheme.BLOOD_DANGER, 2.6)
 		elif show_lobby:
 			lobby_overlay.set_room_info(false, false, "")
+			world.set_lobby_stage_mode(true, [])
+
+func _on_net_returned_to_lobby() -> void:
+	is_online_match = false
+	_seat_transition_busy = false
+	world.hold_roulette_visuals = false
+	voice.unbind_remote_speakers()
+	_reset_match_runtime_state()
+	_last_phase = "TITLE"
+
+	match_hud.visible = false
+	match_hud.reset_state()
+	match_hud.set_network_match(false)
+	tension_vignette.reset_effects()
+	cinema_banner.clear_immediately()
+	rent_overlay.hide_overlay(false)
+	gameover_overlay.hide_overlay(false)
+	pause_overlay.hide_overlay(false)
+	guide_overlay.hide_overlay(false)
+	settings_overlay.close_settings()
+	confirm_dialog.close_dialog()
+	show_settings = false
+
+	var cid: String = GameCore.CHARACTER_ORDER[selected_char_idx]
+	world.set_lineup_selected(cid, false)
+	world.set_title_lineup_mode(true, false)
+	title_screen.hide_screen(false)
+
+	var snap := net.get_room_snapshot()
+	world.set_lobby_stage_mode(true, snap.get("seats", []))
+	show_lobby = true
+	voice.set_lobby_mic_test(true)
+	lobby_overlay.set_streamer_mode(bool(user_cfg.get("streamer_mode", false)))
+	lobby_overlay.set_muted_pids(voice.get_muted_peers())
+	lobby_overlay.set_mic_state(voice.get_mic_mode(), voice.is_muted(), voice.is_speaking(), voice.get_local_rms(), voice.is_capture_available())
+	lobby_overlay.show_overlay(net.get_local_ip(), cid, false)
+	lobby_overlay.sync_room_state(snap)
+	_sync_mic_ui_state()
+	_update_mouse_capture()
 
 func _on_net_match_started(init_payload: Dictionary) -> void:
 	is_online_match = true
@@ -349,27 +742,43 @@ func _on_net_match_started(init_payload: Dictionary) -> void:
 
 	_reset_match_runtime_state()
 	show_lobby = false
+	show_settings = false
 	voice.set_lobby_mic_test(false)
 	lobby_overlay.hide_overlay(false)
 	title_screen.hide_screen(true)
 	pause_overlay.hide_overlay(false)
 	guide_overlay.hide_overlay(false)
+	settings_overlay.close_settings()
+	confirm_dialog.close_dialog()
 	rent_overlay.hide_overlay(false)
 	gameover_overlay.hide_overlay(false)
 	tension_vignette.reset_effects()
 	cinema_banner.clear_immediately()
 	match_hud.reset_state()
+	match_hud.set_network_match(true)
 	match_hud.set_local_pid(local_pid)
-	match_hud.visible = true
+	rent_overlay.set_advance_permission(net.is_room_host())
+	gameover_overlay.set_network_mode(true, net.is_room_host())
 
-	world.set_title_lineup_mode(false)
-	world.hold_roulette_visuals = false
-	world.setup_players(_get_world_core().players)
-	_bind_voice_spatial_heads()
-	_sync_mic_ui_state()
-	sfx.play("bell", -4.0)
-	_update_mouse_capture()
-	_sync_all()
+	var finish_enter := func() -> void:
+		_seat_transition_busy = false
+		world.set_lobby_stage_mode(false)
+		world.set_title_lineup_mode(false)
+		world.hold_roulette_visuals = false
+		world.setup_players(_get_world_core().players)
+		_bind_voice_spatial_heads()
+		match_hud.visible = true
+		_sync_mic_ui_state()
+		sfx.play("bell", -4.0)
+		_update_mouse_capture()
+		_sync_all()
+
+	if world.is_title_mode:
+		_seat_transition_busy = true
+		match_hud.visible = false
+		world.begin_seat_transition(finish_enter)
+	else:
+		finish_enter.call()
 
 func _on_net_state_snapshot(masked_state: Dictionary, _events: Array) -> void:
 	if not is_online_match:
@@ -383,8 +792,58 @@ func _on_net_state_snapshot(masked_state: Dictionary, _events: Array) -> void:
 		online_turn_total = float(tt.get("total", 0.0))
 	else:
 		_refresh_online_turn_timer_if_changed()
+	if _seat_transition_busy:
+		return
 	match_hud.set_turn_timer(online_turn_timer, online_turn_total)
+	if is_paused:
+		pause_overlay.update_turn_countdown(online_turn_timer, core.get_active_actor_id() == local_pid)
 	_sync_all()
+
+func _on_net_turn_timer_updated(remaining_sec: float, phase_id: int) -> void:
+	if not is_online_match:
+		return
+	if phase_id != _phase_to_int(core.phase):
+		return
+	online_turn_timer = maxf(0.0, remaining_sec)
+	if online_turn_total < online_turn_timer:
+		online_turn_total = maxf(online_turn_timer, core.get_phase_timeout(core.phase))
+	match_hud.update_turn_timer(online_turn_timer)
+	if is_paused:
+		pause_overlay.update_turn_countdown(online_turn_timer, core.get_active_actor_id() == local_pid)
+
+func _on_net_ai_cue_received(kind: String, pid_int: int, payload: String) -> void:
+	if not is_online_match or net.is_room_host() or _seat_transition_busy:
+		return
+	var net_pid := "p%d" % pid_int
+	var wpid := _net_to_world_pid(net_pid)
+	match kind:
+		"roulette_stage":
+			world.set_ai_roulette_stage(wpid, payload)
+			if payload == "aim_temple":
+				sfx.play("spin")
+				sfx.play("cock")
+				world.trigger_spin()
+				world.trigger_cock(true)
+		"handoff_consider":
+			world.set_mood(wpid, "consider", 1.25)
+			match_hud.set_handoff_prompt(payload, CrooksTheme.BRASS_HOT)
+		"handoff_merchant":
+			match_hud.set_handoff_prompt(payload, CrooksTheme.PARCHMENT)
+		"handoff_buy":
+			world.set_mood(wpid, "buy", 1.0)
+			sfx.play("tick")
+			match_hud.set_handoff_prompt(payload, CrooksTheme.FELT_SAFE)
+		"handoff_pass":
+			world.set_mood(wpid, "pass", 1.1)
+			sfx.play("tick", -4.0)
+			var col := CrooksTheme.BLOOD_DANGER if payload.contains("流拍") else CrooksTheme.BRASS_GOLD
+			match_hud.set_handoff_prompt(payload, col)
+		"handoff_peek":
+			world.set_mood(wpid, "peek", 1.0)
+			match_hud.set_handoff_prompt(payload, CrooksTheme.BRASS_HOT)
+		_:
+			if not payload.is_empty():
+				match_hud.set_handoff_prompt(payload, CrooksTheme.BRASS_GOLD)
 
 func _on_net_remote_emote(pid: String, emote_id: String, target_yaw: float) -> void:
 	if world.is_title_mode or pid == local_pid:
@@ -420,14 +879,19 @@ func _refresh_online_turn_timer_if_changed() -> void:
 		online_turn_total = 0.0
 		return
 	var actor := core.get_active_actor_id()
-	var tkey := "%s|%s|%d|%d" % [core.phase, actor, core.total_round, core.buyer_queue.size()]
+	var tkey := "%s|%s|%d|%d|%d" % [core.phase, actor, core.night, core.total_round, core.buyer_queue.size()]
 	if tkey == _last_turn_key:
 		return
 	_last_turn_key = tkey
+	_timer_sync_accum = 0.0
+	if core.phase == "RENT_COLLECTION":
+		online_turn_total = maxf(12.0, core.get_phase_timeout("RENT_COLLECTION"))
+		online_turn_timer = online_turn_total
+		return
 	var p := core.get_player(actor)
 	var is_human_turn := (not p.is_empty()) and bool(p.get("is_human", false))
 	if is_human_turn and (core.phase == "MERCHANT_PEEK_AND_PRICE" or core.phase == "BUYER_DECISION" or core.phase == "SNIPE_TARGET" or core.phase == "ROULETTE"):
-		online_turn_total = GameCore.get_turn_timeout_for_phase(core.phase)
+		online_turn_total = core.get_phase_timeout(core.phase)
 		online_turn_timer = online_turn_total
 	else:
 		online_turn_total = 0.0
@@ -438,7 +902,7 @@ func _is_editing_text() -> bool:
 	return fo is LineEdit or fo is TextEdit
 
 func _update_mouse_capture() -> void:
-	var need_cursor := world.is_title_mode or show_lobby or is_paused or show_rules or core.phase == "GAME_OVER" or (core.phase == "RENT_COLLECTION" and not is_spectating)
+	var need_cursor := world.is_title_mode or show_lobby or _is_any_modal_open() or core.phase == "GAME_OVER" or (core.phase == "RENT_COLLECTION" and not is_spectating)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if need_cursor else Input.MOUSE_MODE_CAPTURED
 
 func _get_alive_pids() -> Array:
@@ -471,6 +935,7 @@ func _set_paused(paused: bool) -> void:
 		return
 	is_paused = paused
 	if is_paused:
+		_sync_pause_network_context()
 		pause_overlay.show_overlay(sfx.muted, true)
 	else:
 		pause_overlay.hide_overlay(true)
@@ -487,17 +952,18 @@ func _set_guide_visible(open: bool) -> void:
 		guide_overlay.show_overlay(true)
 	else:
 		guide_overlay.hide_overlay(true)
-		if world.is_title_mode and not show_lobby:
+		if world.is_title_mode and not show_lobby and not show_settings:
 			title_screen.focus_default()
 		elif is_paused:
 			pause_overlay.visible = true
 			pause_overlay.modulate.a = 1.0
+			_sync_pause_network_context()
 			pause_overlay.focus_default()
 	_sync_hud_visibility()
 	_update_mouse_capture()
 
 func _sync_hud_visibility() -> void:
-	var hide_hud := world.is_title_mode or show_lobby or show_rules or is_paused or core.phase == "RENT_COLLECTION" or core.phase == "GAME_OVER"
+	var hide_hud := world.is_title_mode or show_lobby or show_rules or is_paused or show_settings or _seat_transition_busy or core.phase == "RENT_COLLECTION" or core.phase == "GAME_OVER"
 	match_hud.visible = not hide_hud
 	if hide_hud and _tab_held:
 		_tab_held = false
@@ -538,16 +1004,23 @@ func _enter_title_screen(animate := true) -> void:
 	voice.unbind_remote_speakers()
 	voice.set_lobby_mic_test(false)
 	is_online_match = false
+	_seat_transition_busy = false
 	local_pid = "p0"
 	local_seat = 0
 	show_lobby = false
+	show_settings = false
+	_settings_return_to_pause = false
 	world.hold_roulette_visuals = false
+	world.set_lobby_stage_mode(false)
 	_reset_match_runtime_state()
 	_last_phase = "TITLE"
 
 	match_hud.visible = false
 	match_hud.reset_state()
+	match_hud.set_network_match(false)
 	match_hud.set_local_pid("p0")
+	rent_overlay.set_advance_permission(true)
+	gameover_overlay.set_network_mode(false, false)
 	tension_vignette.reset_effects()
 	cinema_banner.clear_immediately()
 	lobby_overlay.set_room_info(false, false, "")
@@ -556,6 +1029,8 @@ func _enter_title_screen(animate := true) -> void:
 	gameover_overlay.hide_overlay(false)
 	pause_overlay.hide_overlay(false)
 	guide_overlay.hide_overlay(false)
+	settings_overlay.close_settings()
+	confirm_dialog.close_dialog()
 
 	var cid: String = GameCore.CHARACTER_ORDER[selected_char_idx]
 	world.set_lineup_selected(cid, false)
@@ -577,11 +1052,17 @@ func _on_rematch_requested() -> void:
 			net.bind_host_core(core)
 			net.start_network_match()
 		else:
-			cinema_banner.show_banner("等待房主开启下一局…", CrooksTheme.BRASS_GOLD, 1.8)
+			toast_stack.push_toast("等待房主开启下一局…", "info", 2.0)
 	else:
 		_start_new_match()
 
+func _on_return_to_lobby_requested() -> void:
+	if is_online_match and net.is_room_host():
+		net.return_to_lobby()
+
 func _start_new_match() -> void:
+	if _seat_transition_busy:
+		return
 	if net.is_online():
 		net.leave_room()
 	voice.unbind_remote_speakers()
@@ -590,31 +1071,49 @@ func _start_new_match() -> void:
 	local_pid = "p0"
 	local_seat = 0
 	show_lobby = false
+	show_settings = false
+	_settings_return_to_pause = false
 
 	var cid: String = GameCore.CHARACTER_ORDER[selected_char_idx]
 	_reset_match_runtime_state()
+	core.reset_with_rules(GameCore.get_default_rules())
 	core.start_game(cid)
 
-	world.set_title_lineup_mode(false)
-	world.hold_roulette_visuals = false
 	lobby_overlay.hide_overlay(false)
 	title_screen.hide_screen(true)
 	pause_overlay.hide_overlay(false)
 	guide_overlay.hide_overlay(false)
+	settings_overlay.close_settings()
+	confirm_dialog.close_dialog()
 	rent_overlay.hide_overlay(false)
 	gameover_overlay.hide_overlay(false)
 	tension_vignette.reset_effects()
 	cinema_banner.clear_immediately()
 	match_hud.reset_state()
+	match_hud.set_network_match(false)
 	match_hud.set_local_pid("p0")
 	match_hud.set_turn_timer(0.0, 0.0)
-	match_hud.visible = true
+	rent_overlay.set_advance_permission(true)
+	gameover_overlay.set_network_mode(false, false)
 
-	world.setup_players(core.players)
-	_sync_mic_ui_state()
-	sfx.play("bell", -4.0)
-	_update_mouse_capture()
-	_sync_all()
+	var finish_start := func() -> void:
+		_seat_transition_busy = false
+		world.set_lobby_stage_mode(false)
+		world.set_title_lineup_mode(false)
+		world.hold_roulette_visuals = false
+		world.setup_players(core.players)
+		match_hud.visible = true
+		_sync_mic_ui_state()
+		sfx.play("bell", -4.0)
+		_update_mouse_capture()
+		_sync_all()
+
+	if world.is_title_mode:
+		_seat_transition_busy = true
+		match_hud.visible = false
+		world.begin_seat_transition(finish_start)
+	else:
+		finish_start.call()
 
 func _get_snipe_candidates() -> Array:
 	var out: Array = []
@@ -804,6 +1303,8 @@ func _sync_all() -> void:
 	if is_online_match:
 		_refresh_online_turn_timer_if_changed()
 		match_hud.set_turn_timer(online_turn_timer, online_turn_total)
+		if is_paused:
+			_sync_pause_network_context()
 	if not world.hold_roulette_visuals:
 		_sync_phase_overlays()
 	_sync_hud_visibility()
@@ -833,6 +1334,7 @@ func _sync_phase_overlays() -> void:
 		if phase_changed:
 			sfx.play("bell", -2.0)
 			sfx.play("tension_drone", -2.0)
+		rent_overlay.set_advance_permission(not is_online_match or net.is_room_host())
 		rent_overlay.show_rent(core.night, core.rent_amount, human_paid, not core.rent_queue.is_empty(), phase_changed, outcomes)
 	elif rent_overlay.visible:
 		rent_overlay.hide_overlay(true)
@@ -842,6 +1344,9 @@ func _sync_phase_overlays() -> void:
 			is_spectating = false
 			spectator_rent_timer = 0.0
 			match_hud.set_spectator_mode(false)
+		if is_online_match and phase_changed and net.is_room_host():
+			net.mark_match_ended()
+		gameover_overlay.set_network_mode(is_online_match, is_online_match and net.is_room_host())
 		var w := core.get_player(core.winner_id)
 		var won: bool = (not w.is_empty()) and (str(w.get("id", "")) == local_pid)
 		var wname: String = str(w["name"]) if not w.is_empty() else ""
@@ -895,15 +1400,23 @@ func _schedule_next_step() -> void:
 		if ai_act["type"] == "PULL_TRIGGER":
 			roulette_stage = 0
 			world.set_ai_roulette_stage(_net_to_world_pid(act_pid), "raise_mid")
+			if is_online_match:
+				net.broadcast_ai_cue("roulette_stage", _pid_str_to_int(act_pid), "raise_mid")
 			ai_cooldown = 1.05
 		elif core.phase == "BUYER_DECISION":
 			var bname: String = str(core.get_player(act_pid).get("name", ""))
+			var consider_txt := "%s → %s 考虑中…" % [CrooksTheme.format_dollars(core.asking_price), bname]
 			world.set_mood(_net_to_world_pid(act_pid), "consider", 1.25)
-			match_hud.set_handoff_prompt("%s → %s 考虑中…" % [CrooksTheme.format_dollars(core.asking_price), bname], CrooksTheme.BRASS_HOT)
+			match_hud.set_handoff_prompt(consider_txt, CrooksTheme.BRASS_HOT)
+			if is_online_match:
+				net.broadcast_ai_cue("handoff_consider", _pid_str_to_int(act_pid), consider_txt)
 			ai_cooldown = 1.0
 		elif core.phase == "MERCHANT_PEEK_AND_PRICE":
 			var mname: String = str(core.get_player(core.merchant_id).get("name", ""))
-			match_hud.set_handoff_prompt("%s 正在暗看黑箱并定价…" % mname, CrooksTheme.PARCHMENT)
+			var merch_txt := "%s 正在暗看黑箱并定价…" % mname
+			match_hud.set_handoff_prompt(merch_txt, CrooksTheme.PARCHMENT)
+			if is_online_match:
+				net.broadcast_ai_cue("handoff_merchant", _pid_str_to_int(core.merchant_id), merch_txt)
 			ai_cooldown = 1.05
 		else:
 			ai_cooldown = 1.25
@@ -1096,13 +1609,12 @@ func _finish_human_pull() -> void:
 func _do_advance_rent() -> void:
 	if core.phase != "RENT_COLLECTION":
 		return
-	sfx.play("tick")
 	if is_online_match:
 		if net.is_room_host():
+			sfx.play("tick")
 			net.submit_player_action("next_night")
-		else:
-			cinema_banner.show_banner("等待房主推进下一夜…", CrooksTheme.BRASS_GOLD, 1.4)
 		return
+	sfx.play("tick")
 	core.act_advance_rent()
 	if core.phase == "ROULETTE":
 		sfx.play("spin")
@@ -1112,10 +1624,33 @@ func _do_advance_rent() -> void:
 	_sync_all()
 
 func _input(event: InputEvent) -> void:
-	if not world.is_title_mode or show_lobby or show_rules or _is_editing_text():
+	if not world.is_title_mode or show_lobby or show_rules or show_settings or confirm_dialog.is_open() or _is_editing_text():
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		var k: int = (event as InputEventKey).keycode
+		if k == KEY_Q:
+			selected_char_idx = (selected_char_idx - 1 + 4) % 4
+			sfx.play("slide")
+			title_screen.flash_keycap("CHAR")
+			_preview_selected_character(true)
+			get_viewport().set_input_as_handled()
+			return
+		elif k == KEY_E:
+			selected_char_idx = (selected_char_idx + 1) % 4
+			sfx.play("slide")
+			title_screen.flash_keycap("CHAR")
+			_preview_selected_character(true)
+			get_viewport().set_input_as_handled()
+			return
+		elif k == KEY_DOWN or k == KEY_TAB:
+			if not title_screen.is_action_bar_focused():
+				title_screen.focus_action_bar(0)
+				title_screen.flash_keycap("NAV")
+				get_viewport().set_input_as_handled()
+				return
+		# Respect bottom 5-button action bar focus: let LEFT / RIGHT navigate buttons freely!
+		if title_screen.is_action_bar_focused():
+			return
 		if k == KEY_A or k == KEY_LEFT:
 			selected_char_idx = (selected_char_idx - 1 + 4) % 4
 			sfx.play("slide")
@@ -1130,7 +1665,7 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 
 func _unhandled_input(event: InputEvent) -> void:
-	if world.is_title_mode and not show_lobby and not show_rules:
+	if world.is_title_mode and not show_lobby and not show_rules and not show_settings and not confirm_dialog.is_open():
 		if event is InputEventMouseMotion:
 			var mm := event as InputEventMouseMotion
 			var hovered := world.pick_lineup_character(mm.position)
@@ -1152,7 +1687,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
-			if not world.is_title_mode and not show_lobby and not is_paused and not show_rules and core.phase != "GAME_OVER" and core.phase != "RENT_COLLECTION":
+			if not world.is_title_mode and not show_lobby and not _is_any_modal_open() and core.phase != "GAME_OVER" and core.phase != "RENT_COLLECTION":
 				if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 					Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
@@ -1165,6 +1700,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if _is_editing_text():
 		if k == KEY_ESCAPE:
 			get_viewport().gui_release_focus()
+		return
+
+	# Topmost modals (ConfirmDialog / SettingsOverlay) suppress gameplay & background shortcuts
+	if confirm_dialog.is_open() or show_settings:
 		return
 
 	# Global Microphone Mute toggle [M] (works in both Lobby and Match!)
@@ -1196,17 +1735,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			elif k == KEY_D or k == KEY_RIGHT:
 				guide_overlay.flip_page(1)
 			return
-		if k == KEY_A or k == KEY_LEFT:
-			selected_char_idx = (selected_char_idx - 1 + 4) % 4
-			sfx.play("slide")
-			title_screen.flash_keycap("CHAR")
-			_preview_selected_character()
-		elif k == KEY_D or k == KEY_RIGHT:
-			selected_char_idx = (selected_char_idx + 1) % 4
-			sfx.play("slide")
-			title_screen.flash_keycap("CHAR")
-			_preview_selected_character()
-		elif k == KEY_ENTER or k == KEY_SPACE:
+		if k == KEY_ENTER or k == KEY_SPACE:
 			title_screen.flash_keycap("START")
 			_start_new_match()
 		elif k == KEY_F1:
@@ -1221,7 +1750,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 	if k == KEY_ESCAPE:
 		if core.phase == "GAME_OVER":
-			_enter_title_screen(true)
+			_request_return_title_from_gameover()
 			return
 		if show_rules:
 			_set_guide_visible(false)
@@ -1253,7 +1782,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 	if core.phase == "GAME_OVER":
 		if k == KEY_SPACE or k == KEY_ENTER:
-			_on_rematch_requested()
+			if not is_online_match or net.is_room_host():
+				_on_rematch_requested()
+		elif k == KEY_R:
+			if is_online_match and net.is_room_host():
+				_on_return_to_lobby_requested()
 		return
 
 	# Spectator Mode Controls: A/D cycle camera views, SPACE fast-forwards in Solo mode!
@@ -1284,7 +1817,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 
 	if core.phase == "RENT_COLLECTION":
-		if k == KEY_SPACE or k == KEY_E or k == KEY_ENTER:
+		if (not is_online_match or net.is_room_host()) and (k == KEY_SPACE or k == KEY_E or k == KEY_ENTER):
 			_do_advance_rent()
 		return
 
@@ -1352,15 +1885,21 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 func _process(dt: float) -> void:
 	# [V] Push-to-Talk hold handling (active in both Lobby and Match; skipped while typing!)
-	var allow_ptt := (show_lobby or not world.is_title_mode) and not _is_editing_text()
+	var allow_ptt := (show_lobby or show_settings or not world.is_title_mode) and not _is_editing_text()
 	var ptt_now := allow_ptt and Input.is_key_pressed(KEY_V)
 	if ptt_now != _ptt_held:
 		_ptt_held = ptt_now
 		voice.set_ptt_active(_ptt_held)
 
-	# Keep live mic meter & HUD badge responsive
+	# Keep live mic meters & HUD badge responsive
+	if show_settings and settings_overlay.is_open():
+		settings_overlay.set_mic_rms(voice.get_local_rms())
 	if show_lobby:
-		lobby_overlay.set_mic_level(voice.get_local_rms(), voice.is_speaking())
+		var local_rms := voice.get_local_rms()
+		lobby_overlay.set_mic_level(local_rms, voice.is_speaking())
+		var local_stage_seat := net.get_local_seat() if net.is_online() else 0
+		if local_stage_seat >= 0:
+			world.set_lobby_speaker_rms(local_stage_seat, 0.0 if voice.is_muted() else local_rms)
 	elif not world.is_title_mode and match_hud.visible:
 		match_hud.set_mic_status(voice.get_mic_mode(), voice.is_muted(), voice.is_speaking(), voice.get_local_rms())
 
@@ -1368,7 +1907,7 @@ func _process(dt: float) -> void:
 	tension_vignette.step_effect(dt, in_self_roulette)
 
 	# Audible heartbeat during human Roulette waiting beat
-	if in_self_roulette and human_shot_stage == 0 and not is_paused and not show_rules:
+	if in_self_roulette and human_shot_stage == 0 and (is_online_match or not _is_any_modal_open()):
 		heartbeat_timer -= dt
 		if heartbeat_timer <= 0.0:
 			heartbeat_timer = 0.85
@@ -1376,7 +1915,7 @@ func _process(dt: float) -> void:
 	else:
 		heartbeat_timer = 0.25
 
-	var tab_now := (not _is_editing_text()) and Input.is_key_pressed(KEY_TAB)
+	var tab_now := (not _is_editing_text()) and (not _is_any_modal_open()) and Input.is_key_pressed(KEY_TAB)
 	if tab_now != _tab_held:
 		_tab_held = tab_now
 		if match_hud.visible:
@@ -1385,15 +1924,20 @@ func _process(dt: float) -> void:
 			match_hud.set_tab_held(_tab_held)
 
 	if world.is_title_mode:
-		if not show_lobby and not show_rules and title_screen.visible:
+		if not show_lobby and not show_rules and not show_settings and not confirm_dialog.is_open() and title_screen.visible:
 			title_screen.update_lineup_anchors(world.get_lineup_screen_anchors())
 		return
 
-	if show_lobby or is_paused or show_rules:
+	if show_lobby or _seat_transition_busy:
 		return
 
-	# Stream local camera head-look (~15 Hz throttled in NetManager) when online
-	if is_online_match and not is_spectating:
+	# P0 Fix: ONLY single-player freezes on Pause / Rules / Settings / Confirm!
+	# Online matches NEVER freeze timers, AI progression, BOX_REVEAL, post-shot hold, or network sync.
+	if not is_online_match and _is_any_modal_open():
+		return
+
+	# Stream local camera head-look (~15 Hz throttled in NetManager) when online and not in a modal
+	if is_online_match and not is_spectating and not _is_any_modal_open():
 		net.send_look(world.look_yaw, world.look_pitch)
 
 	# Tick all 5 emote cooldowns & brass sweep bar
@@ -1417,22 +1961,30 @@ func _process(dt: float) -> void:
 			if not human_cd_now:
 				match_hud.set_social_cooldown_progress(0.0)
 
-	# Online Turn Timer tick (Host authoritative AFK auto-action + smooth client display)
+	# Online Turn Timer tick (Host authoritative AFK auto-action + lightweight RPC sync, zero full snapshot spam!)
 	if is_online_match and online_turn_total > 0.0 and online_turn_timer > 0.0:
 		online_turn_timer = maxf(0.0, online_turn_timer - dt)
 		if match_hud.visible:
-			match_hud.set_turn_timer(online_turn_timer, online_turn_total)
+			match_hud.update_turn_timer(online_turn_timer)
+		if is_paused:
+			pause_overlay.update_turn_countdown(online_turn_timer, core.get_active_actor_id() == local_pid)
 		if net.is_room_host():
 			_timer_sync_accum += dt
 			if online_turn_timer <= 0.0:
+				var prev_phase := core.phase
 				var res := core.auto_act_timeout()
 				if bool(res.get("handled", false)):
+					if prev_phase == "RENT_COLLECTION" and core.phase == "ROULETTE":
+						sfx.play("spin")
+						world.trigger_spin()
+						if core.roulette_target_id == local_pid:
+							match_hud.pulse_cylinder_spin()
 					_last_turn_key = ""
 					net.broadcast_state_snapshot(_make_turn_timer_dict())
 					_sync_all()
-			elif _timer_sync_accum >= 1.5:
+			elif _timer_sync_accum >= 0.75:
 				_timer_sync_accum = 0.0
-				net.broadcast_state_snapshot(_make_turn_timer_dict())
+				net.broadcast_turn_timer(online_turn_timer, _phase_to_int(core.phase))
 
 	# Human First-Person Trigger Pull Choreography (runs on both Solo & Online before firing!)
 	if human_shot_stage > 0:
@@ -1536,6 +2088,8 @@ func _execute_ai_step() -> void:
 			world.trigger_spin()
 			world.set_ai_roulette_stage(_net_to_world_pid(shooter_id), "aim_temple")
 			world.trigger_cock(true)
+			if is_online_match:
+				net.broadcast_ai_cue("roulette_stage", _pid_str_to_int(shooter_id), "aim_temple")
 			ai_cooldown = 1.15
 			return
 		world.hold_roulette_visuals = true
@@ -1559,7 +2113,8 @@ func _execute_ai_step() -> void:
 		_sync_all()
 		return
 
-	# Beat 2 of AI Buyer Decision: explicitly announce BUY / PASS / PEEK / SWAP for ~0.75s BEFORE executing!
+	# Beat 2 of AI Buyer Decision: explicitly announce BUY / PASS / PEEK for ~0.75s BEFORE executing!
+	# P0 Anti-Spoiler: USE_SWAP MUST present identically to a normal PASS_BOX (zero leak!).
 	if core.phase == "BUYER_DECISION" and ai_decision_stage == 0:
 		ai_pending_action = act
 		ai_decision_stage = 1
@@ -1567,30 +2122,37 @@ func _execute_ai_step() -> void:
 		var bname: String = str(core.get_player(pid).get("name", ""))
 		match act["type"]:
 			"BUY_BOX":
-				match_hud.set_handoff_prompt("%s 决定买下！" % bname, CrooksTheme.FELT_SAFE)
+				var buy_txt := "%s 决定买下！" % bname
+				match_hud.set_handoff_prompt(buy_txt, CrooksTheme.FELT_SAFE)
 				world.set_mood(_net_to_world_pid(pid), "buy", 1.0)
 				sfx.play("tick")
+				if is_online_match:
+					net.broadcast_ai_cue("handoff_buy", _pid_str_to_int(pid), buy_txt)
 				ai_cooldown = 0.75
 				return
-			"PASS_BOX":
+			"PASS_BOX", "USE_SWAP":
+				var pass_txt := ""
+				var pass_col := CrooksTheme.BRASS_GOLD
 				if core.buyer_queue.size() > 1:
 					var next_p := maxi(GameCore.MIN_PASSED_PRICE, core.asking_price - GameCore.PASS_DISCOUNT)
-					match_hud.set_handoff_prompt("%s 跳过 · 降价至 %s" % [bname, CrooksTheme.format_dollars(next_p)], CrooksTheme.BRASS_GOLD)
+					pass_txt = "%s 跳过 · 降价至 %s" % [bname, CrooksTheme.format_dollars(next_p)]
 				else:
 					var mname: String = str(core.get_player(core.merchant_id).get("name", "掌柜"))
-					match_hud.set_handoff_prompt("%s 跳过 · 全员流拍，退回掌柜 %s！" % [bname, mname], CrooksTheme.BLOOD_DANGER)
+					pass_txt = "%s 跳过 · 全员流拍，退回掌柜 %s！" % [bname, mname]
+					pass_col = CrooksTheme.BLOOD_DANGER
+				match_hud.set_handoff_prompt(pass_txt, pass_col)
 				world.set_mood(_net_to_world_pid(pid), "pass", 1.1)
 				sfx.play("tick", -4.0)
+				if is_online_match:
+					net.broadcast_ai_cue("handoff_pass", _pid_str_to_int(pid), pass_txt)
 				ai_cooldown = 0.75
 				return
 			"USE_PEEK":
-				match_hud.set_handoff_prompt("%s 发动偷窥镜！" % bname, CrooksTheme.BRASS_HOT)
+				var peek_txt := "%s 发动偷窥镜！" % bname
+				match_hud.set_handoff_prompt(peek_txt, CrooksTheme.BRASS_HOT)
 				world.set_mood(_net_to_world_pid(pid), "peek", 1.0)
-				ai_cooldown = 0.65
-				return
-			"USE_SWAP":
-				match_hud.set_handoff_prompt("%s 悄悄动了手脚…" % bname, CrooksTheme.BLOOD_DANGER)
-				world.set_mood(_net_to_world_pid(pid), "peek", 1.0)
+				if is_online_match:
+					net.broadcast_ai_cue("handoff_peek", _pid_str_to_int(pid), peek_txt)
 				ai_cooldown = 0.65
 				return
 
@@ -1603,8 +2165,6 @@ func _execute_ai_step() -> void:
 			core.act_set_price(act["player_id"], int(act["price"]), bool(act["use_swap"]))
 			sfx.play("slam")
 			sfx.play("box_slide")
-			if bool(act["use_swap"]):
-				sfx.play("card_flick", -3.0)
 			world.trigger_slam()
 			world.set_mood(_net_to_world_pid(str(act["player_id"])), "slam", 1.0)
 		"USE_PEEK":
@@ -1613,10 +2173,10 @@ func _execute_ai_step() -> void:
 			sfx.play("peek", -3.0)
 			world.set_mood(_net_to_world_pid(str(act["player_id"])), "peek", 1.2)
 		"USE_SWAP":
+			# Stealth execution: identical audio & body language to PASS_BOX so zero spoiler leaks!
 			core.act_use_swap(act["player_id"])
-			sfx.play("card_flick", -3.0)
-			sfx.play("swap", -3.0)
-			world.set_mood(_net_to_world_pid(str(act["player_id"])), "peek", 1.2)
+			sfx.play("box_slide")
+			world.set_mood(_net_to_world_pid(str(act["player_id"])), "pass", 1.45)
 			if core.phase == "BOX_REVEAL":
 				_play_item_reveal_sfx(core.last_resolution.get("item", "GOLD"))
 		"BUY_BOX":
@@ -1657,16 +2217,11 @@ func _sync_player_chips_visual(pid: String) -> void:
 		var tag: Label3D = world.nameplates_3d[wpid]
 		if bool(p["alive"]):
 			var odds := GameCore.get_odds_text(p)
-			var prefix := "◆ " if pid == core.merchant_id else ""
+			var prefix := "· " if pid == core.merchant_id else ""
 			tag.text = "%s%s   $%d   %s" % [prefix, p["name"], int(p["chips"]), odds]
 
 func _try_human_social_action(kind: String) -> void:
-	if world.is_title_mode:
-		if not show_lobby and not show_rules and title_screen.visible:
-			title_screen.update_lineup_anchors(world.get_lineup_screen_anchors())
-		return
-
-	if show_lobby or is_paused or show_rules:
+	if world.is_title_mode or show_lobby or _is_any_modal_open():
 		return
 	if human_shot_stage > 0 or post_shot_hold > 0.0:
 		return

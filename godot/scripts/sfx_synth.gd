@@ -8,6 +8,8 @@ extends Node
 
 const SAMPLE_RATE := 22050
 var muted: bool = false
+var _master_volume: float = 1.0
+var _sfx_volume: float = 1.0
 var _streams: Dictionary = {}
 var _players: Array[AudioStreamPlayer] = []
 var _next_player: int = 0
@@ -50,12 +52,29 @@ func _ready() -> void:
 	_streams["coin_flip"] = _make_coin_flip()
 	_streams["cigar_crackle"] = _make_cigar_crackle()
 
+func set_master_volume(linear: float) -> void:
+	_master_volume = clampf(linear if is_finite(linear) else 1.0, 0.0, 1.0)
+
+func get_master_volume() -> float:
+	return _master_volume
+
+func set_sfx_volume(linear: float) -> void:
+	_sfx_volume = clampf(linear if is_finite(linear) else 1.0, 0.0, 1.0)
+
+func get_sfx_volume() -> float:
+	return _sfx_volume
+
+func _effective_gain_db() -> float:
+	return UserSettings.linear_to_log_db(_master_volume * _sfx_volume)
+
 func play(key: String, vol_offset_db: float = 0.0) -> void:
-	if muted or not _streams.has(key) or _players.is_empty():
+	if muted or _master_volume <= 0.001 or _sfx_volume <= 0.001:
+		return
+	if not _streams.has(key) or _players.is_empty():
 		return
 	var p: AudioStreamPlayer = _players[_next_player]
 	_next_player = (_next_player + 1) % _players.size()
-	p.volume_db = vol_offset_db
+	p.volume_db = clampf(vol_offset_db + _effective_gain_db(), -80.0, 6.0)
 	p.stream = _streams[key]
 	p.play()
 
