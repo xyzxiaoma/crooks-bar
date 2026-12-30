@@ -105,18 +105,18 @@ func _build_ui() -> void:
 	curtain.texture = cgtex
 	add_child(curtain)
 
-	# 2. Left Editorial Auth Column (x = 48..468, vertically centered, zero box-in-box!)
+	# 2. Left Editorial Auth Column (x = 48..468, width 420px, vertically centered, zero box-in-box!)
 	_left_col = VBoxContainer.new()
 	_left_col.anchor_left = 0.0
 	_left_col.anchor_right = 0.0
 	_left_col.anchor_top = 0.0
 	_left_col.anchor_bottom = 1.0
-	_left_col.offset_left = 56.0
-	_left_col.offset_right = 456.0
-	_left_col.offset_top = 24.0
-	_left_col.offset_bottom = -24.0
+	_left_col.offset_left = 48.0
+	_left_col.offset_right = 468.0
+	_left_col.offset_top = 16.0
+	_left_col.offset_bottom = -16.0
 	_left_col.alignment = BoxContainer.ALIGNMENT_CENTER
-	_left_col.add_theme_constant_override("separation", 14)
+	_left_col.add_theme_constant_override("separation", 12)
 	_left_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_left_col)
 
@@ -152,33 +152,49 @@ func _build_ui() -> void:
 	tab_rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tab_wrap.add_child(tab_rule)
 
-	# Stacked-Label Form Fields
+	# Stacked-Label Form Fields (2-column pairs in Register mode so Register+Server fits effortlessly at 720p!)
 	_fields_box = VBoxContainer.new()
-	_fields_box.add_theme_constant_override("separation", 11)
+	_fields_box.add_theme_constant_override("separation", 10)
 	_fields_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_left_col.add_child(_fields_box)
 
-	_user_edit = CrooksTheme.make_input_field("3-24位字母、数字或下划线", Vector2(360, 38), false, false)
+	var identity_pair := HBoxContainer.new()
+	identity_pair.add_theme_constant_override("separation", 12)
+	identity_pair.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fields_box.add_child(identity_pair)
+
+	_user_edit = CrooksTheme.make_input_field("3-24位字母数字下划线", Vector2(160, 36), false, false)
 	_user_edit.max_length = 24
 	_user_edit.text_submitted.connect(func(_t: String) -> void: _on_submit_pressed())
-	_fields_box.add_child(_make_stacked_field("账号", _user_edit))
+	var user_box := _make_stacked_field("账号", _user_edit)
+	user_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	identity_pair.add_child(user_box)
 
-	_nick_edit = CrooksTheme.make_input_field("1-16字，留空则默认使用账号", Vector2(360, 34), false, false)
+	_nick_edit = CrooksTheme.make_input_field("选填，留空同账号", Vector2(160, 36), false, false)
 	_nick_edit.max_length = 16
 	_nick_edit.text_submitted.connect(func(_t: String) -> void: _on_submit_pressed())
 	_nick_row = _make_stacked_field("酒馆昵称（选填）", _nick_edit)
-	_fields_box.add_child(_nick_row)
+	_nick_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	identity_pair.add_child(_nick_row)
 
-	_pass_edit = CrooksTheme.make_input_field("输入密码（注册至少6位）", Vector2(360, 38), false, true)
+	var secret_pair := HBoxContainer.new()
+	secret_pair.add_theme_constant_override("separation", 12)
+	secret_pair.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fields_box.add_child(secret_pair)
+
+	_pass_edit = CrooksTheme.make_input_field("输入密码（至少6位）", Vector2(160, 36), false, true)
 	_pass_edit.max_length = 64
 	_pass_edit.text_submitted.connect(func(_t: String) -> void: _on_submit_pressed())
-	_fields_box.add_child(_make_stacked_field("密码", _pass_edit))
+	var pass_box := _make_stacked_field("密码", _pass_edit)
+	pass_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	secret_pair.add_child(pass_box)
 
-	_confirm_edit = CrooksTheme.make_input_field("再次输入密码", Vector2(360, 34), false, true)
+	_confirm_edit = CrooksTheme.make_input_field("再次输入密码", Vector2(160, 36), false, true)
 	_confirm_edit.max_length = 64
 	_confirm_edit.text_submitted.connect(func(_t: String) -> void: _on_submit_pressed())
 	_confirm_row = _make_stacked_field("确认密码", _confirm_edit)
-	_fields_box.add_child(_confirm_row)
+	_confirm_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	secret_pair.add_child(_confirm_row)
 
 	# Options Row: Borderless Remember CheckBox + Subtle Server Toggle Link
 	var opt_row := HBoxContainer.new()
@@ -217,7 +233,7 @@ func _build_ui() -> void:
 	opt_row.add_child(_server_toggle_btn)
 
 	# Collapsible Inline Server URL Field (stacked label + input)
-	_server_edit = CrooksTheme.make_input_field(DEFAULT_SERVER_URL, Vector2(360, 34), true, false)
+	_server_edit = CrooksTheme.make_input_field(DEFAULT_SERVER_URL, Vector2(200, 34), true, false)
 	_server_edit.text = DEFAULT_SERVER_URL
 	_server_edit.text_submitted.connect(func(_t: String) -> void:
 		server_health_retry_requested.emit(_get_server_url())
@@ -324,7 +340,7 @@ func _make_flat_link(text: String, font_size: int, col: Color) -> Button:
 
 func _make_stacked_field(label_text: String, field: LineEdit) -> VBoxContainer:
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 3)
+	box.add_theme_constant_override("separation", 2)
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var lbl := CrooksTheme.make_label(label_text, 12, CrooksTheme.ASH_MUTED, false, false)
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -354,16 +370,15 @@ func _set_mode(next_mode: String, play_sfx: bool) -> void:
 	CrooksTheme.set_underline_tab_active(_tab_login_btn, not is_reg)
 	CrooksTheme.set_underline_tab_active(_tab_register_btn, is_reg)
 
-	# Keep Login spacious (38px inputs) and Register sleek & comfortable at 1280x720 (34px inputs)
-	var h := 34.0 if is_reg else 38.0
-	var pv := 5.0 if is_reg else 7.0
-	_left_col.add_theme_constant_override("separation", 10 if is_reg else 14)
-	_fields_box.add_theme_constant_override("separation", 7 if is_reg else 11)
+	var h := 36.0 if is_reg else 38.0
+	var pv := 5.0 if is_reg else 6.0
+	_left_col.add_theme_constant_override("separation", 10 if is_reg else 12)
+	_fields_box.add_theme_constant_override("separation", 8 if is_reg else 10)
 	_apply_input_height(_user_edit, h, pv)
 	_apply_input_height(_pass_edit, h, pv)
-	_apply_input_height(_nick_edit, 34.0, 5.0)
-	_apply_input_height(_confirm_edit, 34.0, 5.0)
-	_apply_input_height(_server_edit, 34.0, 5.0)
+	_apply_input_height(_nick_edit, 36.0, 5.0)
+	_apply_input_height(_confirm_edit, 36.0, 5.0)
+	_apply_input_height(_server_edit, 34.0, 4.0)
 	set_error("")
 
 func _set_server_expanded(expanded: bool, play_sfx: bool) -> void:
