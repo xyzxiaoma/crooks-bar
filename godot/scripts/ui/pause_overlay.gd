@@ -88,6 +88,7 @@ var _live_timer_lbl: Label
 var _live_pulse_tw: Tween = null
 
 var _room_card: PanelContainer
+var _addr_cap_lbl: Label
 var _addr_lbl: Label
 var _eye_btn: Button
 var _eye_glyph: _EyeGlyph
@@ -98,6 +99,7 @@ var _seats_box: VBoxContainer
 # Network context state
 var _is_network := false
 var _is_host := false
+var _room_code := ""
 var _room_address := ""
 var _streamer_mode := false
 var _seats: Array = []
@@ -298,9 +300,9 @@ func _build_room_card() -> void:
 	addr_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	addr_panel.add_child(addr_row)
 
-	var addr_cap := CrooksTheme.make_label("房间", 12, CrooksTheme.ASH_MUTED, false, true)
-	addr_cap.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	addr_row.add_child(addr_cap)
+	_addr_cap_lbl = CrooksTheme.make_label("房间", 12, CrooksTheme.ASH_MUTED, false, true)
+	_addr_cap_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	addr_row.add_child(_addr_cap_lbl)
 
 	_addr_lbl = CrooksTheme.make_label("127.0.0.1:24567", 13, CrooksTheme.PARCHMENT, true, true)
 	_addr_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -523,13 +525,21 @@ func _mask_address(raw: String) -> String:
 func _refresh_address_display() -> void:
 	if _addr_lbl == null:
 		return
-	var raw := _room_address.strip_edges()
-	if raw.is_empty():
-		_addr_lbl.text = "未获取房间地址"
-	elif _streamer_mode:
-		_addr_lbl.text = _mask_address(raw)
+	var code := _room_code.strip_edges().to_upper()
+	if not code.is_empty():
+		if _addr_cap_lbl != null:
+			_addr_cap_lbl.text = "房间码"
+		_addr_lbl.text = "••••••" if _streamer_mode else CrooksTheme.format_room_code(code)
 	else:
-		_addr_lbl.text = raw
+		if _addr_cap_lbl != null:
+			_addr_cap_lbl.text = "房间"
+		var raw := _room_address.strip_edges()
+		if raw.is_empty():
+			_addr_lbl.text = "未获取房间地址"
+		elif _streamer_mode:
+			_addr_lbl.text = _mask_address(raw)
+		else:
+			_addr_lbl.text = raw
 	if _eye_glyph != null:
 		_eye_glyph.hidden_mode = _streamer_mode
 
@@ -541,7 +551,10 @@ func _on_toggle_streamer_mode() -> void:
 
 func _on_copy_address_pressed() -> void:
 	ui_sfx.emit("click")
-	if not _room_address.strip_edges().is_empty():
+	var code := _room_code.strip_edges().to_upper()
+	if not code.is_empty():
+		DisplayServer.clipboard_set(code)
+	elif not _room_address.strip_edges().is_empty():
 		DisplayServer.clipboard_set(_room_address.strip_edges())
 	copy_address_requested.emit()
 	_copy_btn.text = "已复制"
@@ -759,6 +772,7 @@ func _rebuild_seat_rows() -> void:
 func set_network_context(ctx: Dictionary) -> void:
 	_is_network = bool(ctx.get("is_network", false))
 	_is_host = bool(ctx.get("is_host", false))
+	_room_code = str(ctx.get("room_code", ""))
 	_room_address = str(ctx.get("room_address", ""))
 	_streamer_mode = bool(ctx.get("streamer_mode", false))
 	var raw_seats: Variant = ctx.get("seats", [])
