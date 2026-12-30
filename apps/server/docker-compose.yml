@@ -1,0 +1,36 @@
+services:
+  server:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: crooks-bar-server
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8080}:8080"
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "8080"
+      DB_PATH: "/data/crooks-bar.sqlite"
+      LOG_LEVEL: "${LOG_LEVEL:-info}"
+    volumes:
+      - crooks_bar_data:/data
+
+  # Optional: Enable Caddy for automatic HTTPS/WSS in production.
+  # Replace `tavern.example.com` with your own domain and open ports 80/443.
+  # caddy:
+  #   image: caddy:2-alpine
+  #   restart: unless-stopped
+  #   ports:
+  #     - "80:80"
+  #     - "443:443"
+  #   command: caddy reverse-proxy --from tavern.example.com --to server:8080
+  #   volumes:
+  #     - caddy_data:/data
+  #     - caddy_config:/config
+  #   depends_on:
+  #     - server
+
+volumes:
+  crooks_bar_data:
+  # caddy_data:
+  # caddy_config:

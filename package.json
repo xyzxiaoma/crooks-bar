@@ -9,9 +9,12 @@
   ],
   "scripts": {
     "dev": "npm --workspace @crooks-bar/web run dev",
+    "dev:server": "npm --workspace @crooks-bar/server run dev",
     "build": "npm --workspace @crooks-bar/game-core run typecheck && npm --workspace @crooks-bar/web run build",
-    "typecheck": "npm --workspace @crooks-bar/game-core run typecheck && npm --workspace @crooks-bar/web run typecheck",
-    "test": "vitest run"
+    "build:server": "npm --workspace @crooks-bar/server run build",
+    "typecheck": "npm --workspace @crooks-bar/game-core run typecheck && npm --workspace @crooks-bar/web run typecheck && npm --workspace @crooks-bar/server run typecheck",
+    "test": "vitest run",
+    "test:server": "npm --workspace @crooks-bar/server run test"
   },
   "devDependencies": {
     "typescript": "^5.7.3",
