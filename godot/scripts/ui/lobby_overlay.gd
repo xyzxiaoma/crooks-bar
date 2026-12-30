@@ -106,10 +106,10 @@ class _MicGlyph extends Control:
 
 ## Custom etched brass vintage eye glyph for Streamer Mode address toggle (zero emojis!)
 class _EyeGlyph extends Control:
-	var hidden := false:
+	var is_masked: bool = false:
 		set(v):
-			if hidden != v:
-				hidden = v
+			if is_masked != v:
+				is_masked = v
 				queue_redraw()
 
 	func _init() -> void:
@@ -119,7 +119,7 @@ class _EyeGlyph extends Control:
 
 	func _draw() -> void:
 		var c := size * 0.5
-		var col := CrooksTheme.BRASS_HOT if hidden else CrooksTheme.BRASS_GOLD
+		var col := CrooksTheme.BRASS_HOT if is_masked else CrooksTheme.BRASS_GOLD
 		var pts_top := PackedVector2Array()
 		var pts_bot := PackedVector2Array()
 		for i in range(9):
@@ -131,7 +131,7 @@ class _EyeGlyph extends Control:
 		draw_polyline(pts_top, col, 1.4, true)
 		draw_polyline(pts_bot, col, 1.4, true)
 		draw_circle(c, 2.3, col)
-		if hidden:
+		if is_masked:
 			draw_line(Vector2(2.0, size.y - 2.0), Vector2(size.x - 2.0, 2.0), CrooksTheme.BLOOD_DANGER, 1.7, true)
 
 ## Segmented real-time RMS voice level meter (configurable segment count & width)
@@ -1086,7 +1086,7 @@ func _refresh_address_display() -> void:
 	_addr_lbl.text = _mask_address(raw_addr) if _streamer_mode else raw_addr
 	_addr_lbl.add_theme_color_override("font_color", CrooksTheme.ASH_MUTED if _streamer_mode else CrooksTheme.PARCHMENT)
 	if _streamer_eye != null:
-		_streamer_eye.hidden = _streamer_mode
+		_streamer_eye.is_masked = _streamer_mode
 	if _streamer_btn != null:
 		_streamer_btn.add_theme_stylebox_override(
 			"normal",
@@ -1268,7 +1268,7 @@ func _refresh_rules_ui() -> void:
 
 	for pid_key in _preset_btns.keys():
 		var pb: Button = _preset_btns[pid_key]
-		var sel := (pid_key == _active_preset)
+		var sel: bool = str(pid_key) == _active_preset
 		pb.disabled = not _is_host
 		pb.add_theme_stylebox_override(
 			"normal",
@@ -1328,7 +1328,7 @@ func _refresh_primary_cta() -> void:
 		if _countdown_seconds > 0:
 			_start_reason_lbl.text = "房主即将发牌：%d…" % _countdown_seconds
 		if _local_ready:
-			_primary_cta_btn.text = "已准备 ✓（取消）"
+			_primary_cta_btn.text = "已准备（取消）"
 			_primary_cta_btn.add_theme_stylebox_override("normal", CrooksTheme.make_noir_button_style("focus", CrooksTheme.BRASS_GOLD, 14.0, 6.0))
 			_primary_cta_btn.add_theme_color_override("font_color", CrooksTheme.BRASS_HOT)
 		else:
@@ -1667,7 +1667,7 @@ func update_seats(seats: Array) -> void:
 			badge_lbl.add_theme_color_override("font_color", CrooksTheme.BRASS_HOT)
 			badge_pill.add_theme_stylebox_override("panel", CrooksTheme.make_wax_seal_badge_style(CrooksTheme.BRASS_GOLD, false))
 		elif is_human and is_ready:
-			badge_lbl.text = "已准备 ✓"
+			badge_lbl.text = "已准备"
 			badge_lbl.add_theme_color_override("font_color", CrooksTheme.FELT_SAFE)
 			badge_pill.add_theme_stylebox_override("panel", CrooksTheme.make_wax_seal_badge_style(CrooksTheme.FELT_SAFE, false))
 		elif is_human:

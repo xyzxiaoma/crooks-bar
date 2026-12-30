@@ -18,13 +18,6 @@ extends SceneTree
 ##    - Post-match `mark_match_ended()` + `return_to_lobby()` keeping connection & voice alive
 ##    - Host `kick_peer()` kicking remote peer and reverting seat to AI
 
-class _BadProtocolClient extends NetManager:
-	func _on_connected_to_server() -> void:
-		if _is_host:
-			return
-		_set_connection_state("connected", "testing bad protocol")
-		_rpc_register_player.rpc_id(1, _pending_name, _pending_char_id, "0.0.1-mismatch")
-
 var _failed: int = 0
 var _assertions: int = 0
 
@@ -279,8 +272,9 @@ func _test_enet_loopback() -> void:
 	client_net.name = "NetManager"
 	client_branch.add_child(client_net)
 
-	var bad_net := _BadProtocolClient.new()
+	var bad_net := NetManager.new()
 	bad_net.name = "NetManager"
+	bad_net._protocol_version_override = "0.0.1-mismatch"
 	bad_branch.add_child(bad_net)
 
 	var host_voice := VoiceChat.new()
@@ -317,8 +311,10 @@ func _test_enet_loopback() -> void:
 	var bad_rejected: bool = await _wait_until(func() -> bool:
 		return not str(bad_state["rejected"]).is_empty() and not bad_net.is_online()
 	, 3000)
-	_expect(bad_rejected, "Host must reject and disconnect client with mismatched protocol version")
+	_expect(bad_rejected, "Host must reject and disconnect client with mismatched protocol version (online=%s, reason='%s')" % [str(bad_net.is_online()), str(bad_state["rejected"])])
 	_expect(str(bad_state["rejected"]).contains("版本"), "Protocol rejection reason should mention version mismatch, got: %s" % str(bad_state["rejected"]))
+	bad_net.leave_room()
+	await _pump(4)
 
 	# Track signals for valid Host <-> Client flow
 	var state := {
@@ -524,12 +520,16 @@ func _test_enet_loopback() -> void:
 			# Lightweight turn_timer_updated & ai_cue_received RPC delivery
 			host_net.broadcast_turn_timer(11.5, 2)
 			host_net.broadcast_ai_cue("roulette_stage", 2, "aim_temple")
-			var lw_ok: bool = await _wait_until(func() -> bool:
+			var timer_ok: bool = await _wait_until(func() -> bool:
 				var ct: Dictionary = state["client_timer"]
-				var cc: Dictionary = state["client_ai_cue"]
-				return absf(float(ct.get("rem", -1.0)) - 11.5) < 0.01 and int(ct.get("phase", -1)) == 2 and str(cc.get("kind", "")) == "roulette_stage" and int(cc.get("pid", -1)) == 2 and str(cc.get("payload", "")) == "aim_temple"
+				return absf(float(ct.get("rem", -1.0)) - 11.5) < 0.01 and int(ct.get("phase", -1)) == 2
 			, 2500)
-			_expect(lw_ok, "Lightweight broadcast_turn_timer / broadcast_ai_cue RPC failed to reach Client")
+			_expect(timer_ok, "Lightweight broadcast_turn_timer RPC failed to reach Client (got=%s)" % str(state["client_timer"]))
+			var cue_ok: bool = await _wait_until(func() -> bool:
+				var cc: Dictionary = state["client_ai_cue"]
+				return str(cc.get("kind", "")) == "roulette_stage" and int(cc.get("pid", -1)) == 2 and str(cc.get("payload", "")) == "aim_temple"
+			, 2500)
+			_expect(cue_ok, "Lightweight broadcast_ai_cue RPC failed to reach Client (got=%s)" % str(state["client_ai_cue"]))
 
 			# Anti-cheat turn authority check: Client p1 tries illegal set_price on Host's turn
 			state["client_rejected"] = ""
@@ -564,7 +564,7 @@ func _test_enet_loopback() -> void:
 				var ce: Dictionary = state["client_emote"]
 				return str(he.get("emote", "")) == "slam_point" and str(ce.get("emote", "")) == "coin_flip"
 			, 2500)
-			_expect(emotes_ok, "Emote RPC broadcast failed in loopback")
+			_expect(emotes_ok, "Emote RPC broadcast failed in loopback (he=%s ce=%s)" % [str(state["host_emote"]), str(state["client_emote"])])
 			if emotes_ok:
 				_expect(str(state["host_emote"]["pid"]) == "p1" and absf(float(state["host_emote"]["yaw"]) - 0.75) < 0.01, "Host received wrong emote payload")
 				_expect(str(state["client_emote"]["pid"]) == "p0" and absf(float(state["client_emote"]["yaw"]) + 0.40) < 0.01, "Client received wrong emote payload")
@@ -626,7 +626,7 @@ func _test_enet_loopback() -> void:
 			var kicked_ok: bool = await _wait_until(func() -> bool:
 				return (not client_net.is_online()) and str(state["client_rejected"]).contains("测试移出房间") and (not bool(host_net.get_lobby_seats()[1]["is_human"]))
 			, 3000)
-			_expect(kicked_ok, "Host kick_peer did not kick Client or revert Host seat 1 to AI")
+			_expect(kicked_ok, "Host kick_peer did not kick Client or revert Host seat 1 to AI (online=%s, reason='%s', seat1_human=%s)" % [str(client_net.is_online()), str(state["client_rejected"]), str(host_net.get_lobby_seats()[1]["is_human"])])
 
 	bad_net.leave_room()
 	client_net.leave_room()

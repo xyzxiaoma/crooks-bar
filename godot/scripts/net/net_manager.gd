@@ -94,6 +94,8 @@ var _countdown_seconds: int = 0
 var _countdown_accum: float = 0.0
 var _connect_timeout_remaining: float = 0.0
 var _remote_can_start: Dictionary = {"ok": false, "reason": ""}
+var _pending_disconnects: Dictionary = {}  # int peer_id -> float delay_sec
+var _protocol_version_override: String = ""
 
 
 func _ready() -> void:
@@ -102,6 +104,21 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	if _is_host and _peer != null and not _pending_disconnects.is_empty():
+		var to_drop: Array[int] = []
+		for pid_var in _pending_disconnects.keys():
+			var pid_i: int = int(pid_var)
+			var rem_t: float = float(_pending_disconnects[pid_var]) - delta
+			if rem_t <= 0.0:
+				to_drop.append(pid_i)
+			else:
+				_pending_disconnects[pid_var] = rem_t
+		if not to_drop.is_empty():
+			var connected_peers: PackedInt32Array = multiplayer.get_peers() if (is_inside_tree() and multiplayer != null) else PackedInt32Array()
+			for pid_i in to_drop:
+				_pending_disconnects.erase(pid_i)
+				if _peer != null and connected_peers.has(pid_i):
+					_peer.disconnect_peer(pid_i, false)
 	if _connect_timeout_remaining > 0.0:
 		if _is_online and not _is_host and (connection_state == "connecting" or (connection_state == "connected" and _local_seat < 0)):
 			_connect_timeout_remaining = maxf(0.0, _connect_timeout_remaining - delta)
@@ -298,6 +315,7 @@ func _cleanup_room(emit_signals: bool) -> void:
 	_local_pid = "p0"
 	_local_seat = 0
 	_peer_to_seat.clear()
+	_pending_disconnects.clear()
 	_last_broadcast_event_id = 0
 	_last_look_sent_ms = -1000
 	_countdown_seconds = 0
@@ -569,9 +587,13 @@ func kick_peer(peer_id: int, reason: String = "你已被房主移出房间") -> 
 
 	_rpc_kicked.rpc_id(peer_id, clean_reason)
 	_remove_peer_from_seat(peer_id, true, kicked_name)
+	_schedule_peer_disconnect(peer_id, 0.25)
 
-	if _peer != null:
-		_peer.disconnect_peer(peer_id, false)
+
+func _schedule_peer_disconnect(peer_id: int, delay_sec: float = 0.25) -> void:
+	if not _is_host or peer_id <= 1:
+		return
+	_pending_disconnects[peer_id] = maxf(0.05, delay_sec)
 
 
 func get_room_snapshot() -> Dictionary:
@@ -818,11 +840,11 @@ func _on_peer_connected(peer_id: int) -> void:
 		return
 	if _match_active:
 		_rpc_join_rejected.rpc_id(peer_id, "牌局已开始，暂不支持中途加入")
-		if _peer != null:
-			_peer.disconnect_peer(peer_id, false)
+		_schedule_peer_disconnect(peer_id, 0.25)
 
 
 func _on_peer_disconnected(peer_id: int) -> void:
+	_pending_disconnects.erase(peer_id)
 	if not _is_host:
 		return
 	if not _peer_to_seat.has(peer_id):
@@ -883,7 +905,8 @@ func _on_connected_to_server() -> void:
 	if _is_host:
 		return
 	_set_connection_state("connected", "已连接房主，正在入座…")
-	_rpc_register_player.rpc_id(1, _pending_name, _pending_char_id, PROTOCOL_VERSION)
+	var ver: String = _protocol_version_override if not _protocol_version_override.is_empty() else PROTOCOL_VERSION
+	_rpc_register_player.rpc_id(1, _pending_name, _pending_char_id, ver)
 
 
 func _on_connection_failed() -> void:
@@ -919,6 +942,7 @@ func _cleanup_peer_only() -> void:
 	_connect_timeout_remaining = 0.0
 	_remote_can_start = {"ok": false, "reason": ""}
 	_peer_to_seat.clear()
+	_pending_disconnects.clear()
 	_reset_default_rules()
 	if had_countdown:
 		countdown_changed.emit(0)
@@ -971,6 +995,7 @@ func _init_host_seats(host_name: String, host_char_id: String) -> void:
 func _host_assign_client_seat(peer_id: int, player_name: String, requested_char: String) -> void:
 	if _match_active:
 		_rpc_join_rejected.rpc_id(peer_id, "牌局已开始")
+		_schedule_peer_disconnect(peer_id, 0.25)
 		return
 
 	# Check if already registered
@@ -986,6 +1011,7 @@ func _host_assign_client_seat(peer_id: int, player_name: String, requested_char:
 
 	if free_idx == -1:
 		_rpc_join_rejected.rpc_id(peer_id, "房间已满 (4/4)")
+		_schedule_peer_disconnect(peer_id, 0.25)
 		return
 
 	var clean_char: String = _sanitize_char_id(requested_char)
@@ -1464,8 +1490,7 @@ func _rpc_register_player(player_name: String, char_id: String, protocol_version
 		var got_ver: String = protocol_version if not protocol_version.is_empty() else "未知"
 		var err_msg: String = "协议版本不匹配（房间 %s，你的版本 %s），请使用相同版本联机" % [PROTOCOL_VERSION, got_ver]
 		_rpc_join_rejected.rpc_id(sender, err_msg)
-		if _peer != null:
-			_peer.disconnect_peer(sender, false)
+		_schedule_peer_disconnect(sender, 0.25)
 		return
 	_host_assign_client_seat(sender, player_name, char_id)
 
@@ -1610,7 +1635,7 @@ func _rpc_state_snapshot(masked_state: Dictionary, events: Array) -> void:
 	state_snapshot_received.emit(masked_state, events)
 
 
-@rpc("authority", "unreliable_ordered")
+@rpc("authority", "reliable")
 func _rpc_turn_timer(remaining_sec: float, phase: int) -> void:
 	var rem: float = maxf(0.0, remaining_sec if is_finite(remaining_sec) else 0.0)
 	turn_timer_updated.emit(rem, phase)
@@ -1649,7 +1674,7 @@ func _rpc_relay_look(pid: String, yaw: float, pitch: float) -> void:
 	remote_look_received.emit(pid, yaw, pitch)
 
 
-@rpc("any_peer", "unreliable_ordered")
+@rpc("any_peer", "reliable")
 func _rpc_client_emote(emote_id: String, target_yaw: float) -> void:
 	if not is_room_host():
 		return
@@ -1661,7 +1686,7 @@ func _rpc_client_emote(emote_id: String, target_yaw: float) -> void:
 	_host_relay_emote(sender, eid, syaw)
 
 
-@rpc("authority", "unreliable_ordered")
+@rpc("authority", "reliable")
 func _rpc_relay_emote(pid: String, emote_id: String, target_yaw: float) -> void:
 	remote_emote_received.emit(pid, emote_id, target_yaw)
 

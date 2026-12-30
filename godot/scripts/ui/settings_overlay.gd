@@ -686,11 +686,11 @@ func _switch_tab(tab_key: String, animate: bool) -> void:
 	if animate and changed:
 		ui_sfx.emit("click")
 	for k in _tab_btns.keys():
-		var is_sel := (k == tab_key)
+		var is_sel: bool = str(k) == tab_key
 		_style_seg_button(_tab_btns[k], is_sel, CrooksTheme.BRASS_HOT if is_sel else CrooksTheme.BRASS_DIM)
 	for k in _tab_pages.keys():
 		var page: Control = _tab_pages[k]
-		page.visible = (k == tab_key)
+		page.visible = str(k) == tab_key
 	if animate and is_inside_tree():
 		var active_page: Control = _tab_pages[tab_key]
 		if _tab_tw != null and _tab_tw.is_valid():
@@ -724,11 +724,12 @@ func _refresh_voice_mode_visuals() -> void:
 	_cfg["voice_mode"] = vm
 
 	for k in _voice_mode_btns.keys():
-		var sel := (k == vm)
+		var k_str: String = str(k)
+		var sel: bool = k_str == vm
 		var acc := CrooksTheme.BRASS_GOLD
-		if k == "vad":
+		if k_str == "vad":
 			acc = CrooksTheme.FELT_SAFE
-		elif k == "muted":
+		elif k_str == "muted":
 			acc = CrooksTheme.BLOOD_DANGER
 		_style_seg_button(_voice_mode_btns[k], sel, acc)
 
@@ -754,7 +755,7 @@ func _refresh_window_mode_visuals() -> void:
 		wm = "windowed"
 	_cfg["window_mode"] = wm
 	for k in _window_mode_btns.keys():
-		_style_seg_button(_window_mode_btns[k], k == wm, CrooksTheme.BRASS_GOLD)
+		_style_seg_button(_window_mode_btns[k], str(k) == wm, CrooksTheme.BRASS_GOLD)
 
 func _refresh_vsync_visuals() -> void:
 	var on := bool(_cfg.get("vsync", true))
