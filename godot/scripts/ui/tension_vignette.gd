@@ -8,10 +8,15 @@ extends ColorRect
 ## - Unleashes radial jagged crimson/white-hot splatter + rising smoke on live hit (ref 19)
 
 var _intensity := 0.0
+var _base_tension := 0.0
 var _spike := 0.0
 var _flash_alpha := 0.0
 var _flash_color := Color(1.0, 0.85, 0.55)
 var _flash_rect := ColorRect.new()
+
+var _impact_punch := 0.0
+var _impact_decay := 1.0 / 0.35
+var _impact_lethal := 1.0
 
 var _death_burst := 0.0
 var _death_decay := 0.55
@@ -26,6 +31,8 @@ func _ready() -> void:
 	sh.code = """
 shader_type canvas_item;
 uniform float intensity : hint_range(0.0, 1.0) = 0.0;
+uniform float impact_punch : hint_range(0.0, 1.0) = 0.0;
+uniform float impact_lethal : hint_range(0.0, 1.0) = 1.0;
 uniform float death_burst : hint_range(0.0, 1.0) = 0.0;
 uniform float smoke_alpha : hint_range(0.0, 1.0) = 0.0;
 uniform float time_sec = 0.0;
@@ -38,6 +45,32 @@ void fragment() {
 	float v = smoothstep(0.38, 1.22, d) * intensity;
 	vec3 col = vec3(0.322, 0.043, 0.035);
 	float alpha = v * 0.84;
+
+	// 1B. Crisp 0.35s gunshot / bomb-reveal shock pulse + subtle radial chromatic/blood edge fringe
+	if (impact_punch > 0.001) {
+		float p = impact_punch;
+		float ang_p = atan(uv.y, uv.x);
+		float edge_r = smoothstep(0.50, 1.12, d + 0.036 * p);
+		float edge_g = smoothstep(0.54, 1.14, d);
+		float edge_b = smoothstep(0.58, 1.18, d - 0.032 * p);
+		float wave_r = mix(0.60, 1.12, 1.0 - p);
+		float shock_ring = exp(-pow((d - wave_r) * 7.5, 2.0)) * p * smoothstep(0.34, 0.62, d);
+		float grain = 0.88 + 0.12 * sin(ang_p * 29.0 + time_sec * 18.0);
+		vec3 lethal_col = vec3(
+			0.92 * edge_r + 0.38 * shock_ring,
+			0.14 * edge_g + 0.20 * shock_ring,
+			0.18 * edge_b + 0.16 * shock_ring
+		);
+		vec3 bomb_col = vec3(
+			0.98 * edge_r + 0.42 * shock_ring,
+			0.38 * edge_g + 0.28 * shock_ring,
+			0.14 * edge_b + 0.18 * shock_ring
+		);
+		vec3 punch_col = mix(bomb_col, lethal_col, impact_lethal) * grain;
+		float punch_a = clamp((edge_r * 0.62 + shock_ring * 0.48) * p * mix(0.76, 0.94, impact_lethal), 0.0, 0.88);
+		col = mix(col, punch_col, clamp(punch_a / max(alpha + punch_a, 0.001), 0.0, 1.0));
+		alpha = clamp(alpha + punch_a * (1.0 - alpha * 0.45), 0.0, 0.94);
+	}
 
 	// 2. Gunshot radial jagged crimson + white-hot edge splatter (ref 19)
 	if (death_burst > 0.001) {
@@ -93,12 +126,28 @@ void fragment() {
 	add_child(_flash_rect)
 	_push_shader_params()
 
+func set_tension(amount: float) -> void:
+	_base_tension = clampf(amount, 0.0, 1.0)
+	_push_shader_params()
+
 func trigger_spike(amount := 0.45) -> void:
 	_spike = maxf(_spike, amount)
 
 func trigger_flash(col: Color, alpha := 0.45) -> void:
 	_flash_color = col
 	_flash_alpha = maxf(_flash_alpha, alpha)
+
+## Crisp gunshot / bomb-reveal brief shock pulse (subtle chromatic/blood-edge flash decaying smoothly in 0.35s)
+func trigger_impact_punch(is_lethal: bool = true) -> void:
+	_impact_punch = 1.0
+	_impact_lethal = 1.0 if is_lethal else 0.0
+	_impact_decay = 1.0 / 0.35
+	_spike = maxf(_spike, 0.56 if is_lethal else 0.34)
+	if is_lethal:
+		trigger_flash(Color(1.0, 0.30, 0.20), 0.38)
+	else:
+		trigger_flash(Color(1.0, 0.52, 0.18), 0.24)
+	_push_shader_params()
 
 ## Visceral live-shot radial crimson splatter & rising gun-smoke impact (ref 19)
 func trigger_death_burst(duration: float = 2.1) -> void:
@@ -114,8 +163,10 @@ func trigger_death_burst(duration: float = 2.1) -> void:
 ## Clear all active tension, blood-splatter, flash, and smoke effects cleanly
 func reset_effects() -> void:
 	_intensity = 0.0
+	_base_tension = 0.0
 	_spike = 0.0
 	_flash_alpha = 0.0
+	_impact_punch = 0.0
 	_death_burst = 0.0
 	_smoke_alpha = 0.0
 	_flash_rect.color = Color(_flash_color.r, _flash_color.g, _flash_color.b, 0.0)
@@ -127,6 +178,8 @@ func step_effect(dt: float, active_roulette: bool) -> void:
 	_flash_alpha = maxf(0.0, _flash_alpha - dt * 2.8)
 	_flash_rect.color = Color(_flash_color.r, _flash_color.g, _flash_color.b, _flash_alpha)
 
+	if _impact_punch > 0.0:
+		_impact_punch = maxf(0.0, _impact_punch - dt * _impact_decay)
 	if _death_burst > 0.0:
 		_death_burst = maxf(0.0, _death_burst - dt * _death_decay)
 	if _smoke_alpha > 0.0:
@@ -136,7 +189,7 @@ func step_effect(dt: float, active_roulette: bool) -> void:
 	if active_roulette:
 		var t_sec := float(Time.get_ticks_msec()) * 0.001
 		pulse = 0.58 + sin(t_sec * TAU * 1.2) * 0.18
-	var target := clampf(pulse + _spike, 0.0, 1.0)
+	var target := clampf(maxf(pulse, _base_tension) + _spike, 0.0, 1.0)
 	_intensity = lerpf(_intensity, target, 1.0 - exp(-dt * 5.0))
 	_push_shader_params()
 
@@ -145,6 +198,8 @@ func _push_shader_params() -> void:
 	if sm == null:
 		return
 	sm.set_shader_parameter("intensity", _intensity)
+	sm.set_shader_parameter("impact_punch", pow(_impact_punch, 1.35))
+	sm.set_shader_parameter("impact_lethal", _impact_lethal)
 	sm.set_shader_parameter("death_burst", _death_burst)
 	sm.set_shader_parameter("smoke_alpha", _smoke_alpha)
 	sm.set_shader_parameter("time_sec", _time_sec)

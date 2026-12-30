@@ -146,19 +146,27 @@ class MysteryBoxNode extends Node3D:
 	var lid_pivot: Node3D = null
 	var lid_base_rot_x := 0.0
 	var inner_light := OmniLight3D.new()
+	var _fx_light := OmniLight3D.new()
 	var item_nodes: Dictionary = {}
 	var spark_mesh: MeshInstance3D = null
 	var spark_core_mesh: MeshInstance3D = null
 	var bomb_spark_particles: GPUParticles3D = null
+	var _bomb_burst_particles: GPUParticles3D = null
+	var _gold_sparkle_particles: GPUParticles3D = null
 	var bomb_fuse_light: OmniLight3D = null
 	var gold_shimmer_mats: Array = []
 	var gold_glint_light: OmniLight3D = null
+	var robin_emerald_mats: Array = []
+	var snipe_crimson_mats: Array = []
 	var bomb_base_pos := Vector3.ZERO
 	var click_area := Area3D.new()
 
 	var target_pos := Vector3.ZERO
 	var target_yaw := 0.0
 	var target_lid_rad := 0.0
+	var _lid_cur_rad := 0.0
+	var _lid_vel_rad := 0.0
+	var _lid_spring_pop := false
 	var current_item := "GOLD"
 	var reveal_pulse := 0.0
 	var hovered := false
@@ -166,9 +174,34 @@ class MysteryBoxNode extends Node3D:
 	var slide_start_pos := Vector3.ZERO
 	var slide_start_yaw := 0.0
 	var slide_progress := 1.0
-	var slide_duration := 0.42
+	var slide_duration := 0.38
 	var slide_yaw_swing := 0.0
+	var slide_antic_frac := 0.17
+	var slide_antic_dist := 0.015
+	var slide_micro_hop := 0.003
+	var slide_pitch_kick := 0.022
+	var slide_settle_amp := 0.018
+	var slide_travel_dir := Vector3.ZERO
 	var settle_timer := 0.0
+
+	var _peek_tilt_target := 0.0
+	var _peek_tilt_cur := 0.0
+	var _swap_shudder_timer := 0.0
+	var _reveal_antic_timer := 0.0
+	var _reveal_pop_pending := false
+	var _reveal_pop_item := ""
+	var _bomb_strobe_timer := 0.0
+	var _box_tremor_timer := 0.0
+	var _robin_gleam_timer := 0.0
+	var _snipe_pulse_timer := 0.0
+	var _fx_light_timer := 0.0
+	var _fx_light_dur := 0.45
+	var _fx_light_peak := 0.0
+	var _fx_light_color := Color.WHITE
+	var _fountain_coins: Array = []
+	var _coin_mesh_cache: CylinderMesh = null
+	var _coin_mat_cache: StandardMaterial3D = null
+	var _reveal_tw: Tween = null
 
 	func setup(_wood_tex: Texture2D = null) -> void:
 		var glb := Props3D._instantiate_glb("res://assets/models/props/mystery_box.glb")
@@ -189,11 +222,19 @@ class MysteryBoxNode extends Node3D:
 		click_area.set_meta("interact_kind", "BOX")
 		add_child(click_area)
 
-		# Interior dramatic glow
+		# Interior dramatic glow (strictly non-shadow to preserve GPU light budget)
 		inner_light.position = Vector3(0, 0.20, 0)
 		inner_light.omni_range = 1.9
 		inner_light.light_energy = 0.0
+		inner_light.shadow_enabled = false
 		add_child(inner_light)
+
+		# Transient reveal / swap-shudder burst light (non-shadow)
+		_fx_light.position = Vector3(0, 0.22, 0.02)
+		_fx_light.omni_range = 1.8
+		_fx_light.light_energy = 0.0
+		_fx_light.shadow_enabled = false
+		add_child(_fx_light)
 
 		# --- 4 Sculpted Interior Item Props tucked neatly inside velvet cavity ---
 		var velvet_mat := Props3D._make_std_mat(Color(0.28, 0.04, 0.05), 0.92, 0.0)
@@ -248,7 +289,47 @@ class MysteryBoxNode extends Node3D:
 		gold_glint_light.light_color = Color(1.0, 0.86, 0.36)
 		gold_glint_light.omni_range = 0.85
 		gold_glint_light.light_energy = 0.0
+		gold_glint_light.shadow_enabled = false
 		gold_grp.add_child(gold_glint_light)
+
+		# One-shot celebratory golden sparkle burst on GOLD reveal
+		_gold_sparkle_particles = GPUParticles3D.new()
+		_gold_sparkle_particles.position = Vector3(0.0, 0.14, 0.0)
+		_gold_sparkle_particles.one_shot = true
+		_gold_sparkle_particles.emitting = false
+		_gold_sparkle_particles.explosiveness = 0.90
+		_gold_sparkle_particles.amount = 24
+		_gold_sparkle_particles.lifetime = 0.65
+		_gold_sparkle_particles.local_coords = false
+		var gsp_mat := ParticleProcessMaterial.new()
+		gsp_mat.direction = Vector3(0.0, 1.0, 0.0)
+		gsp_mat.spread = 48.0
+		gsp_mat.initial_velocity_min = 0.65
+		gsp_mat.initial_velocity_max = 1.65
+		gsp_mat.gravity = Vector3(0.0, -2.8, 0.0)
+		gsp_mat.damping_min = 0.4
+		gsp_mat.damping_max = 0.9
+		gsp_mat.scale_min = 0.5
+		gsp_mat.scale_max = 1.25
+		_gold_sparkle_particles.process_material = gsp_mat
+		var gsp_quad := QuadMesh.new()
+		gsp_quad.size = Vector2(0.018, 0.018)
+		var gsp_draw := StandardMaterial3D.new()
+		gsp_draw.albedo_texture = ProceduralTextures.make_soft_circle_texture(Color(1.0, 0.94, 0.56, 1.0))
+		gsp_draw.albedo_color = Color(1.0, 0.88, 0.36, 1.0)
+		gsp_draw.emission_enabled = true
+		gsp_draw.emission = Color(1.0, 0.80, 0.24)
+		gsp_draw.emission_energy_multiplier = 4.6
+		gsp_draw.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		gsp_draw.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		gsp_draw.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		gsp_draw.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		gsp_draw.cull_mode = BaseMaterial3D.CULL_DISABLED
+		gsp_draw.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		gsp_quad.material = gsp_draw
+		_gold_sparkle_particles.draw_pass_1 = gsp_quad
+		add_child(_gold_sparkle_particles)
+
 		add_child(gold_grp)
 		item_nodes["GOLD"] = gold_grp
 
@@ -301,6 +382,7 @@ class MysteryBoxNode extends Node3D:
 		bomb_fuse_light.light_color = Color(1.0, 0.56, 0.14)
 		bomb_fuse_light.omni_range = 0.75
 		bomb_fuse_light.light_energy = 0.0
+		bomb_fuse_light.shadow_enabled = false
 		bomb_grp.add_child(bomb_fuse_light)
 
 		bomb_spark_particles = GPUParticles3D.new()
@@ -336,6 +418,29 @@ class MysteryBoxNode extends Node3D:
 		bomb_spark_particles.draw_pass_1 = bsp_quad
 		bomb_grp.add_child(bomb_spark_particles)
 
+		# High-energy one-shot fuse spark burst on dramatic BOMB reveal
+		_bomb_burst_particles = GPUParticles3D.new()
+		_bomb_burst_particles.position = spark_pos
+		_bomb_burst_particles.one_shot = true
+		_bomb_burst_particles.emitting = false
+		_bomb_burst_particles.explosiveness = 0.94
+		_bomb_burst_particles.amount = 28
+		_bomb_burst_particles.lifetime = 0.48
+		_bomb_burst_particles.local_coords = false
+		var bbp_mat := ParticleProcessMaterial.new()
+		bbp_mat.direction = Vector3(0.0, 1.0, 0.0)
+		bbp_mat.spread = 78.0
+		bbp_mat.initial_velocity_min = 0.75
+		bbp_mat.initial_velocity_max = 2.15
+		bbp_mat.gravity = Vector3(0.0, -4.4, 0.0)
+		bbp_mat.damping_min = 0.8
+		bbp_mat.damping_max = 1.6
+		bbp_mat.scale_min = 0.65
+		bbp_mat.scale_max = 1.35
+		_bomb_burst_particles.process_material = bbp_mat
+		_bomb_burst_particles.draw_pass_1 = bsp_quad
+		bomb_grp.add_child(_bomb_burst_particles)
+
 		bomb_base_pos = bomb_grp.position
 		add_child(bomb_grp)
 		item_nodes["BOMB"] = bomb_grp
@@ -343,6 +448,7 @@ class MysteryBoxNode extends Node3D:
 		# 3. SNIPE: Pedestal + rotating crimson brass telescopic crosshair + crossed brass bullets
 		var snipe_grp := Node3D.new()
 		var crim := Props3D._make_std_mat(Color(0.95, 0.20, 0.18), 0.20, 0.78, null, Color(0.96, 0.14, 0.12), 2.6)
+		snipe_crimson_mats.append(crim)
 		Props3D._add_cyl(snipe_grp, 0.058, 0.068, 0.022, Vector3(0, 0.064, 0), velvet_mat, 18)
 		Props3D._add_torus(snipe_grp, 0.058, 0.074, Vector3(0, 0.145, 0), crim)
 		Props3D._add_torus(snipe_grp, 0.030, 0.038, Vector3(0, 0.145, 0), brass_hi)
@@ -359,6 +465,7 @@ class MysteryBoxNode extends Node3D:
 		# 4. ROBIN_HOOD: Sculpted Golden Justice Scales with twin pans piled with emerald chips
 		var robin_grp := Node3D.new()
 		var em := Props3D._make_std_mat(Color(0.22, 0.88, 0.54), 0.22, 0.45, null, Color(0.16, 0.82, 0.44), 1.6)
+		robin_emerald_mats.append(em)
 		Props3D._add_cyl(robin_grp, 0.048, 0.058, 0.018, Vector3(0, 0.062, 0), brass_hi, 18)
 		Props3D._add_cyl(robin_grp, 0.011, 0.015, 0.148, Vector3(0, 0.140, 0), brass_hi, 12)
 		Props3D._add_sphere(robin_grp, 0.018, Vector3(0, 0.216, 0), brass_hi)
@@ -379,7 +486,7 @@ class MysteryBoxNode extends Node3D:
 		for k in item_nodes.keys():
 			item_nodes[k].visible = (k == item)
 
-	func slide_to(pos: Vector3, yaw: float = 0.0) -> void:
+	func slide_to(pos: Vector3, yaw: float = 0.0, profile: String = "normal") -> void:
 		var dist := pos.distance_to(target_pos)
 		var dyaw := absf(wrapf(yaw - target_yaw, -PI, PI))
 		if dist > 0.025 or dyaw > 0.08:
@@ -388,8 +495,51 @@ class MysteryBoxNode extends Node3D:
 			target_pos = pos
 			target_yaw = yaw
 			slide_progress = 0.0
-			slide_duration = clampf(0.28 + position.distance_to(pos) * 0.28, 0.30, 0.56)
-			slide_yaw_swing = clampf((pos.x - position.x) * 0.22, -0.14, 0.14)
+			var delta_xz := Vector3(pos.x - position.x, 0.0, pos.z - position.z)
+			slide_travel_dir = delta_xz.normalized() if delta_xz.length() > 0.005 else Vector3.ZERO
+			var travel_len := position.distance_to(pos)
+			var dir_sign := 1.0 if (pos.x - position.x) >= 0.0 else -1.0
+			match profile:
+				"merchant_push":
+					slide_duration = clampf(0.25 + travel_len * 0.20, 0.27, 0.42)
+					slide_antic_frac = 0.18
+					slide_antic_dist = 0.016
+					slide_micro_hop = 0.004
+					slide_yaw_swing = clampf((pos.x - position.x) * 0.18, -0.10, 0.10)
+					slide_pitch_kick = 0.028
+					slide_settle_amp = 0.022
+				"pass_shove":
+					slide_duration = clampf(0.30 + travel_len * 0.23, 0.32, 0.48)
+					slide_antic_frac = 0.16
+					slide_antic_dist = 0.015
+					slide_micro_hop = 0.0035
+					slide_yaw_swing = dir_sign * clampf(0.16 + travel_len * 0.12, 0.16, 0.26)
+					slide_pitch_kick = 0.020
+					slide_settle_amp = 0.024
+				"buy_pull":
+					slide_duration = clampf(0.22 + travel_len * 0.18, 0.24, 0.38)
+					slide_antic_frac = 0.12
+					slide_antic_dist = 0.011
+					slide_micro_hop = 0.0018
+					slide_yaw_swing = clampf((pos.x - position.x) * 0.12, -0.07, 0.07)
+					slide_pitch_kick = 0.014
+					slide_settle_amp = 0.013
+				"reveal_center":
+					slide_duration = clampf(0.32 + travel_len * 0.22, 0.34, 0.46)
+					slide_antic_frac = 0.16
+					slide_antic_dist = 0.015
+					slide_micro_hop = 0.0022
+					slide_yaw_swing = clampf((pos.x - position.x) * 0.14, -0.08, 0.08)
+					slide_pitch_kick = 0.018
+					slide_settle_amp = 0.016
+				_:
+					slide_duration = clampf(0.28 + travel_len * 0.23, 0.30, 0.48)
+					slide_antic_frac = 0.16
+					slide_antic_dist = 0.014
+					slide_micro_hop = 0.0025
+					slide_yaw_swing = clampf((pos.x - position.x) * 0.16, -0.10, 0.10)
+					slide_pitch_kick = 0.020
+					slide_settle_amp = 0.017
 			settle_timer = 0.0
 		else:
 			target_pos = pos
@@ -397,48 +547,275 @@ class MysteryBoxNode extends Node3D:
 
 	var lid_mode := "closed"
 
+	func set_lid_state(mode: String) -> void:
+		set_lid_mode(mode)
+
 	func set_lid_mode(mode: String) -> void:
+		var prev_mode := lid_mode
 		lid_mode = mode
 		if mode == "closed":
 			target_lid_rad = 0.0
+			_lid_spring_pop = false
+			_peek_tilt_target = 0.0
+			_reveal_pop_pending = false
+			_reveal_antic_timer = 0.0
+			_clear_fountain_coins()
+			if _reveal_tw != null and _reveal_tw.is_valid():
+				_reveal_tw.kill()
 		elif mode == "peek":
 			# Cracked open ONLY locally toward the peeking player (other peers stay closed!)
 			target_lid_rad = -0.64
+			_lid_spring_pop = false
 		else:
-			target_lid_rad = -1.75
-			reveal_pulse = 1.0
+			# Overshooting spring lid pop (~116 deg peak -> 104 deg settled)
+			target_lid_rad = -deg_to_rad(104.0)
+			_peek_tilt_target = 0.0
+			if prev_mode != "open":
+				_lid_spring_pop = true
+				_lid_vel_rad = minf(_lid_vel_rad, -2.6)
+				reveal_pulse = 1.0
+
+	func set_peek_tilt(tilt_rad: float) -> void:
+		_peek_tilt_target = clampf(tilt_rad, -0.35, 0.35)
+
+	func trigger_swap_shudder() -> void:
+		_swap_shudder_timer = 0.36
+		_trigger_fx_light(Color(1.0, 0.16, 0.12), 2.8, 0.34, 1.25)
+		if lid_mode == "closed":
+			# Quick under-lid rattle so crimson spill briefly glints under the seam
+			_lid_vel_rad = minf(_lid_vel_rad, -2.4)
+
+	func trigger_reveal_pop(item_type: String = "") -> void:
+		if not item_type.is_empty():
+			set_item(item_type)
+		if _reveal_tw != null and _reveal_tw.is_valid():
+			_reveal_tw.kill()
+		_peek_tilt_target = 0.0
+		# Beat 1: Crisp 0.16s anticipation latch rattle if lid is closed/peeked; otherwise pop immediately
+		if absf(_lid_cur_rad) < 0.95:
+			_reveal_pop_pending = true
+			_reveal_pop_item = current_item
+			_reveal_antic_timer = 0.16
+			_trigger_fx_light(Color(1.0, 0.84, 0.48), 0.95, 0.18, 0.95)
+		else:
+			_execute_reveal_pop_beat(current_item)
+
+	func _execute_reveal_pop_beat(item_type: String) -> void:
+		_reveal_pop_pending = false
+		_reveal_antic_timer = 0.0
+		if not item_type.is_empty():
+			set_item(item_type)
+		# Beat 2: Overshooting spring lid pop (116 deg -> 104 deg)
+		lid_mode = "open"
+		target_lid_rad = -deg_to_rad(104.0)
+		_lid_spring_pop = true
+		_lid_vel_rad = -3.4
+		reveal_pulse = 1.0
+
+		# Beat 3: Item-specific 3D spectacle
+		match current_item:
+			"GOLD":
+				_trigger_fx_light(Color(1.0, 0.86, 0.34), 4.0, 0.72, 2.2)
+				if _gold_sparkle_particles != null:
+					_gold_sparkle_particles.restart()
+					_gold_sparkle_particles.emitting = true
+				_spawn_gold_fountain()
+			"BOMB":
+				_bomb_strobe_timer = 0.92
+				_box_tremor_timer = 0.82
+				_trigger_fx_light(Color(1.0, 0.18, 0.10), 4.2, 0.75, 2.4)
+				if _bomb_burst_particles != null:
+					_bomb_burst_particles.restart()
+					_bomb_burst_particles.emitting = true
+			"ROBIN_HOOD":
+				_robin_gleam_timer = 0.85
+				_trigger_fx_light(Color(0.20, 0.96, 0.56), 3.6, 0.70, 2.1)
+			"SNIPE":
+				_snipe_pulse_timer = 0.78
+				_trigger_fx_light(Color(1.0, 0.14, 0.24), 4.2, 0.60, 2.2)
+
+	func _trigger_fx_light(col: Color, peak: float, dur: float, light_range: float = 1.9) -> void:
+		_fx_light_color = col
+		_fx_light_peak = peak
+		_fx_light_dur = maxf(0.08, dur)
+		_fx_light_timer = _fx_light_dur
+		_fx_light.light_color = col
+		_fx_light.omni_range = light_range
+		_fx_light.light_energy = peak
+
+	func _clear_fountain_coins() -> void:
+		for c_raw in _fountain_coins:
+			var entry: Dictionary = c_raw
+			var nd: Node3D = entry.get("node") as Node3D
+			if nd != null and is_instance_valid(nd):
+				nd.queue_free()
+		_fountain_coins.clear()
+
+	func _spawn_gold_fountain() -> void:
+		_clear_fountain_coins()
+		if _coin_mesh_cache == null:
+			_coin_mesh_cache = CylinderMesh.new()
+			_coin_mesh_cache.top_radius = 0.019
+			_coin_mesh_cache.bottom_radius = 0.019
+			_coin_mesh_cache.height = 0.0052
+			_coin_mesh_cache.radial_segments = 16
+		if _coin_mat_cache == null:
+			_coin_mat_cache = Props3D._make_std_mat(Color(1.0, 0.85, 0.28), 0.15, 0.96, null, Color(1.0, 0.78, 0.20), 0.65)
+
+		# 1 hero embossed gold coin with sparkle trail + 8 lightweight tumbling coins popping out
+		var hero_coin := Props3D.build_gold_coin(true)
+		hero_coin.position = Vector3(0.0, 0.13, 0.0)
+		hero_coin.scale = Vector3(0.88, 0.88, 0.88)
+		add_child(hero_coin)
+		_fountain_coins.append({
+			"node": hero_coin,
+			"vel": Vector3(randf_range(-0.14, 0.14), 1.48, randf_range(-0.10, 0.16)),
+			"rot_vel": Vector3(11.0, 5.0, 7.0),
+			"age": 0.0,
+			"life": 1.08,
+			"base_scale": 0.88,
+		})
+
+		for i in range(8):
+			var mi := MeshInstance3D.new()
+			mi.mesh = _coin_mesh_cache
+			mi.material_override = _coin_mat_cache
+			var ang := TAU * float(i) / 8.0 + randf_range(-0.22, 0.22)
+			var spd_xz := randf_range(0.18, 0.42)
+			mi.position = Vector3(cos(ang) * 0.03, 0.11 + randf_range(0.0, 0.03), sin(ang) * 0.025)
+			mi.rotation = Vector3(randf() * TAU, randf() * TAU, randf() * TAU)
+			add_child(mi)
+			_fountain_coins.append({
+				"node": mi,
+				"vel": Vector3(cos(ang) * spd_xz, randf_range(0.95, 1.42), sin(ang) * spd_xz),
+				"rot_vel": Vector3(randf_range(-14.0, 14.0), randf_range(-10.0, 10.0), randf_range(-14.0, 14.0)),
+				"age": 0.0,
+				"life": randf_range(0.88, 1.12),
+				"base_scale": randf_range(0.82, 1.08),
+			})
+
+	func _tick_fountain_coins(dt: float) -> void:
+		if _fountain_coins.is_empty():
+			return
+		var idx := _fountain_coins.size() - 1
+		while idx >= 0:
+			var entry: Dictionary = _fountain_coins[idx]
+			var nd: Node3D = entry.get("node") as Node3D
+			var age: float = float(entry["age"]) + dt
+			var life: float = float(entry["life"])
+			if nd == null or not is_instance_valid(nd) or age >= life:
+				if nd != null and is_instance_valid(nd):
+					nd.queue_free()
+				_fountain_coins.remove_at(idx)
+				idx -= 1
+				continue
+			entry["age"] = age
+			var vel: Vector3 = entry["vel"]
+			vel.y -= 4.6 * dt
+			var np := nd.position + vel * dt
+			# Bounce crisply on table felt level (y = 0.012m)
+			if np.y < 0.012 and vel.y < 0.0:
+				np.y = 0.012
+				vel.y = -vel.y * 0.36
+				vel.x *= 0.68
+				vel.z *= 0.68
+			entry["vel"] = vel
+			nd.position = np
+			var rv: Vector3 = entry["rot_vel"]
+			nd.rotation += rv * dt
+			var fade_start := life * 0.72
+			var bs: float = float(entry["base_scale"])
+			if age > fade_start:
+				var k := clampf(1.0 - (age - fade_start) / maxf(0.05, life - fade_start), 0.0, 1.0)
+				var s := bs * k
+				nd.scale = Vector3(s, s, s)
+			idx -= 1
 
 	func tick(dt: float, elapsed: float) -> void:
-		var hover_y := 0.012 if hovered else 0.0
+		var hover_y := 0.008 if hovered else 0.0
+		_peek_tilt_cur = lerpf(_peek_tilt_cur, _peek_tilt_target, 1.0 - exp(-dt * 11.0))
+
+		# Pending 3-beat reveal anticipation timer -> trigger lid burst & item payoff
+		var antic_rattle_lid := 0.0
+		var antic_rattle_xz := Vector3.ZERO
+		if _reveal_pop_pending:
+			_reveal_antic_timer = maxf(0.0, _reveal_antic_timer - dt)
+			antic_rattle_lid = -absf(sin(elapsed * 52.0)) * 0.055
+			antic_rattle_xz = Vector3(sin(elapsed * 64.0) * 0.0022, 0.0, cos(elapsed * 58.0) * 0.0022)
+			if _reveal_antic_timer <= 0.0:
+				_execute_reveal_pop_beat(_reveal_pop_item)
+
+		# SWAP under-lid shudder + BOMB reveal rapid box tremor
+		var shudder_xz := Vector3.ZERO
+		var shudder_roll := 0.0
+		var shudder_lid := 0.0
+		if _swap_shudder_timer > 0.0:
+			_swap_shudder_timer = maxf(0.0, _swap_shudder_timer - dt)
+			var sf := _swap_shudder_timer / 0.36
+			shudder_xz += Vector3(sin(elapsed * 68.0) * 0.0052 * sf, 0.0, cos(elapsed * 56.0) * 0.0038 * sf)
+			shudder_roll += sin(elapsed * 62.0) * 0.032 * sf
+			if lid_mode == "closed":
+				shudder_lid = -sin(sf * PI) * 0.11
+
+		if _box_tremor_timer > 0.0:
+			_box_tremor_timer = maxf(0.0, _box_tremor_timer - dt)
+			var bf := _box_tremor_timer / 0.82
+			shudder_xz += Vector3(sin(elapsed * 74.0) * 0.0046 * bf, 0.0, cos(elapsed * 66.0) * 0.0042 * bf)
+			shudder_roll += sin(elapsed * 58.0) * 0.020 * bf
+
 		if slide_progress < 1.0:
 			slide_progress = minf(1.0, slide_progress + dt / maxf(0.05, slide_duration))
-			var u := 1.0 - pow(1.0 - slide_progress, 3.0)
-			var arc := sin(slide_progress * PI)
-			var lift_arc := arc * 0.024
-			position = slide_start_pos.lerp(target_pos, u) + Vector3(0.0, lift_arc + hover_y, 0.0)
-			rotation.y = lerp_angle(slide_start_yaw, target_yaw, u) + arc * slide_yaw_swing
-			rotation.x = arc * 0.045
-			rotation.z = -arc * slide_yaw_swing * 0.35
+			if slide_progress < slide_antic_frac:
+				# Brief anticipation pull-back (-0.011..-0.016m) before forward felt thrust
+				var q := slide_progress / maxf(0.01, slide_antic_frac)
+				var pull := sin(q * PI * 0.5)
+				position = slide_start_pos - slide_travel_dir * (slide_antic_dist * pull) + Vector3(0.0, hover_y, 0.0) + shudder_xz + antic_rattle_xz
+				rotation.y = slide_start_yaw
+				rotation.x = _peek_tilt_cur - pull * 0.018
+				rotation.z = shudder_roll
+			else:
+				# Grounded heavy felt-skid deceleration (max micro-hop <= 0.004m on initial push only)
+				var u := (slide_progress - slide_antic_frac) / maxf(0.01, 1.0 - slide_antic_frac)
+				var ease_u := 1.0 - pow(1.0 - u, 3.4)
+				var launch_origin := slide_start_pos - slide_travel_dir * slide_antic_dist
+				var hop := sin(minf(1.0, u / 0.52) * PI) * slide_micro_hop if u < 0.52 else 0.0
+				position = launch_origin.lerp(target_pos, ease_u) + Vector3(0.0, hop + hover_y, 0.0) + shudder_xz + antic_rattle_xz
+				var spin_env := sin(u * PI) * (1.0 - u * 0.35)
+				rotation.y = lerp_angle(slide_start_yaw, target_yaw, ease_u) + spin_env * slide_yaw_swing
+				rotation.x = _peek_tilt_cur + sin(u * PI) * (1.0 - u) * slide_pitch_kick
+				rotation.z = -spin_env * slide_yaw_swing * 0.22 + shudder_roll
 			if slide_progress >= 1.0:
-				settle_timer = 0.22
+				settle_timer = 0.24
 		else:
-			var s := 1.0 - exp(-dt * 9.0)
+			var s := 1.0 - exp(-dt * 10.5)
 			var bounce_y := 0.0
 			var wobble_z := 0.0
+			var wobble_x := 0.0
 			if settle_timer > 0.0:
 				settle_timer = maxf(0.0, settle_timer - dt)
-				var st := settle_timer / 0.22
-				bounce_y = -sin(st * PI) * 0.0045
-				wobble_z = sin(st * PI * 2.0) * 0.022 * st
-			var lift_pos := target_pos + Vector3(0.0, hover_y + bounce_y, 0.0)
+				var st := settle_timer / 0.24
+				bounce_y = -sin(st * PI) * 0.0022 * st
+				wobble_z = sin(st * PI * 2.5) * slide_settle_amp * st
+				wobble_x = cos(st * PI * 2.0) * (slide_settle_amp * 0.45) * st
+			var lift_pos := target_pos + Vector3(0.0, hover_y + bounce_y, 0.0) + shudder_xz + antic_rattle_xz
 			position = position.lerp(lift_pos, s)
 			rotation.y = lerp_angle(rotation.y, target_yaw, s)
-			rotation.x = lerpf(rotation.x, 0.0, s)
-			rotation.z = lerpf(rotation.z, wobble_z, 1.0 - exp(-dt * 14.0))
+			rotation.x = lerpf(rotation.x, _peek_tilt_cur + wobble_x, 1.0 - exp(-dt * 12.0))
+			rotation.z = lerpf(rotation.z, wobble_z + shudder_roll, 1.0 - exp(-dt * 15.0))
+
+		# 2nd-order damped spring for articulated lid (overshoots ~116 deg -> 104 deg on reveal!)
 		var lid_ang := 0.0
 		if lid_pivot != null:
-			lid_pivot.rotation.x = lerpf(lid_pivot.rotation.x, lid_base_rot_x + target_lid_rad, 1.0 - exp(-dt * 9.0))
-			lid_ang = lid_pivot.rotation.x - lid_base_rot_x
+			var step_dt := minf(dt, 0.04)
+			var omega := 21.0 if _lid_spring_pop else 15.0
+			var zeta := 0.54 if _lid_spring_pop else 0.88
+			var accel := (target_lid_rad - _lid_cur_rad) * (omega * omega) - 2.0 * zeta * omega * _lid_vel_rad
+			_lid_vel_rad += accel * step_dt
+			_lid_cur_rad += _lid_vel_rad * step_dt
+			if _lid_spring_pop and absf(target_lid_rad - _lid_cur_rad) < 0.015 and absf(_lid_vel_rad) < 0.08:
+				_lid_spring_pop = false
+			lid_ang = _lid_cur_rad + antic_rattle_lid + shudder_lid
+			lid_pivot.rotation.x = lid_base_rot_x + lid_ang
 
 		var open_f: float = clampf(absf(lid_ang) / 1.1, 0.0, 1.0)
 		var show_inside := absf(lid_ang) > 0.04
@@ -455,7 +832,23 @@ class MysteryBoxNode extends Node3D:
 		var is_peek_only := (lid_mode == "peek")
 		inner_light.omni_range = 0.65 if is_peek_only else 2.0
 		var base_energy := 1.15 if is_peek_only else (2.4 + reveal_pulse * 2.2)
-		inner_light.light_energy = open_f * (base_energy + sin(elapsed * 9.0) * 0.25)
+		var strobe_boost := 0.0
+		if _bomb_strobe_timer > 0.0:
+			_bomb_strobe_timer = maxf(0.0, _bomb_strobe_timer - dt)
+			var sf := _bomb_strobe_timer / 0.92
+			strobe_boost = (0.5 + 0.5 * sin(elapsed * 42.0)) * 3.4 * sf
+		inner_light.light_energy = open_f * (base_energy + sin(elapsed * 9.0) * 0.25 + strobe_boost)
+
+		# Transient FX light (swap crimson flash, gold warm flash, robin emerald gleam, snipe crimson lock pulse)
+		if _fx_light_timer > 0.0:
+			_fx_light_timer = maxf(0.0, _fx_light_timer - dt)
+			var u_fx := _fx_light_timer / _fx_light_dur
+			var fx_e := _fx_light_peak * pow(u_fx, 1.45)
+			if _snipe_pulse_timer > 0.0:
+				fx_e *= (0.55 + 0.45 * absf(sin(elapsed * 26.0)))
+			_fx_light.light_energy = fx_e
+		else:
+			_fx_light.light_energy = 0.0
 
 		# Animated crackling bomb fuse spark & frantic micro-tremor on reveal
 		var bomb_active := show_inside and (current_item == "BOMB")
@@ -470,24 +863,57 @@ class MysteryBoxNode extends Node3D:
 		if bomb_fuse_light != null:
 			bomb_fuse_light.light_energy = (1.6 + sin(elapsed * 36.0) * 0.65) * open_f if bomb_active else 0.0
 		if item_nodes.has("BOMB"):
-			var shake_amp := 0.0022 if (bomb_active and not is_peek_only) else 0.0
+			var shake_amp := (0.0042 if _bomb_strobe_timer > 0.0 else 0.0022) if (bomb_active and not is_peek_only) else 0.0
 			item_nodes["BOMB"].position = bomb_base_pos + Vector3(sin(elapsed * 46.0) * shake_amp, 0.0, cos(elapsed * 39.0) * shake_amp)
 
 		# Warm metallic shimmer pulse on GOLD bars
 		var gold_active := show_inside and (current_item == "GOLD")
-		var shimmer := 0.24 + (0.28 + sin(elapsed * 5.2) * 0.16 + cos(elapsed * 8.7) * 0.08) * open_f
+		var shimmer := 0.24 + (0.28 + sin(elapsed * 5.2) * 0.16 + cos(elapsed * 8.7) * 0.08 + reveal_pulse * 0.45) * open_f
 		for sm_raw in gold_shimmer_mats:
 			var sm := sm_raw as StandardMaterial3D
 			if sm != null:
 				sm.emission_energy_multiplier = shimmer if gold_active else 0.0
 		if gold_glint_light != null:
-			gold_glint_light.light_energy = (0.95 + sin(elapsed * 6.4) * 0.45) * open_f if gold_active else 0.0
+			gold_glint_light.light_energy = (0.95 + sin(elapsed * 6.4) * 0.45 + reveal_pulse * 1.4) * open_f if gold_active else 0.0
 			gold_glint_light.position = Vector3(sin(elapsed * 2.1) * 0.07, 0.17, cos(elapsed * 2.1) * 0.04)
 
+		# SNIPE sharp crimson targeting pulse
+		var snipe_spd := 2.0
+		if _snipe_pulse_timer > 0.0:
+			_snipe_pulse_timer = maxf(0.0, _snipe_pulse_timer - dt)
+			var snf := _snipe_pulse_timer / 0.78
+			snipe_spd = 2.0 + 7.5 * snf
+			for cm_raw in snipe_crimson_mats:
+				var cm := cm_raw as StandardMaterial3D
+				if cm != null:
+					cm.emission_energy_multiplier = 2.6 + (2.4 + 1.8 * sin(elapsed * 32.0)) * snf
+		else:
+			for cm_raw in snipe_crimson_mats:
+				var cm := cm_raw as StandardMaterial3D
+				if cm != null:
+					cm.emission_energy_multiplier = 2.6
 		if item_nodes.has("SNIPE"):
-			item_nodes["SNIPE"].rotation.y = elapsed * 2.0
+			item_nodes["SNIPE"].rotation.y += snipe_spd * dt
+
+		# ROBIN_HOOD warm emerald scale-gleam flash
+		var robin_rock := 0.08
+		if _robin_gleam_timer > 0.0:
+			_robin_gleam_timer = maxf(0.0, _robin_gleam_timer - dt)
+			var rbf := _robin_gleam_timer / 0.85
+			robin_rock = 0.08 + 0.16 * rbf
+			for em_raw in robin_emerald_mats:
+				var em := em_raw as StandardMaterial3D
+				if em != null:
+					em.emission_energy_multiplier = 1.6 + 3.2 * rbf
+		else:
+			for em_raw in robin_emerald_mats:
+				var em := em_raw as StandardMaterial3D
+				if em != null:
+					em.emission_energy_multiplier = 1.6
 		if item_nodes.has("ROBIN_HOOD"):
-			item_nodes["ROBIN_HOOD"].rotation.z = sin(elapsed * 2.6) * 0.08
+			item_nodes["ROBIN_HOOD"].rotation.z = sin(elapsed * 2.6) * robin_rock
+
+		_tick_fountain_coins(dt)
 
 ## ---------- BLENDER / TRIPO 6-SHOT REVOLVER (articulated Cylinder + Hammer + Trigger + Explosive Muzzle VFX) ----------
 class RevolverNode extends Node3D:
@@ -503,6 +929,8 @@ class RevolverNode extends Node3D:
 	var muzzle_flash: MeshInstance3D
 	var muzzle_cone: MeshInstance3D
 	var muzzle_light := OmniLight3D.new()
+	var _hammer_glint_light := OmniLight3D.new()
+	var _hammer_glint_mesh: MeshInstance3D = null
 	var spark_particles := GPUParticles3D.new()
 	var smoke_particles := GPUParticles3D.new()
 	var click_area := Area3D.new()
@@ -515,6 +943,10 @@ class RevolverNode extends Node3D:
 	var hammer_ang := 0.0
 	var hovered := false
 	var _recoil_roll_dir := 1.0
+	var _table_rest_flat := false
+	var _table_rest_blend := 0.0
+	var _hammer_cock_glint := 0.0
+	var _hammer_cock_kick := 0.0
 
 	func setup() -> void:
 		add_child(model_root)
@@ -603,7 +1035,40 @@ class RevolverNode extends Node3D:
 		muzzle_light.light_color = Color(1.0, 0.72, 0.32)
 		muzzle_light.omni_range = 5.2
 		muzzle_light.light_energy = 0.0
+		muzzle_light.shadow_enabled = false
 		model_root.add_child(muzzle_light)
+
+		# Metallic specular hammer-cock glint (non-shadow, distinct from spin!)
+		var hammer_glint_pos := Vector3(0.0, 0.052, -0.025)
+		if hammer_node != null:
+			hammer_glint_pos = Props3D._local_pos_in_ancestor(hammer_node, glb) * scale_f + Vector3(0.0, 0.018, -0.012)
+		_hammer_glint_light.position = hammer_glint_pos
+		_hammer_glint_light.light_color = Color(1.0, 0.94, 0.78)
+		_hammer_glint_light.omni_range = 0.55
+		_hammer_glint_light.light_energy = 0.0
+		_hammer_glint_light.shadow_enabled = false
+		model_root.add_child(_hammer_glint_light)
+
+		_hammer_glint_mesh = MeshInstance3D.new()
+		var hq := QuadMesh.new()
+		hq.size = Vector2(0.052, 0.018)
+		var hmat := StandardMaterial3D.new()
+		hmat.albedo_texture = star_tex
+		hmat.albedo_color = Color(1.0, 0.95, 0.80, 0.95)
+		hmat.emission_enabled = true
+		hmat.emission = Color(1.0, 0.92, 0.72)
+		hmat.emission_energy_multiplier = 6.0
+		hmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		hmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		hmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		hmat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		hmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		hmat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		_hammer_glint_mesh.mesh = hq
+		_hammer_glint_mesh.material_override = hmat
+		_hammer_glint_mesh.position = hammer_glint_pos
+		_hammer_glint_mesh.visible = false
+		model_root.add_child(_hammer_glint_mesh)
 
 		# 16-spark glowing shower bursting forward from muzzle
 		spark_particles.position = muzzle_pos + Vector3(0.0, 0.0, 0.005)
@@ -681,14 +1146,29 @@ class RevolverNode extends Node3D:
 
 	var cocked := false
 
+	func set_table_rest(flat: bool, instant: bool = false) -> void:
+		_table_rest_flat = flat
+		if instant:
+			_table_rest_blend = 1.0 if flat else 0.0
+
 	func cock_hammer(state: bool) -> void:
 		cocked = state
+
+	func trigger_hammer_cock() -> void:
+		cocked = true
+		_hammer_cock_kick = 1.0
+		_hammer_cock_glint = 0.22
+		hammer_ang = minf(hammer_ang, -0.35)
 
 	func spin() -> void:
 		spin_vel = 28.0
 
+	func trigger_spin() -> void:
+		spin()
+
 	func trigger_click() -> void:
 		cocked = false
+		_hammer_cock_kick = 0.0
 		hammer_ang = 0.08
 		recoil = 0.24
 		trigger_kick = 0.65
@@ -697,6 +1177,7 @@ class RevolverNode extends Node3D:
 
 	func trigger_bang() -> void:
 		cocked = false
+		_hammer_cock_kick = 0.0
 		hammer_ang = 0.12
 		recoil = 1.0
 		trigger_kick = 1.0
@@ -724,19 +1205,38 @@ class RevolverNode extends Node3D:
 						cylinder_spin_angle = snapped
 						spin_vel = 0.0
 			cylinder_node.rotation.z = cylinder_base_rot_z + cylinder_spin_angle
-		var target_hammer := -0.78 if cocked else (-0.34 if hovered else 0.0)
-		hammer_ang = lerpf(hammer_ang, target_hammer, 1.0 - exp(-dt * 18.0))
+
+		_hammer_cock_kick = maxf(0.0, _hammer_cock_kick - dt * 5.2)
+		var target_hammer := (-0.82 - _hammer_cock_kick * 0.20) if cocked else (-0.34 if hovered else 0.0)
+		hammer_ang = lerpf(hammer_ang, target_hammer, 1.0 - exp(-dt * (26.0 if _hammer_cock_kick > 0.0 else 18.0)))
 		if hammer_node != null:
 			hammer_node.rotation.x = hammer_base_rot_x + hammer_ang
 		if trigger_node != null:
 			trigger_node.rotation.x = lerpf(trigger_node.rotation.x, trigger_base_rot_x + 0.35 * trigger_kick, 1.0 - exp(-dt * 24.0))
 
+		if _hammer_cock_glint > 0.0:
+			_hammer_cock_glint = maxf(0.0, _hammer_cock_glint - dt)
+			var gn := _hammer_cock_glint / 0.22
+			_hammer_glint_light.light_energy = 3.2 * pow(gn, 1.5)
+			if _hammer_glint_mesh != null:
+				_hammer_glint_mesh.visible = true
+				var gs := 0.35 + sin(gn * PI) * 1.15
+				_hammer_glint_mesh.scale = Vector3(gs, gs, 1.0)
+		else:
+			_hammer_glint_light.light_energy = 0.0
+			if _hammer_glint_mesh != null:
+				_hammer_glint_mesh.visible = false
+
+		_table_rest_blend = lerpf(_table_rest_blend, 1.0 if _table_rest_flat else 0.0, 1.0 - exp(-dt * 12.0))
 		recoil = lerpf(recoil, 0.0, 1.0 - exp(-dt * 7.2))
 		trigger_kick = lerpf(trigger_kick, 0.0, 1.0 - exp(-dt * 18.0))
-		model_root.rotation.x = -recoil * 0.78 - trigger_kick * 0.12
-		model_root.rotation.z = trigger_kick * 0.14 * _recoil_roll_dir
-		model_root.position.y = recoil * 0.022
-		model_root.position.z = -recoil * 0.062
+		var cock_pitch := _hammer_cock_kick * 0.055
+		var cock_back := _hammer_cock_kick * 0.007
+		var rest_roll := _table_rest_blend * (PI * 0.5)
+		model_root.rotation.x = (-recoil * 0.78 - trigger_kick * 0.12 - cock_pitch) * (1.0 - _table_rest_blend * 0.85)
+		model_root.rotation.z = rest_roll + trigger_kick * 0.14 * _recoil_roll_dir * (1.0 - _table_rest_blend)
+		model_root.position.y = recoil * 0.022 * (1.0 - _table_rest_blend)
+		model_root.position.z = -recoil * 0.062 - cock_back
 
 		if flash_timer > 0.0:
 			flash_timer = maxf(0.0, flash_timer - dt)
@@ -794,13 +1294,29 @@ class TableCardNode extends Node3D:
 	var flick_t := 0.0
 	var flick_burst := 0.0
 	var deal_glow := 0.0
+	var _land_settle_t := 0.0
+	var _land_skid_dir := Vector3(0.0, 0.0, 1.0)
+	var _land_yaw_kick := 0.0
+	var _base_yaw := 0.0
+	var _base_yaw_captured := false
 
 	func trigger_flick() -> void:
 		flick_t = 0.48
 		flick_burst = 1.0
 
+	func trigger_land_settle(skid_dir: Vector3 = Vector3(0.0, 0.0, 1.0)) -> void:
+		_land_settle_t = 0.24
+		var flat := Vector3(skid_dir.x, 0.0, skid_dir.z)
+		_land_skid_dir = flat.normalized() if flat.length() > 0.001 else Vector3(0.0, 0.0, 1.0)
+		_land_yaw_kick = randf_range(-0.085, 0.085)
+		if not _base_yaw_captured:
+			_base_yaw = rotation.y
+			_base_yaw_captured = true
+		deal_glow = maxf(deal_glow, 0.85)
+
 	func trigger_deal_land() -> void:
 		deal_glow = 1.0
+		trigger_land_settle()
 
 	func setup(ctype: String, idx: int) -> void:
 		card_type = ctype
@@ -857,7 +1373,12 @@ class TableCardNode extends Node3D:
 		# Flat & muted when unavailable; gently tilted up when usable; snappy pop-arch & glow burst when flicked or dealt!
 		var lift := 0.055 if armed else (0.024 if usable else 0.0)
 		var tilt := 0.36 if armed else (0.20 if usable else 0.0)
+		if hovered:
+			lift += 0.018
+			tilt += 0.14
 		var roll := 0.0
+		var skid_offset := Vector3.ZERO
+		var yaw_offset := 0.0
 
 		if flick_t > 0.0:
 			flick_t = maxf(0.0, flick_t - dt)
@@ -867,16 +1388,34 @@ class TableCardNode extends Node3D:
 			roll = sin(u * PI * 2.0) * 0.26
 		flick_burst = maxf(0.0, flick_burst - dt * 2.0)
 
+		if _land_settle_t > 0.0:
+			_land_settle_t = maxf(0.0, _land_settle_t - dt)
+			var u := 1.0 - (_land_settle_t / 0.24)
+			# Crisp 2-beat felt micro-bounce (1.2cm -> 0.3cm) + damped baize friction micro-skid
+			var hop := 0.0
+			if u < 0.56:
+				hop = sin((u / 0.56) * PI) * 0.012
+			else:
+				hop = sin(((u - 0.56) / 0.44) * PI) * 0.003
+			lift += hop
+			var rem := 1.0 - u
+			skid_offset = -_land_skid_dir * (rem * rem * 0.022)
+			yaw_offset = _land_yaw_kick * rem * rem
+			tilt += sin(u * PI) * 0.055 * rem
+
 		if deal_glow > 0.0:
 			deal_glow = maxf(0.0, deal_glow - dt * 1.15)
-			lift += sin(deal_glow * PI) * 0.026
+			if _land_settle_t <= 0.0:
+				lift += sin(deal_glow * PI) * 0.014
 
-		var sm := 1.0 - exp(-dt * (16.0 if flick_t > 0.0 else 9.0))
-		position = position.lerp(base_pos + Vector3(0, lift, 0), sm)
+		var sm := 1.0 - exp(-dt * (20.0 if (_land_settle_t > 0.0 or flick_t > 0.0) else 9.0))
+		position = position.lerp(base_pos + skid_offset + Vector3(0, lift, 0), sm)
 		if flick_t > 0.0:
 			rotation.x = tilt
 		else:
 			rotation.x = lerpf(rotation.x, tilt, sm)
+		if _base_yaw_captured:
+			rotation.y = lerp_angle(rotation.y, _base_yaw + yaw_offset, sm)
 		rotation.z = lerpf(rotation.z, roll, sm)
 
 		var gleam := maxf(flick_burst, deal_glow)
@@ -1027,6 +1566,7 @@ class LitCigarNode extends Node3D:
 		ember_light.light_color = Color(1.0, 0.42, 0.10)
 		ember_light.omni_range = 0.52
 		ember_light.light_energy = 0.18
+		ember_light.shadow_enabled = false
 		add_child(ember_light)
 
 		# Gossamer rising world-space smoke wisp trailing lazily from the ember tip (volumetric FBM shader!)
@@ -1264,6 +1804,7 @@ static func build_gold_coin(with_trail_glint := false) -> Node3D:
 	glint.light_color = Color(1.0, 0.86, 0.38)
 	glint.omni_range = 0.72 if with_trail_glint else 0.48
 	glint.light_energy = 0.90 if with_trail_glint else 0.36
+	glint.shadow_enabled = false
 	root.add_child(glint)
 
 	if with_trail_glint:

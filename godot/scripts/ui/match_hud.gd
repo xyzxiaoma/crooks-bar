@@ -101,7 +101,7 @@ var _mic_badge: PanelContainer
 var _mic_glyph: _HudMicGlyph
 var _mic_status_lbl: Label
 var _mic_wave: _VoiceWaveGlyph
-var _mic_mode := "ptt"
+var _mic_mode := "vad"
 var _mic_muted := false
 var _mic_speaking := false
 var _mic_rms := 0.0
@@ -155,7 +155,9 @@ var _delta_anchor: Control
 var _displayed_chips := -1
 var _target_chips := -1
 var _chips_tween: Tween = null
+var _cyl_spin_tw: Tween = null
 var _last_card_sig := ""
+var _last_cards: Array[String] = []
 
 # Center-bottom feathered dark-velvet radial scrim & borderless decision readout
 var _center_velvet_scrim: TextureRect
@@ -208,7 +210,11 @@ func _process(dt: float) -> void:
 				w.phase = _voice_anim_t + float(pid.hash() % 7) * 0.7
 
 func set_local_pid(pid: String) -> void:
-	_local_pid = pid if not pid.is_empty() else "p0"
+	var next_pid := pid if not pid.is_empty() else "p0"
+	if next_pid != _local_pid:
+		_local_pid = next_pid
+		_last_cards.clear()
+		_last_card_sig = ""
 
 func _build_ui() -> void:
 	_build_corner_scrims()
@@ -393,7 +399,7 @@ func _build_top_right() -> void:
 	_mic_badge = PanelContainer.new()
 	_mic_badge.size_flags_horizontal = Control.SIZE_SHRINK_END
 	_mic_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_mic_badge.add_theme_stylebox_override("panel", CrooksTheme.make_action_pill_style(CrooksTheme.BRASS_DIM, false))
+	_mic_badge.add_theme_stylebox_override("panel", CrooksTheme.make_action_pill_style(CrooksTheme.BRASS_GOLD, false))
 	tr_col.add_child(_mic_badge)
 
 	var mrow := HBoxContainer.new()
@@ -405,7 +411,7 @@ func _build_top_right() -> void:
 	_mic_glyph = _HudMicGlyph.new()
 	mrow.add_child(_mic_glyph)
 
-	_mic_status_lbl = CrooksTheme.make_label("麦克风 [V] / [M]", 12, CrooksTheme.ASH_MUTED, false, true)
+	_mic_status_lbl = CrooksTheme.make_label("麦已开 [M]", 12, CrooksTheme.BRASS_GOLD, false, true)
 	_mic_status_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	mrow.add_child(_mic_status_lbl)
 
@@ -842,6 +848,7 @@ func reset_state() -> void:
 	_displayed_chips = -1
 	_target_chips = -1
 	_last_card_sig = ""
+	_last_cards.clear()
 	_last_core = null
 	_tab_held = false
 	_social_cd_ratio = 0.0
@@ -858,6 +865,11 @@ func reset_state() -> void:
 		_timer_pill.scale = Vector2.ONE
 	if _chips_tween != null and _chips_tween.is_valid():
 		_chips_tween.kill()
+	if _cyl_spin_tw != null and _cyl_spin_tw.is_valid():
+		_cyl_spin_tw.kill()
+	if _cylinder != null:
+		_cylinder.scale = Vector2.ONE
+		_cylinder.modulate = Color.WHITE
 	if _rent_pulse_tw != null and _rent_pulse_tw.is_valid():
 		_rent_pulse_tw.kill()
 	if _tab_ledger_tw != null and _tab_ledger_tw.is_valid():
@@ -888,8 +900,47 @@ func _clear_deal_fx() -> void:
 			ch.queue_free()
 
 func pulse_cylinder_spin() -> void:
-	if _cylinder != null:
+	if _cylinder == null:
+		return
+	if _cyl_spin_tw != null and _cyl_spin_tw.is_valid():
+		_cyl_spin_tw.kill()
+	if not is_inside_tree():
 		_cylinder.pulse_spin()
+		return
+	if _cylinder._spin_tween != null and _cylinder._spin_tween.is_valid():
+		_cylinder._spin_tween.kill()
+	var chambers := maxi(1, _cylinder.total_chambers)
+	var step := TAU / float(chambers)
+	var start_ang: float = _cylinder._spin_angle
+	# Multi-revolution mechanical ratchet spin (~2.33 revs) snapping crisply onto an exact chamber detent
+	var raw_target := start_ang + TAU * 2.0 + step * 2.0
+	var snapped_target := roundf(raw_target / step) * step
+	_cylinder.pivot_offset = _cylinder.size * 0.5
+	_cyl_spin_tw = create_tween()
+	_cyl_spin_tw.set_parallel(true)
+	_cyl_spin_tw.tween_method(
+		func(a: float) -> void:
+			if is_instance_valid(_cylinder):
+				_cylinder._spin_angle = a
+				_cylinder.queue_redraw(),
+		start_ang,
+		snapped_target + step * 0.14,
+		0.40
+	).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
+	_cyl_spin_tw.tween_property(_cylinder, "scale", Vector2(1.09, 1.09), 0.12).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_cyl_spin_tw.tween_property(_cylinder, "scale", Vector2.ONE, 0.28).set_delay(0.12).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_cyl_spin_tw.tween_property(_cylinder, "modulate", Color(1.22, 1.12, 0.92, 1.0), 0.10).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_cyl_spin_tw.tween_property(_cylinder, "modulate", Color.WHITE, 0.34).set_delay(0.10).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	# Crisp final mechanical pawl detent lock-in
+	_cyl_spin_tw.chain().tween_method(
+		func(a: float) -> void:
+			if is_instance_valid(_cylinder):
+				_cylinder._spin_angle = a
+				_cylinder.queue_redraw(),
+		snapped_target + step * 0.14,
+		snapped_target,
+		0.09
+	).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 func set_social_cooldown_progress(remaining_ratio: float) -> void:
 	var r := clampf(remaining_ratio, 0.0, 1.0)
@@ -902,7 +953,7 @@ func set_social_cooldown_progress(remaining_ratio: float) -> void:
 		_social_cd_fill.size.x = fill_w
 		_social_cd_fill.color = CrooksTheme.BRASS_GOLD.lerp(CrooksTheme.BRASS_HOT, r)
 
-## Update compact Top-Right Mic Status Badge (PTT / Open / Muted / Active Speaking)
+## Update compact Top-Right Mic Status Badge (continuous ON/OFF [M] default, with optional PTT fallback)
 func set_mic_status(mode: String, muted: bool, speaking: bool, rms: float = 0.0) -> void:
 	_mic_mode = mode
 	_mic_muted = muted
@@ -915,22 +966,23 @@ func set_mic_status(mode: String, muted: bool, speaking: bool, rms: float = 0.0)
 	_mic_glyph.level = _mic_rms
 	_mic_wave.level = 0.0 if (muted or not speaking) else maxf(0.28, _mic_rms)
 
+	var is_ptt := (mode == "ptt")
 	if muted:
-		_mic_status_lbl.text = "已静音 [M]"
+		_mic_status_lbl.text = "麦已关 [M]"
 		_mic_status_lbl.add_theme_color_override("font_color", CrooksTheme.BLOOD_DANGER)
 		_mic_badge.add_theme_stylebox_override("panel", CrooksTheme.make_action_pill_style(CrooksTheme.BLOOD_DANGER, true))
 	elif speaking:
-		_mic_status_lbl.text = "通话中 [V]" if mode == "ptt" else "自由麦通话"
+		_mic_status_lbl.text = "通话中 [V]" if is_ptt else "麦已开 [M]"
 		_mic_status_lbl.add_theme_color_override("font_color", CrooksTheme.FELT_SAFE)
 		_mic_badge.add_theme_stylebox_override("panel", CrooksTheme.make_action_pill_style(CrooksTheme.FELT_SAFE, true))
-	elif mode == "open":
-		_mic_status_lbl.text = "自由麦 · [M] 静音"
-		_mic_status_lbl.add_theme_color_override("font_color", CrooksTheme.BRASS_GOLD)
-		_mic_badge.add_theme_stylebox_override("panel", CrooksTheme.make_action_pill_style(CrooksTheme.BRASS_GOLD, false))
-	else:
-		_mic_status_lbl.text = "麦克风 [V] / [M]"
+	elif is_ptt:
+		_mic_status_lbl.text = "按住 [V] 说话"
 		_mic_status_lbl.add_theme_color_override("font_color", CrooksTheme.ASH_MUTED)
 		_mic_badge.add_theme_stylebox_override("panel", CrooksTheme.make_action_pill_style(CrooksTheme.BRASS_DIM, false))
+	else:
+		_mic_status_lbl.text = "麦已开 [M]"
+		_mic_status_lbl.add_theme_color_override("font_color", CrooksTheme.BRASS_GOLD)
+		_mic_badge.add_theme_stylebox_override("panel", CrooksTheme.make_action_pill_style(CrooksTheme.BRASS_GOLD, false))
 
 ## Animate speaking soundwave + emerald/brass highlight next to opponent name in top strip
 func set_speaker_voice_level(pid: String, rms: float) -> void:
@@ -1495,7 +1547,7 @@ func sync_from_core(core: GameCore, draft_price: int, draft_use_swap: bool, snip
 	var can_use_swap := (is_human_merch or is_human_buyer) and cards.has("SWAP")
 	var dual_cheat := can_use_peek and can_use_swap
 
-	_sync_tarot_cards(cards if bool(human["alive"]) else [], can_use_peek, can_use_swap, draft_use_swap, is_human_merch, dual_cheat)
+	_sync_tarot_cards(cards if bool(human["alive"]) else [], can_use_peek, can_use_swap, draft_use_swap, is_human_merch, dual_cheat, bool(human["alive"]))
 	_rebuild_decision_and_keycaps(core, human, draft_price, draft_use_swap, snipe_target_name, already_peeked, can_use_peek, can_use_swap, dual_cheat, roulette_stage)
 	_sync_social_keycaps(core, human, social_on_cooldown, emote_cooldowns)
 	if _tab_ledger.visible:
@@ -1634,11 +1686,76 @@ func _spawn_chip_delta(delta: int) -> void:
 	tw.tween_property(popup, "modulate:a", 0.0, 0.45).set_delay(0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tw.chain().tween_callback(popup.queue_free)
 
-func _sync_tarot_cards(cards: Array, can_peek: bool, can_swap: bool, swap_armed: bool, is_merchant: bool, dual_cheat: bool) -> void:
+func _spawn_card_use_dissolve(ctype: String, global_rect: Rect2, rot_deg: float) -> void:
+	if not is_inside_tree() or _fly_layer == null:
+		return
+	var is_peek := (ctype == "PEEK")
+	var accent := CrooksTheme.BRASS_HOT if is_peek else CrooksTheme.BLOOD_DANGER
+	var flash_tint := Color(1.65, 1.38, 0.78, 1.0) if is_peek else Color(1.80, 0.42, 0.34, 1.0)
+
+	var ghost := PanelContainer.new()
+	ghost.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ghost.size = global_rect.size if global_rect.size.x > 10.0 else Vector2(60, 84)
+	ghost.pivot_offset = ghost.size * 0.5
+	ghost.position = global_rect.position - _fly_layer.global_position
+	ghost.rotation_degrees = rot_deg
+
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = CrooksTheme.WOOD_DARK
+	sb.border_color = accent
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(3)
+	sb.shadow_color = Color(accent.r, accent.g, accent.b, 0.92)
+	sb.shadow_size = 16
+	sb.set_content_margin_all(2)
+	ghost.add_theme_stylebox_override("panel", sb)
+
+	var art := TextureRect.new()
+	art.texture = CrooksTheme.load_tex(CrooksTheme.TEX_CARD_PEEK if is_peek else CrooksTheme.TEX_CARD_SWAP)
+	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ghost.add_child(art)
+	_fly_layer.add_child(ghost)
+
+	# Sleek 0.24s play dissolve / upward flick-out tween before freeing
+	var flick_dx := -6.0 if is_peek else 16.0
+	var flick_dy := -48.0 if is_peek else -54.0
+	var flick_rot := rot_deg + (-10.0 if is_peek else 18.0)
+	var target_scale := Vector2(1.16, 1.16) if is_peek else Vector2(1.22, 1.22)
+	ghost.modulate = flash_tint
+	var tw := ghost.create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(ghost, "position", ghost.position + Vector2(flick_dx, flick_dy), 0.24).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(ghost, "rotation_degrees", flick_rot, 0.24).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(ghost, "scale", target_scale, 0.24).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(ghost, "modulate:a", 0.0, 0.24).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.chain().tween_callback(ghost.queue_free)
+
+func _sync_tarot_cards(cards: Array, can_peek: bool, can_swap: bool, swap_armed: bool, is_merchant: bool, dual_cheat: bool, allow_dissolve: bool = true) -> void:
 	var sig := "%s|%s|%s|%s|%s|%s" % [",".join(PackedStringArray(cards)), str(can_peek), str(can_swap), str(swap_armed), str(is_merchant), str(dual_cheat)]
 	if sig == _last_card_sig:
 		return
 	_last_card_sig = sig
+
+	var next_cards: Array[String] = []
+	for c_raw in cards:
+		next_cards.append(str(c_raw))
+
+	# Detect consumed cheat card(s) and launch 0.24s play dissolve / upward flick-out before freeing
+	if allow_dissolve and not _is_spectating and is_inside_tree() and next_cards.size() < _last_cards.size():
+		var remaining: Array[String] = next_cards.duplicate()
+		for ch in _cards_row.get_children():
+			if ch is Control and ch.has_meta("_card_type"):
+				var old_type: String = str(ch.get_meta("_card_type"))
+				var found_idx := remaining.find(old_type)
+				if found_idx >= 0:
+					remaining.remove_at(found_idx)
+				else:
+					var panel_ref: Control = ch.get_meta("_card_panel") as Control if ch.has_meta("_card_panel") else (ch as Control)
+					if panel_ref != null and is_instance_valid(panel_ref):
+						_spawn_card_use_dissolve(old_type, panel_ref.get_global_rect(), panel_ref.rotation_degrees)
+	_last_cards = next_cards
 
 	for ch in _cards_row.get_children():
 		ch.queue_free()
@@ -1666,6 +1783,7 @@ func _sync_tarot_cards(cards: Array, can_peek: bool, can_swap: bool, swap_armed:
 		var slot := Control.new()
 		slot.custom_minimum_size = Vector2(62, 92)
 		slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		slot.set_meta("_card_type", ctype)
 
 		var card_panel := PanelContainer.new()
 		card_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1673,6 +1791,7 @@ func _sync_tarot_cards(cards: Array, can_peek: bool, can_swap: bool, swap_armed:
 		card_panel.size = Vector2(60, 84)
 		card_panel.pivot_offset = Vector2(30, 42)
 		card_panel.rotation_degrees = -4.5 if (i % 2 == 0) else 4.0
+		slot.set_meta("_card_panel", card_panel)
 
 		var border_col := CrooksTheme.BLOOD_DANGER if (not is_peek and swap_armed) else (CrooksTheme.BRASS_HOT if usable else CrooksTheme.BRASS_DIM)
 		var sb := StyleBoxFlat.new()
