@@ -2475,123 +2475,124 @@ func _tick_lineup_stage(dt: float) -> void:
 		var active_step := clampf(step_f, 0.0, 1.0)
 		match cid:
 			"don-porky":
-				# Wide grounded mob-boss stance: L hand planted on hip, R hand at waistcoat lapel/belly (grip_r=0.45), smug chin-up sway!
-				var lapel_tug := react_env * (1.0 if react_kind in ["ready", "pick", "enter"] else 0.7) + ready_f * 0.45
-				hips_rot = Vector3(-0.03, sway * 0.055 + 0.06, sway * 0.030)
-				spine_rot = Vector3(-0.06 + breath * 0.024 - 0.08 * react_env - 0.03 * ready_f, -0.04 + sway * 0.035, -sway * 0.02)
-				chest_rot = Vector3(-0.05 + breath * 0.026 - 0.07 * react_env, 0.0, 0.0)
-				head_rot = Vector3(-0.07 - 0.03 * hov_f + sin(react_u * TAU * 1.5) * 0.11 * react_env, -sway * 0.07 - 0.05 * active_step, 0.05 * active_step)
-				sh_l_rot = Vector3(0.0, 0.0, -0.07 + 0.05 * react_env)
-				sh_r_rot = Vector3(-0.04 * lapel_tug, 0.0, 0.07 - 0.08 * lapel_tug)
-				# Wide grounded stance (feet +14% wider, slight turnout)
-				thigh_l_rot = Vector3(-0.07, 0.08, 0.11)
-				thigh_r_rot = Vector3(0.05, -0.08, -0.10)
-				shin_l_rot = Vector3(0.09, 0.0, -0.04)
-				shin_r_rot = Vector3(0.05, 0.0, 0.04)
-				foot_l_rot = Vector3(-0.02, 0.14, 0.0)
-				foot_r_rot = Vector3(-0.06, -0.14, 0.0)
-				# L hand firmly on left hip; R hand hooked at waistcoat lapel / proud belly
-				wrist_l_tgt = hips_gpos + Vector3(sh_w * 0.88, 0.06 + 0.02 * ready_f, 0.06)
-				pole_l = Vector3(0.92, -0.32, -0.26)
-				var porky_r_rest := Vector3(-sh_w * 0.44, lerpf(hips_gpos.y + 0.14, chest_gpos.y - 0.06, 0.55), 0.25)
-				var porky_r_lapel := Vector3(-sh_w * 0.34, chest_gpos.y + 0.06, 0.23)
-				wrist_r_tgt = porky_r_rest.lerp(porky_r_lapel, clampf(lapel_tug, 0.0, 1.0))
-				pole_r = Vector3(-0.90, -0.36, -0.14)
-				hand_l_rot = Vector3(0.18, 0.0, -0.32)
-				hand_r_rot = Vector3(0.24, 0.14, 0.20)
-				tgt["grip_r"] = lerpf(0.45, 0.78, clampf(lapel_tug, 0.0, 1.0))
-				tgt["smirk"] = 0.48 + 0.44 * react_env + 0.14 * active_step + 0.12 * hov_f + 0.10 * ready_f
-				tgt["jaw_open"] = 0.14 * react_env
+				# Wide grounded mob-boss stance: ZERO mid-air belly/tie claw!
+				# Both arms hang cleanly outside his wide jacket/belly; L hand rests on outer hip, R arm hangs heavy & confident.
+				# Ready/Pick = proud chest-out boss nod + triumphant R-fist pump cleanly outside jacket clearance!
+				var boss_flex := react_env * (1.0 if react_kind in ["ready", "pick", "enter"] else 0.75) + ready_f * 0.35
+				hips_rot = Vector3(-0.02, sway * 0.045 + 0.05, sway * 0.024)
+				spine_rot = Vector3(-0.05 + breath * 0.022 - 0.07 * react_env - 0.03 * ready_f, -0.04 + sway * 0.03, -sway * 0.018)
+				chest_rot = Vector3(-0.04 + breath * 0.024 - 0.06 * react_env, 0.0, 0.0)
+				head_rot = Vector3(-0.06 - 0.03 * hov_f + sin(react_u * TAU * 1.2) * 0.09 * react_env, -sway * 0.06 - 0.04 * active_step, 0.04 * active_step)
+				sh_l_rot = Vector3(0.0, 0.0, -0.04 + 0.04 * react_env)
+				sh_r_rot = Vector3(-0.03 * boss_flex, 0.0, 0.04 - 0.05 * boss_flex)
+				thigh_l_rot = Vector3(-0.06, 0.07, 0.10)
+				thigh_r_rot = Vector3(0.05, -0.07, -0.09)
+				shin_l_rot = Vector3(0.08, 0.0, -0.04)
+				shin_r_rot = Vector3(0.04, 0.0, 0.04)
+				foot_l_rot = Vector3(-0.02, 0.13, 0.0)
+				foot_r_rot = Vector3(-0.05, -0.13, 0.0)
+				# Anatomically cleared outer-jacket targets (hip_coat_hw = 0.28m): never clip belly or grab air!
+				wrist_l_tgt = Vector3(sh_w * 1.02, hips_gpos.y + 0.03 + 0.02 * ready_f, 0.02)
+				pole_l = Vector3(0.92, -0.35, -0.28)
+				var porky_r_hang := Vector3(-sh_w * 1.04, hips_gpos.y - 0.08 + breath * 0.010, 0.04)
+				var porky_r_pump := Vector3(-sh_w * 0.90, chest_gpos.y - 0.06, 0.15)
+				wrist_r_tgt = porky_r_hang.lerp(porky_r_pump, clampf(boss_flex, 0.0, 1.0))
+				pole_r = Vector3(-0.88, -0.45, -0.22)
+				hand_l_rot = Vector3(0.08, 0.0, -0.22)
+				hand_r_rot = Vector3(0.14 + 0.12 * boss_flex, 0.0, 0.12)
+				tgt["grip_r"] = lerpf(0.24, 0.72, clampf(boss_flex, 0.0, 1.0))
+				tgt["smirk"] = 0.48 + 0.42 * react_env + 0.14 * active_step + 0.12 * hov_f + 0.10 * ready_f
+				tgt["jaw_open"] = 0.12 * react_env
 			"clucky":
-				# Slight 8-deg (0.14 rad) nervous crouch, elbows winged & twitchy hands tucked near chest, snappy bird head-cocks + comb bob!
+				# Tall skinny nervous rooster (red bow tie + giant comb, NO tie/hat):
+				# Arms hang naturally down by his narrow waist (ZERO forward T-Rex claws!), snappy bird head-cocks + comb bob!
+				# Ready/Pick = comic mini-hop + quick excited wing-flap out to sides + neck crane!
 				var sac_yaw := float(lr.get("clucky_cur_yaw", 0.0))
 				var sac_roll := float(lr.get("clucky_cur_roll", 0.0))
-				var jitter_x := sin(elapsed * 14.0 + off) * 0.005 * idle_scale
-				hips_rot = Vector3(0.06, 0.0, sway * 0.025)
-				spine_rot = Vector3(0.11 + breath * 0.024 - 0.12 * react_env + 0.04 * ready_f, sac_yaw * 0.15, 0.025 * sin(elapsed * 1.1 + off) * idle_scale)
-				chest_rot = Vector3(0.07 + breath * 0.022 - 0.10 * react_env, sac_yaw * 0.12, 0.0)
-				neck_rot = Vector3(0.08 - 0.14 * react_env, sac_yaw * 0.42, -sac_roll * 0.35)
-				head_rot = Vector3(-0.06 - 0.14 * react_env - 0.04 * hov_f, sac_yaw * 0.58 + sin(react_u * TAU * 2.0) * 0.24 * react_env, sac_roll + 0.08 * (1.0 - active_step) - 0.14 * react_env)
-				neck_stretch = 1.0 + 0.15 * react_env + 0.04 * absf(sac_yaw)
-				sh_l_rot = Vector3(0.04, 0.0, 0.11 + 0.10 * react_env)
-				sh_r_rot = Vector3(0.04, 0.0, -0.11 - 0.10 * react_env)
-				# 8-deg nervous crouch (feet level on floor!)
-				thigh_l_rot = Vector3(-0.14 - 0.04 * ready_f, 0.04, 0.05)
-				thigh_r_rot = Vector3(-0.14 - 0.04 * ready_f, -0.04, -0.05)
-				shin_l_rot = Vector3(0.28 + 0.08 * ready_f, 0.0, 0.0)
-				shin_r_rot = Vector3(0.28 + 0.08 * ready_f, 0.0, 0.0)
-				foot_l_rot = Vector3(-0.13, 0.08, 0.0)
-				foot_r_rot = Vector3(-0.13, -0.08, 0.0)
-				# Elbows winged out, twitchy hands tucked near chest (and wing-flap outward during pick/ready!)
-				var flap := sin(react_u * TAU * 2.5) * react_env
-				var cluck_l_rest := Vector3(sh_w * 0.72 + jitter_x, chest_gpos.y - 0.10 + breath * 0.014, 0.19)
-				var cluck_r_rest := Vector3(-sh_w * 0.72 - jitter_x, chest_gpos.y - 0.10 + breath * 0.014, 0.19)
-				wrist_l_tgt = cluck_l_rest + Vector3(0.14 * react_env + 0.07 * flap, 0.08 * react_env + 0.06 * flap, -0.04 * react_env)
-				wrist_r_tgt = cluck_r_rest + Vector3(-0.14 * react_env - 0.07 * flap, 0.08 * react_env + 0.06 * flap, -0.04 * react_env)
-				pole_l = Vector3(0.95, -0.18, -0.18)
-				pole_r = Vector3(-0.95, -0.18, -0.18)
-				hand_l_rot = Vector3(0.32, 0.0, 0.18)
-				hand_r_rot = Vector3(0.32, 0.0, -0.18)
-				tgt["grip_r"] = 0.34 + 0.25 * ready_f
-				tgt["panic"] = 0.26 + 0.54 * react_env + 0.10 * ready_f
-				tgt["shock"] = 0.48 * react_env
+				var jitter_x := sin(elapsed * 12.0 + off) * 0.004 * idle_scale
+				hips_rot = Vector3(0.05, 0.0, sway * 0.022)
+				spine_rot = Vector3(0.09 + breath * 0.020 - 0.10 * react_env + 0.03 * ready_f, sac_yaw * 0.14, 0.02 * sin(elapsed * 1.1 + off) * idle_scale)
+				chest_rot = Vector3(0.06 + breath * 0.018 - 0.09 * react_env, sac_yaw * 0.10, 0.0)
+				neck_rot = Vector3(0.07 - 0.14 * react_env, sac_yaw * 0.42, -sac_roll * 0.35)
+				head_rot = Vector3(-0.05 - 0.13 * react_env - 0.04 * hov_f, sac_yaw * 0.58 + sin(react_u * TAU * 2.0) * 0.22 * react_env, sac_roll + 0.07 * (1.0 - active_step) - 0.12 * react_env)
+				neck_stretch = 1.0 + 0.14 * react_env + 0.04 * absf(sac_yaw)
+				sh_l_rot = Vector3(0.02, 0.0, 0.08 + 0.09 * react_env)
+				sh_r_rot = Vector3(0.02, 0.0, -0.08 - 0.09 * react_env)
+				thigh_l_rot = Vector3(-0.11 - 0.03 * ready_f, 0.04, 0.04)
+				thigh_r_rot = Vector3(-0.11 - 0.03 * ready_f, -0.04, -0.04)
+				shin_l_rot = Vector3(0.22 + 0.06 * ready_f, 0.0, 0.0)
+				shin_r_rot = Vector3(0.22 + 0.06 * ready_f, 0.0, 0.0)
+				foot_l_rot = Vector3(-0.10, 0.08, 0.0)
+				foot_r_rot = Vector3(-0.10, -0.08, 0.0)
+				# Natural narrow hang near skinny waist; flaps outward ONLY on pick/ready celebration!
+				var flap := sin(react_u * TAU * 2.2) * react_env
+				var cluck_l_rest := Vector3(sh_w * 1.18 + jitter_x, hips_gpos.y + 0.04 + breath * 0.012, 0.05)
+				var cluck_r_rest := Vector3(-sh_w * 1.18 - jitter_x, hips_gpos.y + 0.04 + breath * 0.012, 0.05)
+				wrist_l_tgt = cluck_l_rest + Vector3(0.16 * react_env + 0.06 * flap, 0.14 * react_env + 0.06 * flap, 0.02 * react_env)
+				wrist_r_tgt = cluck_r_rest + Vector3(-0.16 * react_env - 0.06 * flap, 0.14 * react_env + 0.06 * flap, 0.02 * react_env)
+				pole_l = Vector3(0.86, -0.45, -0.24)
+				pole_r = Vector3(-0.86, -0.45, -0.24)
+				hand_l_rot = Vector3(0.12, 0.0, 0.08)
+				hand_r_rot = Vector3(0.12, 0.0, -0.08)
+				tgt["grip_r"] = 0.22 + 0.20 * ready_f
+				tgt["panic"] = 0.24 + 0.50 * react_env + 0.10 * ready_f
+				tgt["shock"] = 0.44 * react_env
 			"madame-foxy":
-				# Classic S-curve contrapposto hip-cock (weight on R leg, soft L knee 12 deg, L foot 14 deg turnout),
-				# L hand planted on popped hip via IK + R hand poised gracefully near waist/collar, feline head tilt + smirk!
-				hips_rot = Vector3(-0.02, -0.10 + sway * 0.04, 0.085 + sway * 0.025)
-				spine_rot = Vector3(-0.04 + breath * 0.016, 0.08 - 0.08 * react_env, -0.065 - sway * 0.02)
-				chest_rot = Vector3(-0.03 + breath * 0.018, 0.07 - 0.12 * react_env + 0.05 * ready_f, -0.04)
-				head_rot = Vector3(0.02 + 0.06 * react_env - 0.03 * hov_f, -0.10 + 0.15 * react_env, -0.12 - 0.08 * react_env)
-				sh_l_rot = Vector3(0.0, 0.0, -0.07)
-				sh_r_rot = Vector3(-0.03, 0.0, 0.04 + 0.05 * react_env)
-				# Contrapposto legs: straight supporting R leg, soft bent L knee (12 deg) + L foot 14 deg turnout!
+				# Sleek S-curve contrapposto fox in crimson blazer (NO tie/hat):
+				# L hand gracefully planted right against her slender hip; R arm hangs effortlessly long by her right thigh (ZERO floating air-grab!).
+				# Ready/Pick = poised shoulder turn + sly chin-tilt wink + graceful low right-hand flourish!
+				hips_rot = Vector3(-0.02, -0.09 + sway * 0.036, 0.08 + sway * 0.022)
+				spine_rot = Vector3(-0.035 + breath * 0.015, 0.07 - 0.07 * react_env, -0.06 - sway * 0.018)
+				chest_rot = Vector3(-0.03 + breath * 0.016, 0.06 - 0.10 * react_env + 0.04 * ready_f, -0.035)
+				head_rot = Vector3(0.02 + 0.05 * react_env - 0.03 * hov_f, -0.09 + 0.14 * react_env, -0.11 - 0.07 * react_env)
+				sh_l_rot = Vector3(0.0, 0.0, -0.06)
+				sh_r_rot = Vector3(-0.02, 0.0, 0.04 + 0.04 * react_env)
 				thigh_r_rot = Vector3(0.03, -0.04, -0.05)
 				shin_r_rot = Vector3(0.02, 0.0, 0.02)
 				foot_r_rot = Vector3(-0.03, -0.06, 0.0)
-				thigh_l_rot = Vector3(-0.16, 0.07, 0.08)
-				shin_l_rot = Vector3(0.21, 0.0, -0.04)
-				foot_l_rot = Vector3(-0.05, 0.24, 0.0)
-				# L hand planted squarely on popped left hip; R hand gracefully poised near waist/collar (lifts in coy flourish on ready/pick!)
-				wrist_l_tgt = hips_gpos + Vector3(sh_w * 0.90, 0.06, 0.03)
-				pole_l = Vector3(0.94, -0.28, -0.24)
-				var foxy_r_rest := Vector3(-sh_w * 0.62, chest_gpos.y - 0.11, 0.22)
-				var foxy_r_poise := Vector3(-sh_w * 0.42, chest_gpos.y + 0.08, 0.25)
-				var r_lift := clampf(react_env + ready_f * 0.42 + hov_f * 0.20, 0.0, 1.0)
-				wrist_r_tgt = foxy_r_rest.lerp(foxy_r_poise, r_lift)
-				pole_r = Vector3(-0.78, -0.52, -0.10)
-				hand_l_rot = Vector3(0.16, 0.0, -0.34)
-				hand_r_rot = Vector3(0.28 + 0.18 * react_env, -0.14, 0.18)
-				tgt["grip_r"] = 0.24
+				thigh_l_rot = Vector3(-0.15, 0.07, 0.07)
+				shin_l_rot = Vector3(0.19, 0.0, -0.04)
+				foot_l_rot = Vector3(-0.04, 0.22, 0.0)
+				wrist_l_tgt = Vector3(sh_w * 0.96, hips_gpos.y + 0.09, 0.02)
+				pole_l = Vector3(0.92, -0.30, -0.26)
+				var foxy_r_hang := Vector3(-sh_w * 1.06, hips_gpos.y - 0.11 + breath * 0.008, 0.04)
+				var foxy_r_flourish := Vector3(-sh_w * 1.18, hips_gpos.y + 0.16, 0.13)
+				var r_lift := clampf(react_env + ready_f * 0.30, 0.0, 1.0)
+				wrist_r_tgt = foxy_r_hang.lerp(foxy_r_flourish, r_lift)
+				pole_r = Vector3(-0.78, -0.58, -0.20)
+				hand_l_rot = Vector3(0.12, 0.0, -0.28)
+				hand_r_rot = Vector3(0.08 + 0.14 * r_lift, -0.08, 0.10)
+				tgt["grip_r"] = 0.16
 				tgt["smirk"] = 0.56 + 0.36 * react_env + 0.14 * active_step + 0.12 * hov_f
 			"deadpan-shiba":
-				# 3/4 noir detective stance: L hand tucked at trench-coat pocket + R hand adjusting fedora brim / chin via IK,
-				# half-lidded stoic gaze (blink >= 0.22) + rare glacial ear-flick!
+				# Compact sturdy noir detective in trench coat & fedora (short arms, big round head):
+				# Both short arms rest cleanly at his trench-coat pockets/sides (ZERO impossible face/brim reach clipping!).
+				# Ready/Pick = crisp stoic slow nod + firm right-hand fist clench at coat side!
 				var side_eye := _smoothstep(0.68, 0.92, sin(elapsed * 0.24 + off)) * idle_scale
-				var brim_tip := clampf(react_env + ready_f * 0.38, 0.0, 1.0)
-				hips_rot = Vector3(0.0, 0.16, -0.02)
-				spine_rot = Vector3(0.015 + breath * 0.009, -0.06, 0.015)
-				chest_rot = Vector3(0.01 + breath * 0.009, -0.06, 0.01)
-				head_rot = Vector3(0.03 + 0.14 * sin(clampf(react_u * 1.4, 0.0, 1.0) * PI) * react_env, -0.06 - 0.22 * side_eye * (1.0 - active_step) + 0.06 * hov_f, -0.03 * react_env)
-				sh_l_rot = Vector3(0.0, 0.0, -0.05)
-				sh_r_rot = Vector3(-0.06 * brim_tip, 0.0, 0.05 - 0.06 * brim_tip)
-				# Grounded 3/4 noir detective stance with subtle 6-deg turnout
+				var nod_env := clampf(react_env + ready_f * 0.35, 0.0, 1.0)
+				hips_rot = Vector3(0.0, 0.15, -0.02)
+				spine_rot = Vector3(0.015 + breath * 0.009, -0.05, 0.012)
+				chest_rot = Vector3(0.01 + breath * 0.009, -0.05, 0.01)
+				head_rot = Vector3(0.03 + 0.14 * sin(clampf(react_u * 1.4, 0.0, 1.0) * PI) * react_env, -0.06 - 0.20 * side_eye * (1.0 - active_step) + 0.05 * hov_f, -0.03 * react_env)
+				sh_l_rot = Vector3(0.0, 0.0, -0.04)
+				sh_r_rot = Vector3(-0.02 * nod_env, 0.0, 0.04)
 				thigh_l_rot = Vector3(-0.05, 0.06, 0.05)
 				thigh_r_rot = Vector3(0.05, -0.06, -0.05)
 				shin_l_rot = Vector3(0.06, 0.0, 0.0)
 				shin_r_rot = Vector3(0.03, 0.0, 0.0)
 				foot_l_rot = Vector3(-0.01, 0.11, 0.0)
 				foot_r_rot = Vector3(-0.04, -0.10, 0.0)
-				# L hand tucked at trench-coat pocket; R hand grazing chin/collar -> tipping fedora brim on ready/pick!
-				wrist_l_tgt = hips_gpos + Vector3(sh_w * 0.86, -0.05, 0.09)
-				pole_l = Vector3(0.76, -0.58, -0.22)
-				var shiba_r_chin := Vector3(-sh_w * 0.42, chest_gpos.y + 0.10, 0.22)
-				var shiba_r_brim := Vector3(-sh_w * 0.48, head_gpos.y + 0.10, 0.19)
-				wrist_r_tgt = shiba_r_chin.lerp(shiba_r_brim, brim_tip)
-				pole_r = Vector3(-0.74, -0.52, 0.16)
-				hand_l_rot = Vector3(0.14, 0.0, -0.16)
-				hand_r_rot = Vector3(0.20, 0.10, 0.16)
-				tgt["grip_r"] = lerpf(0.36, 0.62, brim_tip)
-				tgt["smirk"] = 0.16 * react_env + 0.08 * hov_f
+				# Short trench-coat arms resting naturally at coat pockets/sides
+				wrist_l_tgt = Vector3(sh_w * 0.96, hips_gpos.y - 0.03, 0.07)
+				pole_l = Vector3(0.80, -0.54, -0.24)
+				var shiba_r_rest := Vector3(-sh_w * 0.96, hips_gpos.y - 0.03, 0.07)
+				var shiba_r_ready := Vector3(-sh_w * 0.92, hips_gpos.y + 0.06, 0.12)
+				wrist_r_tgt = shiba_r_rest.lerp(shiba_r_ready, nod_env)
+				pole_r = Vector3(-0.80, -0.54, -0.22)
+				hand_l_rot = Vector3(0.10, 0.0, -0.14)
+				hand_r_rot = Vector3(0.12, 0.0, 0.14)
+				tgt["grip_r"] = lerpf(0.26, 0.65, nod_env)
+				tgt["smirk"] = 0.14 * react_env + 0.08 * hov_f
 
 		# Room Stage live voice speaking head-nod & jaw lip-sync feedback
 		if is_room_stage and lobby_rms > 0.04:
@@ -6725,55 +6726,122 @@ func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 
 	var is_snipe_victim := (pid == snipe_highlight_id and snipe_highlight_id != "")
 
-	# --- CRISP KEYFRAMED GAMEPLAY REACTIONS (smooth Hermite/ease curves, ZERO noisy buzz!) ---
+	# --- PER-CHARACTER BESPOKE GAMEPLAY REACTIONS (zero one-size-fits-all template!) ---
 	match r["mood"]:
 		"peek":
-			# Deliberate lean forward over felt + steady curious head tilt (~14 deg) HELD cleanly!
 			var pe := _ease_in_out_cubic(clampf(mt / 0.38, 0.0, 1.0))
-			target_spine_x = breath + 0.18 * pe
-			target_head_roll = (-0.22 if cid == "madame-foxy" else 0.20) * pe
-			mood_extra_pitch = 0.10 * pe
-			target_stretch = 1.0 + (0.16 if cid == "clucky" else 0.06) * pe
-			arm_l_extra = Vector3(-0.20 * pe, 0.12 * pe, 0.08 * pe)
-			forearm_l_extra = Vector3(-0.22 * pe, 0.0, -0.10 * pe)
-			arm_r_extra = Vector3(-0.16 * pe, -0.10 * pe, -0.05 * pe)
+			match cid:
+				"don-porky":
+					# Boss leans heavy & broad over felt, chin slightly tucked peering over sunglasses
+					target_spine_x = breath + 0.15 * pe
+					target_head_roll = 0.14 * pe
+					mood_extra_pitch = 0.14 * pe
+					arm_l_extra = Vector3(-0.14 * pe, 0.08 * pe, 0.06 * pe)
+					arm_r_extra = Vector3(-0.14 * pe, -0.08 * pe, -0.06 * pe)
+				"clucky":
+					# Rooster stretches skinny neck way forward & tilts head sharply like a bird inspecting shiny bait
+					target_spine_x = breath + 0.20 * pe
+					target_head_roll = 0.28 * pe
+					mood_extra_pitch = 0.12 * pe
+					target_stretch = 1.0 + 0.16 * pe
+					target_shoulder_lift = 0.10 * pe
+				"madame-foxy":
+					# Sleek poised slight lean-in, elegant feline tilt, barely breaking posture
+					target_spine_x = breath + 0.12 * pe
+					target_head_roll = -0.22 * pe
+					mood_extra_pitch = 0.08 * pe
+					arm_l_extra = Vector3(-0.16 * pe, 0.10 * pe, 0.04 * pe)
+				_:
+					# Deadpan Shiba: stoic detective lean with minimal extra movement
+					target_spine_x = breath + 0.13 * pe
+					target_head_roll = 0.09 * pe
+					mood_extra_pitch = 0.11 * pe
 		"consider":
-			# Deliberate lean forward + steady curious 14 deg (0.24 rad) head tilt HELD cleanly while thinking!
 			var ce := _ease_in_out_cubic(clampf(mt / 0.40, 0.0, 1.0))
-			target_spine_x = breath + 0.17 * ce
-			target_head_roll = (-0.24 if cid == "madame-foxy" else 0.24) * ce
-			mood_extra_pitch = 0.07 * ce
-			target_stretch = 1.0 + (0.12 if cid == "clucky" else 0.05) * ce
-			arm_l_extra = Vector3(-0.18 * ce, 0.10 * ce, 0.06 * ce)
-			forearm_l_extra = Vector3(-0.22 * ce, 0.0, 0.06 * ce)
-			arm_r_extra = Vector3(-0.14 * ce, -0.08 * ce, -0.04 * ce)
+			match cid:
+				"don-porky":
+					# Leaning back slightly sizing up the price with skeptical boss arrogance
+					target_spine_x = breath - 0.05 * ce
+					target_head_roll = 0.16 * ce
+					mood_extra_pitch = -0.04 * ce
+				"clucky":
+					# Hunched forward paranoid neck-crane + shoulders tucked high
+					target_spine_x = breath + 0.18 * ce
+					target_head_roll = 0.26 * ce
+					mood_extra_pitch = 0.10 * ce
+					target_stretch = 1.0 + 0.13 * ce
+					target_shoulder_lift = 0.12 * ce
+				"madame-foxy":
+					# Graceful head tilt & calm predatory gaze
+					target_spine_x = breath + 0.09 * ce
+					target_head_roll = -0.24 * ce
+					mood_extra_pitch = 0.05 * ce
+					arm_l_extra = Vector3(-0.14 * ce, 0.08 * ce, 0.05 * ce)
+				_:
+					# Deadpan Shiba: unblinking detective stare, slight forward weigh-in
+					target_spine_x = breath + 0.10 * ce
+					target_head_roll = 0.10 * ce
+					mood_extra_pitch = 0.06 * ce
 		"pass":
-			# ONE smooth dismissive right-hand wave + ONE deliberate left-right head shake (2 half-cycles max!) -> relaxed settle
 			var pw := _trapezoid_beat(mt, 0.16, 0.62, 0.50)
-			target_spine_x = breath - 0.12 * pw
-			target_spine_y = -0.12 * pw
-			target_head_roll = 0.12 * pw
-			target_shoulder_lift = 0.12 * pw
-			# Single clean left -> right -> center head shake between 0.14s and 0.94s (~1.25 Hz, NOT 13.5 Hz!)
 			var shake_u := clampf((mt - 0.14) / 0.80, 0.0, 1.0)
 			var shake_env := sin(shake_u * PI)
-			mood_extra_yaw = sin(shake_u * TAU) * 0.28 * shake_env
-			# Single smooth outward dismissive right-hand wave
 			var wave_u := clampf((mt - 0.12) / 0.78, 0.0, 1.0)
 			var wave_sweep := sin(wave_u * PI)
-			arm_r_extra = Vector3(-0.42 * pw, 0.26 * wave_sweep, -0.28 * pw)
-			forearm_r_extra = Vector3(-0.38 * pw, 0.0, 0.22 * wave_sweep)
-			hand_r_extra = Vector3(-0.22 * pw, 0.0, 0.24 * wave_sweep)
-			arm_l_extra = Vector3(0.02, 0.08, -0.04)
+			match cid:
+				"don-porky":
+					# Big boss scoff: leans back heavily + wide dismissive backhand wave
+					target_spine_x = breath - 0.14 * pw
+					target_spine_y = -0.10 * pw
+					mood_extra_pitch = -0.08 * pw
+					mood_extra_yaw = sin(shake_u * TAU) * 0.22 * shake_env
+					arm_r_extra = Vector3(-0.34 * pw, 0.26 * wave_sweep, -0.24 * pw)
+				"clucky":
+					# Spooked rooster recoils away from box, shoulders way up, frantic quick double head-shake
+					target_spine_x = breath - 0.18 * pw
+					target_shoulder_lift = 0.22 * pw
+					target_head_roll = 0.16 * pw
+					mood_extra_yaw = sin(shake_u * TAU * 1.5) * 0.34 * shake_env
+					arm_r_extra = Vector3(-0.24 * pw, 0.18 * wave_sweep, -0.18 * pw)
+				"madame-foxy":
+					# Aloof feline turn-away + subtle elegant wrist flick
+					target_spine_x = breath - 0.09 * pw
+					target_spine_y = -0.14 * pw
+					target_head_roll = -0.18 * pw
+					mood_extra_yaw = -0.22 * pw
+					arm_r_extra = Vector3(-0.28 * pw, 0.20 * wave_sweep, -0.16 * pw)
+				_:
+					# Deadpan Shiba: barely moves torso — one slow cold head-shake & quiet exhale
+					target_spine_x = breath - 0.04 * pw
+					mood_extra_yaw = sin(shake_u * TAU) * 0.24 * shake_env
+					mood_extra_pitch = 0.06 * pw
 		"buy":
-			# Confident eager forward lean + smooth hand reach toward box!
 			var bu := _trapezoid_beat(mt, 0.22, 0.36, 0.42)
-			target_spine_x = breath + 0.24 * bu
-			mood_extra_pitch = 0.10 * bu
-			arm_l_extra = Vector3(-0.38 * bu, 0.20 * bu, 0.06 * bu)
-			forearm_l_extra = Vector3(-0.22 * bu, 0.0, -0.10 * bu)
-			arm_r_extra = Vector3(-0.38 * bu, -0.20 * bu, -0.06 * bu)
-			forearm_r_extra = Vector3(-0.22 * bu, 0.0, 0.10 * bu)
+			match cid:
+				"don-porky":
+					# Greedy boss forward lunge with both broad arms claiming the deal
+					target_spine_x = breath + 0.22 * bu
+					mood_extra_pitch = 0.08 * bu
+					arm_l_extra = Vector3(-0.34 * bu, 0.18 * bu, 0.06 * bu)
+					arm_r_extra = Vector3(-0.34 * bu, -0.18 * bu, -0.06 * bu)
+				"clucky":
+					# Nervous peck-lunge forward, neck stretched eagerly to snatch the box
+					target_spine_x = breath + 0.26 * bu
+					target_stretch = 1.0 + 0.12 * bu
+					mood_extra_pitch = 0.14 * bu
+					arm_l_extra = Vector3(-0.30 * bu, 0.14 * bu, 0.04 * bu)
+					arm_r_extra = Vector3(-0.30 * bu, -0.14 * bu, -0.04 * bu)
+				"madame-foxy":
+					# Cool composed single-hand claim reach with poised chin
+					target_spine_x = breath + 0.16 * bu
+					target_spine_y = 0.10 * bu
+					target_head_roll = -0.12 * bu
+					arm_r_extra = Vector3(-0.36 * bu, -0.16 * bu, -0.06 * bu)
+				_:
+					# Deadpan Shiba: decisive compact forward lean + firm single-hand claim
+					target_spine_x = breath + 0.15 * bu
+					mood_extra_pitch = 0.08 * bu
+					arm_r_extra = Vector3(-0.28 * bu, -0.12 * bu, -0.04 * bu)
 		"slam":
 			# Clean 0.22s anticipation raise -> snappy 0.11s downward slam impact -> clean grounded settle (ZERO bounce!)
 			target_arm_slam = 1.0
@@ -6805,46 +6873,104 @@ func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 			target_shoulder_lift = 0.10 * pt_e
 			arm_l_extra = Vector3(-0.18 * pt_e, 0.0, 0.14 * pt_e)
 		"smug":
-			# Satisfied lean-back + 2-3 slow weighty chuckle nods (~2.2 Hz with clear ease, NOT 8.4 Hz headbanging!)
 			var lean_e := _trapezoid_beat(mt, 0.30, 1.40, 0.65)
 			var ch_env := _trapezoid_beat(mt, 0.18, 0.95, 0.35)
 			var ch_nod := sin(mt * 2.2 * TAU) * ch_env
-			target_spine_x = breath - 0.14 * lean_e + ch_nod * 0.025
-			target_head_roll = -0.08 * lean_e
-			mood_extra_pitch = -0.11 * lean_e + ch_nod * 0.075
-			target_shoulder_lift = 0.06 * lean_e + maxf(0.0, ch_nod) * 0.07
-			arm_l_extra = Vector3(-0.20 * lean_e, 0.08 * lean_e, 0.12 * lean_e)
-			forearm_l_extra = Vector3(-0.24 * lean_e, 0.0, -0.10 * lean_e)
-			arm_r_extra = Vector3(-0.24 * lean_e, -0.10 * lean_e, -0.14 * lean_e)
-			forearm_r_extra = Vector3(-0.28 * lean_e, 0.0, 0.12 * lean_e)
+			match cid:
+				"don-porky":
+					# Big belly-laugh boss lean-back + shoulder shakes
+					target_spine_x = breath - 0.18 * lean_e + ch_nod * 0.03
+					mood_extra_pitch = -0.15 * lean_e + ch_nod * 0.08
+					target_shoulder_lift = 0.08 * lean_e + maxf(0.0, ch_nod) * 0.09
+					arm_l_extra = Vector3(-0.18 * lean_e, 0.08 * lean_e, 0.10 * lean_e)
+					arm_r_extra = Vector3(-0.18 * lean_e, -0.08 * lean_e, -0.10 * lean_e)
+				"clucky":
+					# Cocky strutting rooster puff-up + proud comb bob
+					target_spine_x = breath - 0.12 * lean_e
+					target_stretch = 1.0 + 0.12 * lean_e
+					mood_extra_pitch = -0.12 * lean_e
+					target_head_roll = sin(mt * 1.8 * TAU) * 0.16 * ch_env
+				"madame-foxy":
+					# Velvety cool 14-deg feline tilt + languid lean-back
+					target_spine_x = breath - 0.11 * lean_e
+					target_head_roll = -0.22 * lean_e
+					mood_extra_pitch = -0.06 * lean_e
+				_:
+					# Deadpan Shiba: barely perceptible stoic single nod of satisfaction
+					target_spine_x = breath - 0.04 * lean_e
+					mood_extra_pitch = 0.08 * sin(clampf(mt / 0.85, 0.0, 1.0) * PI)
 		"shock":
-			# Crisp comedic Liar's Bar shock: -8 deg head recoil back, shoulders slightly raised, clean 0.85s hold (anti-ADHD smooth!)
 			var sh_w := _trapezoid_beat(mt, 0.16, 0.85, 0.78)
-			target_spine_x = breath - 0.18 * sh_w
-			mood_extra_pitch = -0.14 * sh_w
-			target_head_roll = (0.08 if cid == "clucky" else -0.06) * sh_w
-			target_shoulder_lift = 0.22 * sh_w
-			target_stretch = 1.0 + (0.14 if cid == "clucky" else 0.06) * sh_w
-			arm_l_extra = Vector3(-0.48 * sh_w, -0.16 * sh_w, 0.32 * sh_w)
-			forearm_l_extra = Vector3(-0.42 * sh_w, 0.0, -0.20 * sh_w)
-			arm_r_extra = Vector3(-0.48 * sh_w, 0.16 * sh_w, -0.32 * sh_w)
-			forearm_r_extra = Vector3(-0.42 * sh_w, 0.0, 0.20 * sh_w)
+			match cid:
+				"don-porky":
+					# Heavy boss jolt backward, bulky arms guarding wide chest
+					target_spine_x = breath - 0.16 * sh_w
+					mood_extra_pitch = -0.12 * sh_w
+					target_shoulder_lift = 0.18 * sh_w
+					arm_l_extra = Vector3(-0.34 * sh_w, -0.10 * sh_w, 0.22 * sh_w)
+					arm_r_extra = Vector3(-0.34 * sh_w, 0.10 * sh_w, -0.22 * sh_w)
+				"clucky":
+					# Maximum cartoon panic: neck shoots up, shoulders slam to ears, both arms fly up!
+					target_spine_x = breath - 0.22 * sh_w
+					mood_extra_pitch = -0.18 * sh_w
+					target_head_roll = 0.16 * sh_w
+					target_shoulder_lift = 0.30 * sh_w
+					target_stretch = 1.0 + 0.18 * sh_w
+					arm_l_extra = Vector3(-0.52 * sh_w, -0.16 * sh_w, 0.34 * sh_w)
+					arm_r_extra = Vector3(-0.52 * sh_w, 0.16 * sh_w, -0.34 * sh_w)
+				"madame-foxy":
+					# Crisp sleek recoil back with angled head & defensive poise
+					target_spine_x = breath - 0.17 * sh_w
+					target_spine_y = -0.10 * sh_w
+					mood_extra_pitch = -0.12 * sh_w
+					target_head_roll = -0.12 * sh_w
+					target_shoulder_lift = 0.16 * sh_w
+					arm_l_extra = Vector3(-0.38 * sh_w, -0.12 * sh_w, 0.24 * sh_w)
+					arm_r_extra = Vector3(-0.38 * sh_w, 0.12 * sh_w, -0.24 * sh_w)
+				_:
+					# Deadpan Shiba: stoic veteran grimace — subtle lean back, zero flailing!
+					target_spine_x = breath - 0.09 * sh_w
+					mood_extra_pitch = -0.07 * sh_w
+					target_shoulder_lift = 0.09 * sh_w
 		"flinch_nearby":
-			# Crisp 0.12s startled recoil scaled by per-character amplitude (Clucky max duck, Shiba minimal flinch!)
 			var f_amp := float(r.get("flinch_amp", 1.0))
 			var jolt := _trapezoid_beat(mt, 0.12, 0.45, 0.72) * f_amp
 			var fdir: float = float(r.get("flinch_dir", 1.0))
-			target_spine_x = breath - 0.24 * jolt
-			target_spine_z = fdir * 0.16 * jolt
-			target_head_roll = fdir * 0.28 * jolt
-			mood_extra_yaw = fdir * 0.40 * jolt
-			mood_extra_pitch = -0.15 * jolt
-			target_shoulder_lift = 0.28 * jolt
-			target_stretch = 1.0 - 0.10 * jolt
-			arm_l_extra = Vector3(-0.48 * jolt, -0.10 * jolt, 0.32 * jolt)
-			forearm_l_extra = Vector3(-0.44 * jolt, 0.0, -0.14 * jolt)
-			arm_r_extra = Vector3(-0.48 * jolt, 0.10 * jolt, -0.32 * jolt)
-			forearm_r_extra = Vector3(-0.44 * jolt, 0.0, 0.14 * jolt)
+			match cid:
+				"clucky":
+					# Biggest duck & cover away from the gunshot!
+					target_spine_x = breath - 0.28 * jolt
+					target_spine_z = fdir * 0.20 * jolt
+					target_head_roll = fdir * 0.32 * jolt
+					mood_extra_yaw = fdir * 0.44 * jolt
+					target_shoulder_lift = 0.34 * jolt
+					target_stretch = 1.0 - 0.14 * jolt
+					arm_l_extra = Vector3(-0.54 * jolt, -0.12 * jolt, 0.34 * jolt)
+					arm_r_extra = Vector3(-0.54 * jolt, 0.12 * jolt, -0.34 * jolt)
+				"deadpan-shiba":
+					# Ice-cold noir detective: barely flinches — just a sharp squint & slight head turn!
+					target_spine_x = breath - 0.07 * jolt
+					mood_extra_yaw = fdir * 0.22 * jolt
+					target_head_roll = fdir * 0.08 * jolt
+					target_shoulder_lift = 0.08 * jolt
+				"madame-foxy":
+					# Sleek sideways dodge away from blast
+					target_spine_x = breath - 0.18 * jolt
+					target_spine_z = fdir * 0.16 * jolt
+					target_head_roll = fdir * 0.24 * jolt
+					mood_extra_yaw = fdir * 0.34 * jolt
+					target_shoulder_lift = 0.20 * jolt
+					arm_l_extra = Vector3(-0.36 * jolt, -0.10 * jolt, 0.24 * jolt)
+					arm_r_extra = Vector3(-0.36 * jolt, 0.10 * jolt, -0.24 * jolt)
+				_:
+					# Don Porky: heavy hunkered shoulder-hunch away from shot
+					target_spine_x = breath - 0.20 * jolt
+					target_spine_z = fdir * 0.12 * jolt
+					target_head_roll = fdir * 0.20 * jolt
+					mood_extra_yaw = fdir * 0.30 * jolt
+					target_shoulder_lift = 0.24 * jolt
+					arm_l_extra = Vector3(-0.38 * jolt, -0.08 * jolt, 0.24 * jolt)
+					arm_r_extra = Vector3(-0.38 * jolt, 0.08 * jolt, -0.24 * jolt)
 		"roulette":
 			if rstage == "raise_mid":
 				# Calm, tense, suspenseful weight — hunched focus eyeing cylinder (ZERO jitter!)

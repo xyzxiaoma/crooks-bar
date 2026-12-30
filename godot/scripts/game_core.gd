@@ -727,7 +727,7 @@ func act_use_peek(pid: String) -> bool:
 	var snaps: Dictionary = box.get("peeked_snapshots", {})
 	snaps[pid] = {"item": str(box["actual_item"]), "gold_value": int(box["gold_value"])}
 	box["peeked_snapshots"] = snaps
-	_push_event("CHEAT_PEEK", pid, "%s 发动偷窥镜，瞄了一眼盒内真相" % b["name"])
+	_push_event("CHEAT_PEEK", pid, "%s 发动偷窥镜，瞄了一眼盒内真相" % b["name"], {"private_to": pid})
 	_quip(pid, "peek")
 	return true
 

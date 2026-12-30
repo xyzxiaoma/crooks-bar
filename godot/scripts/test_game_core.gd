@@ -246,6 +246,19 @@ func _test_buyer_swap_stealth_and_bounceback() -> void:
 	for ev in snap_p2["event_log"]:
 		assert(ev["type"] != "CHEAT_SWAP", "CHEAT_SWAP must never leak into other players' event_log before reveal")
 
+	# Stealth PEEK check: p2 peeks privately; p0 and p1 must NEVER see CHEAT_PEEK in their event_log!
+	core.get_player("p2")["cheat_cards"] = ["PEEK"]
+	assert(core.act_use_peek("p2"), "Buyer p2 must be able to PEEK privately")
+	var snap_p2_peek := core.get_state_for_player("p2")
+	var snap_p0_after_peek := core.get_state_for_player("p0")
+	var p2_saw_peek := false
+	for ev in snap_p2_peek["event_log"]:
+		if ev["type"] == "CHEAT_PEEK":
+			p2_saw_peek = true
+	assert(p2_saw_peek, "Peeking player p2 should see their own CHEAT_PEEK event")
+	for ev in snap_p0_after_peek["event_log"]:
+		assert(ev["type"] != "CHEAT_PEEK", "CHEAT_PEEK must NEVER leak into other players' event_log")
+
 	# p2 buys the swapped bomb -> reveal exposes p1's sabotage!
 	assert(core.act_buy_box("p2"))
 	assert(core.phase == "BOX_REVEAL")

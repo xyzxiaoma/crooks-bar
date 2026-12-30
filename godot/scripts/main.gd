@@ -1317,8 +1317,8 @@ func _apply_net_ai_cue(kind: String, pid_int: int, payload: String) -> void:
 			var col := CrooksTheme.BLOOD_DANGER if payload.contains("流拍") else CrooksTheme.BRASS_GOLD
 			match_hud.set_handoff_prompt(payload, col)
 		"handoff_peek":
-			world.set_mood(wpid, "peek", 1.0)
-			match_hud.set_handoff_prompt(payload, CrooksTheme.BRASS_HOT)
+			# Stealth rule: never reveal another player's PEEK card usage!
+			pass
 		_:
 			if not payload.is_empty():
 				match_hud.set_handoff_prompt(payload, CrooksTheme.BRASS_GOLD)
@@ -1736,11 +1736,8 @@ func _sync_all() -> void:
 				sfx.play("box_slide", -2.5)
 				world.set_mood(w_actor, "pass", 1.35)
 		elif t == "CHEAT_PEEK":
-			if is_remote_or_client_ai:
-				sfx.play("card_flick", -2.5)
-				sfx.play("peek", -3.0)
-				world.trigger_card_flick("PEEK", w_actor)
-				world.set_mood(w_actor, "peek", 1.2)
+			# Stealth rule: cheat card usage is strictly private to the actor — zero VFX/SFX leak to other players!
+			pass
 		elif t == "BOX_BOUGHT":
 			var it: String = str(core.last_resolution.get("item", "GOLD"))
 			_play_item_reveal_sfx(it)
@@ -2690,12 +2687,9 @@ func _execute_ai_step() -> void:
 				ai_cooldown = 0.75
 				return
 			"USE_PEEK":
-				var peek_txt := "%s 发动偷窥镜！" % bname
-				match_hud.set_handoff_prompt(peek_txt, CrooksTheme.BRASS_HOT)
-				world.set_mood(_net_to_world_pid(pid), "peek", 1.0)
-				if is_online_match:
-					net.broadcast_ai_cue("handoff_peek", _pid_str_to_int(pid), peek_txt)
-				ai_cooldown = 0.65
+				# Stealth rule: AI PEEK must NEVER announce, flash a card, or play peek SFX to other players!
+				world.set_mood(_net_to_world_pid(pid), "consider", 0.9)
+				ai_cooldown = 0.55
 				return
 
 	ai_decision_stage = 0
@@ -2710,12 +2704,9 @@ func _execute_ai_step() -> void:
 			world.trigger_slam()
 			world.set_mood(_net_to_world_pid(str(act["player_id"])), "slam", 1.0)
 		"USE_PEEK":
+			# Stealth execution: zero card-flick VFX or peek SFX visible to other players!
 			core.act_use_peek(act["player_id"])
-			var w_peek := _net_to_world_pid(str(act["player_id"]))
-			sfx.play("card_flick", -3.0)
-			sfx.play("peek", -3.0)
-			world.trigger_card_flick("PEEK", w_peek)
-			world.set_mood(w_peek, "peek", 1.2)
+			world.set_mood(_net_to_world_pid(str(act["player_id"])), "consider", 0.85)
 		"USE_SWAP":
 			# Stealth execution: identical audio & body language to PASS_BOX so zero spoiler leaks!
 			core.act_use_swap(act["player_id"])
