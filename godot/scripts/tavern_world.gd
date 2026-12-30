@@ -26,23 +26,23 @@ const CHAR_STANDING_HEIGHTS := {
 	"landlord-owl": 1.72,
 }
 const SEATED_HIP_TARGET_Y := {
-	"don-porky": 0.55,
+	"don-porky": 0.56,
 	"clucky": 0.62,
-	"madame-foxy": 0.57,
-	"deadpan-shiba": 0.65,
+	"madame-foxy": 0.61,
+	"deadpan-shiba": 0.66,
 }
 const SEATED_Z_OFFSET := {
-	"don-porky": 0.06,
+	"don-porky": 0.015,
 	"clucky": 0.03,
-	"madame-foxy": 0.04,
-	"deadpan-shiba": 0.00,
+	"madame-foxy": 0.05,
+	"deadpan-shiba": 0.02,
 }
-# Seated resting wrists in seat-root space (reaches cleanly forward onto the mahogany table rim y>0.93m; X is +Left, -Right)
+# Seated resting wrists in seat-root space (clears 0.909m mahogany rim + forearm thickness cleanly; X is +Left, -Right)
 const SEATED_REST_WRIST := {
-	"don-porky": Vector3(0.320, 0.945, 0.385),
-	"clucky": Vector3(0.250, 0.942, 0.375),
-	"madame-foxy": Vector3(0.240, 0.942, 0.380),
-	"deadpan-shiba": Vector3(0.310, 0.942, 0.310),
+	"don-porky": Vector3(0.350, 0.992, 0.365),
+	"clucky": Vector3(0.270, 0.988, 0.370),
+	"madame-foxy": Vector3(0.255, 0.978, 0.375),
+	"deadpan-shiba": Vector3(0.325, 0.978, 0.335),
 }
 
 enum StagePreset {
@@ -120,37 +120,37 @@ const SEATS := [
 		"seat": 0,
 		"pos": Vector3(0.0, 0.035, 1.58),
 		"rot_y": PI,
-		"box": Vector3(0.0, TABLE_Y, 0.44),
+		"box": Vector3(0.0, TABLE_Y, 0.40),
 		"revolver": Vector3(0.0, TABLE_Y + 0.16, 0.84),
-		"chips": Vector3(-0.44, TABLE_Y + 0.002, 0.78),
-		"glass": Vector3(0.66, TABLE_Y + 0.002, 0.66),
+		"chips": Vector3(-0.56, TABLE_Y + 0.002, 0.76),
+		"glass": Vector3(0.62, TABLE_Y + 0.002, 0.72),
 	},
 	{
 		"seat": 1,
-		"pos": Vector3(-1.54, 0.035, -0.16),
+		"pos": Vector3(-1.59, 0.035, -0.16),
 		"rot_y": PI * 0.42,
-		"box": Vector3(-0.48, TABLE_Y, -0.06),
+		"box": Vector3(-0.42, TABLE_Y, -0.06),
 		"revolver": Vector3(-0.88, TABLE_Y + 0.24, -0.14),
-		"chips": Vector3(-0.78, TABLE_Y + 0.002, -0.44),
-		"glass": Vector3(-0.90, TABLE_Y + 0.002, 0.24),
+		"chips": Vector3(-0.74, TABLE_Y + 0.002, -0.52),
+		"glass": Vector3(-0.84, TABLE_Y + 0.002, 0.46),
 	},
 	{
 		"seat": 2,
 		"pos": Vector3(0.0, 0.035, -1.58),
 		"rot_y": 0.0,
-		"box": Vector3(0.0, TABLE_Y, -0.48),
+		"box": Vector3(0.0, TABLE_Y, -0.42),
 		"revolver": Vector3(0.0, TABLE_Y + 0.24, -0.88),
-		"chips": Vector3(0.44, TABLE_Y + 0.002, -0.78),
-		"glass": Vector3(-0.40, TABLE_Y + 0.002, -0.84),
+		"chips": Vector3(0.52, TABLE_Y + 0.002, -0.74),
+		"glass": Vector3(-0.56, TABLE_Y + 0.002, -0.78),
 	},
 	{
 		"seat": 3,
-		"pos": Vector3(1.54, 0.035, -0.16),
+		"pos": Vector3(1.59, 0.035, -0.16),
 		"rot_y": -PI * 0.42,
-		"box": Vector3(0.48, TABLE_Y, -0.06),
+		"box": Vector3(0.42, TABLE_Y, -0.06),
 		"revolver": Vector3(0.88, TABLE_Y + 0.24, -0.14),
-		"chips": Vector3(0.76, TABLE_Y + 0.002, 0.42),
-		"glass": Vector3(0.84, TABLE_Y + 0.002, -0.42),
+		"chips": Vector3(0.82, TABLE_Y + 0.002, 0.36),
+		"glass": Vector3(0.74, TABLE_Y + 0.002, -0.58),
 	},
 ]
 
@@ -734,7 +734,7 @@ func _build_tavern_room() -> void:
 		seat_glasses[seat_idx] = wg
 		seat_glass_home[seat_idx] = gpos
 	var ashtray := Props3D.build_ashtray()
-	ashtray.position = Vector3(-0.50, TABLE_Y + 0.002, 0.42)
+	ashtray.position = Vector3(-0.52, TABLE_Y + 0.002, 0.34)
 	add_child(ashtray)
 	_ashtray_node = ashtray
 
@@ -899,11 +899,11 @@ void fragment() {
 	add_child(snipe_spotlight)
 
 func _mount_polyhaven_hero_props() -> void:
-	# 1. Classic tall wooden pub barstools lined cleanly along the front of the back bar (Y=0)
+	# 1. Classic tall wooden pub barstools lined cleanly along the front of the back bar (Y=0, clear of brass footrail at z=-2.245)
 	if ResourceLoader.exists("res://assets/polyhaven/models/bar_chair_round_01.glb"):
 		for bx in [-2.30, -1.55, 1.55, 2.30]:
 			var stool := Props3D._instantiate_glb("res://assets/polyhaven/models/bar_chair_round_01.glb")
-			stool.position = Vector3(bx, 0.0, -2.14)
+			stool.position = Vector3(bx, 0.0, -1.92)
 			stool.rotation.y = randf_range(-0.4, 0.4)
 			add_child(stool)
 
@@ -971,7 +971,7 @@ func _build_particles() -> void:
 	add_child(dust)
 
 	var smoke := GPUParticles3D.new()
-	smoke.position = Vector3(-0.50, TABLE_Y + 0.05, 0.45)
+	smoke.position = Vector3(-0.52, TABLE_Y + 0.05, 0.37)
 	smoke.amount = 10
 	smoke.lifetime = 3.2
 	var spm := ParticleProcessMaterial.new()
@@ -1486,8 +1486,8 @@ func _get_seated_rest_wrist(r: Dictionary, side: String) -> Vector3:
 	var wz_skel: float = wspec.z - seat_off.z
 	return Vector3(wx, wy_skel, wz_skel)
 
-## Minimum Y coordinate in Skeleton3D space that clears the tabletop rim (world Y = 0.920m).
-func _get_rim_min_skel_y(r: Dictionary, world_clearance_y := 0.920) -> float:
+## Minimum Y coordinate in Skeleton3D space that clears the tabletop rim (world Y = 0.955m incl. palm/forearm thickness).
+func _get_rim_min_skel_y(r: Dictionary, world_clearance_y := 0.955) -> float:
 	if not bool(r.get("has_legs", false)):
 		return world_clearance_y
 	var root: Node3D = r["root"]
@@ -1511,7 +1511,7 @@ func _get_character_mouth_skel_pos(r: Dictionary, for_drink := false) -> Vector3
 	return Vector3(0.0, 1.26, 0.30)
 
 func _build_landlord_owl() -> void:
-	landlord_root.position = Vector3(0.58, 0.14, -3.12)
+	landlord_root.position = Vector3(0.58, 0.36, -3.23)
 	landlord_root.rotation.y = PI
 	add_child(landlord_root)
 
@@ -1520,16 +1520,17 @@ func _build_landlord_owl() -> void:
 	landlord_root.add_child(inst)
 	landlord_skel = _find_skeleton(inst)
 	landlord_bones = _cache_bones(landlord_skel)
-	# Full-body standing Landlord Owl stands cleanly behind the bar counter (Y=1.04m) with bow tie & waistcoat fully visible!
+	# Fit Landlord Owl cleanly inside the bartender aisle (z in [-3.43, -3.04]) with belly & arms cleanly above the Y=1.04m bar counter!
 	if landlord_bones.has("Thigh_L"):
-		landlord_root.position = Vector3(0.58, 0.18, -3.20)
+		landlord_root.position = Vector3(0.58, 0.64, -3.205)
+		landlord_root.scale = Vector3(0.76, 0.80, 0.55)
 	landlord_blends = _cache_blend_shapes(inst)
 	landlord_expr_cur = _make_empty_expr_dict()
 	landlord_expr_tgt = _make_empty_expr_dict()
 	landlord_swivel = 0.0
 	landlord_lean = 0.0
 
-	landlord_light.position = Vector3(0, 1.85, -0.85)
+	landlord_light.position = Vector3(0, 1.85, 0.85)
 	landlord_light.light_color = Color(1.0, 0.76, 0.36)
 	landlord_light.light_energy = 0.42
 	landlord_light.omni_range = 2.4
@@ -2491,21 +2492,21 @@ func _tick_lineup_stage(dt: float) -> void:
 				shin_r_rot = Vector3(0.04, 0.0, 0.04)
 				foot_l_rot = Vector3(-0.02, 0.13, 0.0)
 				foot_r_rot = Vector3(-0.05, -0.13, 0.0)
-				# Anatomically cleared outer-jacket targets (hip_coat_hw = 0.28m): never clip belly or grab air!
-				wrist_l_tgt = Vector3(sh_w * 1.02, hips_gpos.y + 0.03 + 0.02 * ready_f, 0.02)
-				pole_l = Vector3(0.92, -0.35, -0.28)
-				var porky_r_hang := Vector3(-sh_w * 1.04, hips_gpos.y - 0.08 + breath * 0.010, 0.04)
-				var porky_r_pump := Vector3(-sh_w * 0.90, chest_gpos.y - 0.06, 0.15)
+				# Natural relaxed downward-hanging boss arms cleanly outside his wide pinstripe jacket (zero inward wrist-in-coat clipping!)
+				wrist_l_tgt = Vector3(maxf(sh_w * 1.90, 0.585), hips_gpos.y + 0.04 + 0.02 * ready_f, 0.08)
+				pole_l = Vector3(0.68, -0.72, -0.14)
+				var porky_r_hang := Vector3(-maxf(sh_w * 1.94, 0.595), hips_gpos.y + 0.01 + breath * 0.010, 0.09)
+				var porky_r_pump := Vector3(-maxf(sh_w * 1.72, 0.530), chest_gpos.y + 0.02, 0.18)
 				wrist_r_tgt = porky_r_hang.lerp(porky_r_pump, clampf(boss_flex, 0.0, 1.0))
-				pole_r = Vector3(-0.88, -0.45, -0.22)
-				hand_l_rot = Vector3(0.08, 0.0, -0.22)
-				hand_r_rot = Vector3(0.14 + 0.12 * boss_flex, 0.0, 0.12)
+				pole_r = Vector3(-0.68, -0.72, -0.14)
+				hand_l_rot = Vector3(0.06, 0.0, 0.04)
+				hand_r_rot = Vector3(0.08 + 0.10 * boss_flex, 0.0, -0.04)
 				tgt["grip_r"] = lerpf(0.24, 0.72, clampf(boss_flex, 0.0, 1.0))
 				tgt["smirk"] = 0.48 + 0.42 * react_env + 0.14 * active_step + 0.12 * hov_f + 0.10 * ready_f
 				tgt["jaw_open"] = 0.12 * react_env
 			"clucky":
 				# Tall skinny nervous rooster (red bow tie + giant comb, NO tie/hat):
-				# Arms hang naturally down by his narrow waist (ZERO forward T-Rex claws!), snappy bird head-cocks + comb bob!
+				# Arms hang naturally down by his narrow waist (ZERO inward T-Rex claws!), snappy bird head-cocks + comb bob!
 				# Ready/Pick = comic mini-hop + quick excited wing-flap out to sides + neck crane!
 				var sac_yaw := float(lr.get("clucky_cur_yaw", 0.0))
 				var sac_roll := float(lr.get("clucky_cur_roll", 0.0))
@@ -2524,22 +2525,22 @@ func _tick_lineup_stage(dt: float) -> void:
 				shin_r_rot = Vector3(0.22 + 0.06 * ready_f, 0.0, 0.0)
 				foot_l_rot = Vector3(-0.10, 0.08, 0.0)
 				foot_r_rot = Vector3(-0.10, -0.08, 0.0)
-				# Natural narrow hang near skinny waist; flaps outward ONLY on pick/ready celebration!
+				# Natural low downward hang cleanly outside skinny waist (forearms point down, NEVER back into stomach!)
 				var flap := sin(react_u * TAU * 2.2) * react_env
-				var cluck_l_rest := Vector3(sh_w * 1.18 + jitter_x, hips_gpos.y + 0.04 + breath * 0.012, 0.05)
-				var cluck_r_rest := Vector3(-sh_w * 1.18 - jitter_x, hips_gpos.y + 0.04 + breath * 0.012, 0.05)
-				wrist_l_tgt = cluck_l_rest + Vector3(0.16 * react_env + 0.06 * flap, 0.14 * react_env + 0.06 * flap, 0.02 * react_env)
-				wrist_r_tgt = cluck_r_rest + Vector3(-0.16 * react_env - 0.06 * flap, 0.14 * react_env + 0.06 * flap, 0.02 * react_env)
-				pole_l = Vector3(0.86, -0.45, -0.24)
-				pole_r = Vector3(-0.86, -0.45, -0.24)
-				hand_l_rot = Vector3(0.12, 0.0, 0.08)
-				hand_r_rot = Vector3(0.12, 0.0, -0.08)
+				var cluck_l_rest := Vector3(maxf(sh_w * 1.90, 0.275) + jitter_x, hips_gpos.y - 0.14 + breath * 0.012, 0.04)
+				var cluck_r_rest := Vector3(-maxf(sh_w * 1.90, 0.275) - jitter_x, hips_gpos.y - 0.14 + breath * 0.012, 0.04)
+				wrist_l_tgt = cluck_l_rest + Vector3(0.18 * react_env + 0.06 * flap, 0.24 * react_env + 0.06 * flap, 0.02 * react_env)
+				wrist_r_tgt = cluck_r_rest + Vector3(-0.18 * react_env - 0.06 * flap, 0.24 * react_env + 0.06 * flap, 0.02 * react_env)
+				pole_l = Vector3(0.58, -0.80, -0.18)
+				pole_r = Vector3(-0.58, -0.80, -0.18)
+				hand_l_rot = Vector3(0.06, 0.0, 0.08)
+				hand_r_rot = Vector3(0.06, 0.0, -0.08)
 				tgt["grip_r"] = 0.22 + 0.20 * ready_f
 				tgt["panic"] = 0.24 + 0.50 * react_env + 0.10 * ready_f
 				tgt["shock"] = 0.44 * react_env
 			"madame-foxy":
 				# Sleek S-curve contrapposto fox in crimson blazer (NO tie/hat):
-				# L hand gracefully planted right against her slender hip; R arm hangs effortlessly long by her right thigh (ZERO floating air-grab!).
+				# L hand gracefully perched right outside her blazer hip contour; R arm hangs cleanly outside her flared coat/thigh!
 				# Ready/Pick = poised shoulder turn + sly chin-tilt wink + graceful low right-hand flourish!
 				hips_rot = Vector3(-0.02, -0.09 + sway * 0.036, 0.08 + sway * 0.022)
 				spine_rot = Vector3(-0.035 + breath * 0.015, 0.07 - 0.07 * react_env, -0.06 - sway * 0.018)
@@ -2553,20 +2554,20 @@ func _tick_lineup_stage(dt: float) -> void:
 				thigh_l_rot = Vector3(-0.15, 0.07, 0.07)
 				shin_l_rot = Vector3(0.19, 0.0, -0.04)
 				foot_l_rot = Vector3(-0.04, 0.22, 0.0)
-				wrist_l_tgt = Vector3(sh_w * 0.96, hips_gpos.y + 0.09, 0.02)
-				pole_l = Vector3(0.92, -0.30, -0.26)
-				var foxy_r_hang := Vector3(-sh_w * 1.06, hips_gpos.y - 0.11 + breath * 0.008, 0.04)
-				var foxy_r_flourish := Vector3(-sh_w * 1.18, hips_gpos.y + 0.16, 0.13)
+				wrist_l_tgt = Vector3(maxf(sh_w * 1.72, 0.270), hips_gpos.y + 0.13, 0.06)
+				pole_l = Vector3(0.96, -0.20, -0.18)
+				var foxy_r_hang := Vector3(-maxf(sh_w * 1.76, 0.275), hips_gpos.y - 0.04 + breath * 0.008, 0.07)
+				var foxy_r_flourish := Vector3(-maxf(sh_w * 1.92, 0.300), hips_gpos.y + 0.18, 0.15)
 				var r_lift := clampf(react_env + ready_f * 0.30, 0.0, 1.0)
 				wrist_r_tgt = foxy_r_hang.lerp(foxy_r_flourish, r_lift)
-				pole_r = Vector3(-0.78, -0.58, -0.20)
-				hand_l_rot = Vector3(0.12, 0.0, -0.28)
-				hand_r_rot = Vector3(0.08 + 0.14 * r_lift, -0.08, 0.10)
+				pole_r = Vector3(-0.78, -0.60, -0.16)
+				hand_l_rot = Vector3(0.10, 0.0, -0.18)
+				hand_r_rot = Vector3(0.06 + 0.14 * r_lift, -0.08, 0.06)
 				tgt["grip_r"] = 0.16
 				tgt["smirk"] = 0.56 + 0.36 * react_env + 0.14 * active_step + 0.12 * hov_f
 			"deadpan-shiba":
 				# Compact sturdy noir detective in trench coat & fedora (short arms, big round head):
-				# Both short arms rest cleanly at his trench-coat pockets/sides (ZERO impossible face/brim reach clipping!).
+				# Both short arms hang naturally downward cleanly outside his boxy trench-coat sides (ZERO coat clipping!).
 				# Ready/Pick = crisp stoic slow nod + firm right-hand fist clench at coat side!
 				var side_eye := _smoothstep(0.68, 0.92, sin(elapsed * 0.24 + off)) * idle_scale
 				var nod_env := clampf(react_env + ready_f * 0.35, 0.0, 1.0)
@@ -2582,15 +2583,15 @@ func _tick_lineup_stage(dt: float) -> void:
 				shin_r_rot = Vector3(0.03, 0.0, 0.0)
 				foot_l_rot = Vector3(-0.01, 0.11, 0.0)
 				foot_r_rot = Vector3(-0.04, -0.10, 0.0)
-				# Short trench-coat arms resting naturally at coat pockets/sides
-				wrist_l_tgt = Vector3(sh_w * 0.96, hips_gpos.y - 0.03, 0.07)
-				pole_l = Vector3(0.80, -0.54, -0.24)
-				var shiba_r_rest := Vector3(-sh_w * 0.96, hips_gpos.y - 0.03, 0.07)
-				var shiba_r_ready := Vector3(-sh_w * 0.92, hips_gpos.y + 0.06, 0.12)
+				# Natural low downward hang cleanly outside boxy trench coat hem (torso_hip_max_x ~0.304m -> wrists at ±0.405m)
+				wrist_l_tgt = Vector3(maxf(sh_w * 1.66, 0.405), hips_gpos.y - 0.07, 0.07)
+				pole_l = Vector3(0.64, -0.74, -0.16)
+				var shiba_r_rest := Vector3(-maxf(sh_w * 1.66, 0.405), hips_gpos.y - 0.07, 0.07)
+				var shiba_r_ready := Vector3(-maxf(sh_w * 1.58, 0.390), hips_gpos.y + 0.04, 0.13)
 				wrist_r_tgt = shiba_r_rest.lerp(shiba_r_ready, nod_env)
-				pole_r = Vector3(-0.80, -0.54, -0.22)
-				hand_l_rot = Vector3(0.10, 0.0, -0.14)
-				hand_r_rot = Vector3(0.12, 0.0, 0.14)
+				pole_r = Vector3(-0.64, -0.74, -0.16)
+				hand_l_rot = Vector3(0.06, 0.0, 0.06)
+				hand_r_rot = Vector3(0.08, 0.0, -0.06)
 				tgt["grip_r"] = lerpf(0.26, 0.65, nod_env)
 				tgt["smirk"] = 0.14 * react_env + 0.08 * hov_f
 
@@ -2627,6 +2628,14 @@ func _tick_lineup_stage(dt: float) -> void:
 			_set_bone_skeleton_euler(skel, bones, "Shin_R", shin_r_rot)
 			_set_bone_skeleton_euler(skel, bones, "Foot_L", foot_l_rot)
 			_set_bone_skeleton_euler(skel, bones, "Foot_R", foot_r_rot)
+			# Dynamic standing foot grounding: keep lowest sole planted flush at Y=0.0m (0 sinking, 0 floating!)
+			var ci_stand: Node3D = lr.get("char_inst", null)
+			if ci_stand != null and bones.has("Foot_L") and bones.has("Foot_R"):
+				var rest_ft_y := minf(float((bones["Foot_L"]["grest_pos"] as Vector3).y), float((bones["Foot_R"]["grest_pos"] as Vector3).y))
+				var cur_ft_l_y := skel.get_bone_global_pose(int(bones["Foot_L"]["idx"])).origin.y
+				var cur_ft_r_y := skel.get_bone_global_pose(int(bones["Foot_R"]["idx"])).origin.y
+				var min_cur_ft_y := minf(cur_ft_l_y, cur_ft_r_y)
+				ci_stand.position.y = clampf(rest_ft_y - min_cur_ft_y, -0.06, 0.06)
 
 		# Solve both standing arms via analytical 2-bone IK (completely kills stiff A-pose!)
 		_solve_arm_ik(skel, bones, "L", wrist_l_tgt, 1.0, pole_l)
@@ -2754,11 +2763,16 @@ func setup_players(players: Array) -> void:
 
 		var chair := Props3D._instantiate_glb("res://assets/models/props/saloon_chair.glb")
 		_apply_polyhaven_surface_upgrade(chair, chair_rules)
-		chair.position = Vector3(0, -0.035, -0.04)
+		# saloon_chair.glb native min_y = 0.027m, seat root.y = 0.035m -> y = -0.062 plants chair legs flush at floor Y=0.0m!
+		chair.position = Vector3(0, -0.062, -0.04)
 		if cid == "don-porky":
 			# Roomier Boss chair & deeper recess so Don Porky's broad pinstripe coat & elbows NEVER clip armrests/backrest
-			chair.position = Vector3(0, -0.035, -0.095)
-			chair.scale = Vector3(1.14, 1.02, 1.10)
+			chair.position = Vector3(0, -0.063, -0.110)
+			chair.scale = Vector3(1.26, 1.02, 1.14)
+		elif cid == "deadpan-shiba":
+			# Slightly roomier chair for Shiba's boxy trench coat so coat edges never clip armrests
+			chair.position = Vector3(0, -0.062, -0.090)
+			chair.scale = Vector3(1.22, 1.00, 1.10)
 		# saloon_chair.glb exports facing +X (backrest at -X); -PI*0.5 aligns backrest cleanly behind character (-Z)!
 		chair.rotation.y = -PI * 0.5
 		root.add_child(chair)
@@ -3925,32 +3939,32 @@ func _pid_to_seat(pid_val) -> int:
 func _get_deal_seat_landing(seat_i: int, slot_idx: int) -> Dictionary:
 	match seat_i:
 		0:
-			var x_off := 0.16 + float(slot_idx) * 0.19
-			var z_off := 0.84 - float(slot_idx) * 0.02
+			var x_off := 0.16 + float(slot_idx) * 0.23
+			var z_off := 0.85 - float(slot_idx) * 0.05
 			return {
 				"pos": Vector3(x_off, TABLE_Y + 0.008, z_off),
-				"yaw": -0.16 - float(slot_idx) * 0.12,
+				"yaw": -0.14 - float(slot_idx) * 0.14,
 				"face_up": true,
 				"tuck_dir": Vector3(0.0, 0.0, 0.18),
 			}
 		1:
 			return {
-				"pos": Vector3(-0.76, TABLE_Y + 0.008, 0.08 + float(slot_idx) * 0.16),
-				"yaw": PI * 0.42,
+				"pos": Vector3(-0.85 + float(slot_idx) * 0.03, TABLE_Y + 0.008, -0.08 + float(slot_idx) * 0.24),
+				"yaw": PI * (0.42 + float(slot_idx) * 0.04),
 				"face_up": false,
 				"tuck_dir": Vector3(-0.26, 0.0, -0.04),
 			}
 		2:
 			return {
-				"pos": Vector3(0.14 - float(slot_idx) * 0.18, TABLE_Y + 0.008, -0.78),
-				"yaw": 0.08,
+				"pos": Vector3(0.14 - float(slot_idx) * 0.25, TABLE_Y + 0.008, -0.84),
+				"yaw": 0.10 - float(slot_idx) * 0.18,
 				"face_up": false,
 				"tuck_dir": Vector3(0.0, 0.0, -0.26),
 			}
 		_:
 			return {
-				"pos": Vector3(0.76, TABLE_Y + 0.008, -0.08 - float(slot_idx) * 0.16),
-				"yaw": -PI * 0.42,
+				"pos": Vector3(0.85 - float(slot_idx) * 0.02, TABLE_Y + 0.008, -0.05 - float(slot_idx) * 0.24),
+				"yaw": -PI * (0.42 + float(slot_idx) * 0.04),
 				"face_up": false,
 				"tuck_dir": Vector3(0.26, 0.0, -0.04),
 			}
@@ -4604,12 +4618,11 @@ func _rebuild_seat0_table_cards(landed_slot := -1) -> void:
 		var ctype: String = str(_last_seat0_cards[i])
 		var node := Props3D.TableCardNode.new()
 		node.setup(ctype, i)
-		# Neatly fanned in front-right of player, 100% clear of mystery box (z<=0.64) and whiskey glass (0.68, 0.66)
-		var x_off := 0.16 + float(i) * 0.19
-		var z_off := 0.84 - float(i) * 0.02
-		node.base_pos = Vector3(x_off, TABLE_Y + 0.008, z_off)
+		# Neatly fanned in front-right of player, 100% clear of mystery box, chips, ashtray, and whiskey glass (0.72, 0.62)
+		var landing0 := _get_deal_seat_landing(0, i)
+		node.base_pos = landing0["pos"]
 		node.position = node.base_pos
-		node.rotation.y = -0.16 - float(i) * 0.12
+		node.rotation.y = float(landing0["yaw"])
 		node.usable = (
 			(ctype == "PEEK" and _human_is_buyer and not _last_seat0_already_peeked)
 			or (ctype == "SWAP" and (_human_is_merchant or _human_is_buyer))
@@ -5854,38 +5867,51 @@ func _tick_landlord_owl(dt: float) -> void:
 	var lean_target := 1.0 if (landlord_rent_mode and u > 0.65) else 0.0
 	landlord_lean = lerpf(landlord_lean, lean_target, 1.0 - exp(-dt * 3.8))
 
-	# Creepy owl head-first 180-degree swivel: Head leads -> Neck follows -> Chest/Spine catch up!
+	# Creepy owl head-first 180-degree turn: Head leads -> Neck follows -> Root body pivots cleanly toward +Z (table)
+	# so forward lean pitches OVER the bar counter (+Z) instead of backward through the mirror & brick wall!
 	var u_head := clampf(u * 1.42, 0.0, 1.0)
 	var u_neck := clampf((u - 0.08) * 1.24, 0.0, 1.0)
 	var u_body := clampf((u - 0.18) / 0.82, 0.0, 1.0)
 
+	# Smoothly pivot landlord_root.rotation.y from PI (facing mirror -Z) to 0.0 (facing poker table +Z)
+	landlord_root.rotation.y = lerpf(PI, 0.0, u_body)
+	# Keep total Head+Neck world yaw leading the body turn smoothly (zero backward cabinet clipping!)
+	var rem_turn := (u_head - u_body) * PI
 	var idle_peek := sin(elapsed * 0.14 * TAU) * 0.16 * (1.0 - u)
 	var owl_tilt := sin(elapsed * 0.22 * TAU) * 0.07 * landlord_lean
 	var owl_breath := sin(elapsed * 0.24 * TAU) * 0.014
 	var has_chest := landlord_bones.has("Chest")
 
-	var body_yaw := u_body * PI * 0.24
-	var neck_yaw := u_neck * PI * 0.30
-	var head_yaw := u_head * PI * 0.46 + idle_peek
-	var lean_pitch := 0.26 * landlord_lean
+	var neck_yaw := clampf(rem_turn * 0.42, -0.78, 0.78)
+	var head_yaw := clampf(rem_turn * 0.58 + idle_peek, -1.05, 1.05)
+	var lean_pitch := 0.11 * landlord_lean
 
 	if has_chest:
-		_set_bone_euler(landlord_skel, landlord_bones, "Spine", Vector3(owl_breath * 0.5 + lean_pitch * 0.48, body_yaw * 0.45, 0.0))
-		_set_bone_euler(landlord_skel, landlord_bones, "Chest", Vector3(owl_breath * 0.6 + lean_pitch * 0.52, body_yaw * 0.55, 0.0))
+		_set_bone_euler(landlord_skel, landlord_bones, "Spine", Vector3(owl_breath * 0.5 + lean_pitch * 0.45, 0.0, 0.0))
+		_set_bone_euler(landlord_skel, landlord_bones, "Chest", Vector3(owl_breath * 0.6 + lean_pitch * 0.55, 0.0, 0.0))
 	else:
-		_set_bone_euler(landlord_skel, landlord_bones, "Spine", Vector3(owl_breath + lean_pitch, body_yaw, 0.0))
+		_set_bone_euler(landlord_skel, landlord_bones, "Spine", Vector3(owl_breath + lean_pitch, 0.0, 0.0))
 
-	_set_bone_euler(landlord_skel, landlord_bones, "Neck", Vector3(0.06 * landlord_lean, neck_yaw, owl_tilt * 0.35))
-	_set_bone_euler(landlord_skel, landlord_bones, "Head", Vector3(0.10 * landlord_lean, head_yaw, owl_tilt))
+	_set_bone_euler(landlord_skel, landlord_bones, "Neck", Vector3(0.04 * landlord_lean, neck_yaw, owl_tilt * 0.35))
+	_set_bone_euler(landlord_skel, landlord_bones, "Head", Vector3(0.08 * landlord_lean, head_yaw, owl_tilt))
 
-	# Brace arms menacingly onto the bar counter during Rent Night (character-space axes)
+	# Keep Landlord Owl's hands cleanly ABOVE the Y=1.04m mahogany bar counter (never plunging into wood cabinet!)
 	var brace := landlord_lean
-	_set_bone_skeleton_euler(landlord_skel, landlord_bones, "Shoulder_L", Vector3(0.06 * brace, 0.0, -0.05 * brace))
-	_set_bone_skeleton_euler(landlord_skel, landlord_bones, "Shoulder_R", Vector3(0.06 * brace, 0.0, 0.05 * brace))
-	_set_bone_skeleton_euler(landlord_skel, landlord_bones, "UpperArm_L", Vector3(-0.28 * brace + owl_breath * 0.4, 0.0, 0.12 * brace))
-	_set_bone_euler(landlord_skel, landlord_bones, "ForeArm_L", Vector3(-0.18 * brace, 0.0, -0.08 * brace))
-	_set_bone_skeleton_euler(landlord_skel, landlord_bones, "UpperArm_R", Vector3(-0.28 * brace + owl_breath * 0.4, 0.0, -0.12 * brace))
-	_set_bone_euler(landlord_skel, landlord_bones, "ForeArm_R", Vector3(-0.18 * brace, 0.0, 0.08 * brace))
+	_set_bone_skeleton_euler(landlord_skel, landlord_bones, "Shoulder_L", Vector3(0.04 * brace, 0.0, -0.04 * brace))
+	_set_bone_skeleton_euler(landlord_skel, landlord_bones, "Shoulder_R", Vector3(0.04 * brace, 0.0, 0.04 * brace))
+	if landlord_skel != null and landlord_bones.has("Hand_L") and landlord_bones.has("Hand_R"):
+		# In scaled owl-local space (scale.y=0.80, root.y=0.62): world Y=1.14m -> local Y=(1.14-0.62)/0.80 = 0.65m!
+		var bar_wr_y := lerpf(0.66, 0.72, brace)
+		var bar_wr_z := lerpf(0.08, 0.34, brace)
+		_solve_arm_ik(landlord_skel, landlord_bones, "L", Vector3(0.36, bar_wr_y, bar_wr_z), 1.0, Vector3(0.92, -0.14, 0.14))
+		_solve_arm_ik(landlord_skel, landlord_bones, "R", Vector3(-0.36, bar_wr_y, bar_wr_z), 1.0, Vector3(-0.92, -0.14, 0.14))
+		_set_bone_euler(landlord_skel, landlord_bones, "Hand_L", Vector3(0.10, 0.0, 0.0))
+		_set_bone_euler(landlord_skel, landlord_bones, "Hand_R", Vector3(0.10, 0.0, 0.0))
+	else:
+		_set_bone_skeleton_euler(landlord_skel, landlord_bones, "UpperArm_L", Vector3(-0.28 * brace + owl_breath * 0.4, 0.0, 0.12 * brace))
+		_set_bone_euler(landlord_skel, landlord_bones, "ForeArm_L", Vector3(-0.18 * brace, 0.0, -0.08 * brace))
+		_set_bone_skeleton_euler(landlord_skel, landlord_bones, "UpperArm_R", Vector3(-0.28 * brace + owl_breath * 0.4, 0.0, -0.12 * brace))
+		_set_bone_euler(landlord_skel, landlord_bones, "ForeArm_R", Vector3(-0.18 * brace, 0.0, 0.08 * brace))
 
 	# Landlord Owl facial expressions (piercing unblinking stern glare during Rent Night!)
 	landlord_blink_timer -= dt
@@ -6417,7 +6443,7 @@ func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 		# Early revolver drop onto felt mid-collapse so gun clatters onto baize instead of staying glued to dead fist!
 		if raw >= 0.42 and _revolver_attached_pid == pid and not bool(r.get("dead_gun_dropped", false)):
 			r["dead_gun_dropped"] = true
-			var drop_pos := root.to_global(Vector3(-0.26, TABLE_Y + 0.025 - root.position.y, 0.56))
+			var drop_pos := root.to_global(Vector3(-0.34, TABLE_Y + 0.026 - root.position.y, 0.64))
 			drop_pos.y = TABLE_Y + 0.026
 			_detach_revolver_to_world()
 			revolver.visible = true
@@ -6437,28 +6463,51 @@ func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 				add_camera_trauma(0.32, -0.018, 0.014 * side_sign)
 				spawn_table_dust_puff(root.to_global(Vector3(0.0, TABLE_Y + 0.015 - root.position.y, 0.58)), 0.95)
 			var bu := (raw - 0.82) / 0.18
-			bounce = -sin(bu * PI) * 0.055 * (1.0 - bu)
+			bounce = -sin(bu * PI) * 0.040 * (1.0 - bu)
+
+		# Per-character anatomically calibrated slump angles so cheek/head/hat rests ON TOP of TABLE_Y=0.90m (0 skull-through-table clipping!)
+		var target_slump_pitch := 0.62
+		var dead_y_lift := 0.02
+		var dead_z_slide := 0.055
+		var dead_side_roll := 0.08
+		match cid:
+			"don-porky":
+				target_slump_pitch = 0.78
+				dead_y_lift = 0.008
+				dead_z_slide = 0.045
+				dead_side_roll = 0.06
+			"clucky":
+				target_slump_pitch = 0.54
+				dead_y_lift = 0.015
+				dead_z_slide = 0.050
+				dead_side_roll = 0.10
+			"madame-foxy":
+				target_slump_pitch = 0.62
+				dead_y_lift = 0.010
+				dead_z_slide = 0.055
+				dead_side_roll = 0.10
+			"deadpan-shiba":
+				target_slump_pitch = 0.38
+				dead_y_lift = 0.055
+				dead_z_slide = 0.065
+				dead_side_roll = 0.22
 
 		var ci: Node3D = r.get("char_inst", null)
 		if ci != null:
-			# Keep hips grounded on chair cushion (NO +0.088m hip levitation!)
-			ci.position = seat_base_pos + Vector3(side_sign * 0.032 * g, -0.012 * g, 0.068 * g)
+			ci.position = seat_base_pos + Vector3(side_sign * 0.032 * g, dead_y_lift * g, dead_z_slide * g)
 		if has_legs:
 			_apply_seated_legs(skel, bones, cid, g)
 
-		# Height-normalized slump pitch: taller rigs (clucky 1.78m) slump 0.88 rad so head rests ON felt; shorter (shiba 1.38m) slumps 1.18 rad!
-		var h_norm := clampf((float(CHAR_STANDING_HEIGHTS.get(cid, 1.62)) - 1.38) / 0.40, 0.0, 1.0)
-		var target_slump_pitch := lerpf(1.18, 0.88, h_norm)
 		var spine_pitch := lerpf(-0.14, target_slump_pitch, g) + bounce
 		if has_chest:
-			_set_bone_euler(skel, bones, "Hips", Vector3(0.05 * g, 0.0, 0.0))
-			_set_bone_euler(skel, bones, "Spine", Vector3(spine_pitch * 0.50, side_sign * 0.03 * g, side_sign * 0.04 * g))
-			_set_bone_euler(skel, bones, "Chest", Vector3(spine_pitch * 0.50, side_sign * 0.03 * g, side_sign * 0.04 * g))
+			_set_bone_euler(skel, bones, "Hips", Vector3(0.03 * g, 0.0, side_sign * dead_side_roll * 0.35 * g))
+			_set_bone_euler(skel, bones, "Spine", Vector3(spine_pitch * 0.50, side_sign * 0.04 * g, side_sign * dead_side_roll * 0.65 * g))
+			_set_bone_euler(skel, bones, "Chest", Vector3(spine_pitch * 0.50, side_sign * 0.04 * g, side_sign * dead_side_roll * 0.65 * g))
 		else:
-			_set_bone_euler(skel, bones, "Spine", Vector3(spine_pitch, side_sign * 0.05 * g, side_sign * 0.08 * g))
+			_set_bone_euler(skel, bones, "Spine", Vector3(spine_pitch, side_sign * 0.05 * g, side_sign * dead_side_roll * g))
 
-		_set_bone_euler(skel, bones, "Neck", Vector3(lerpf(-0.10, 0.12, g), side_sign * 0.36 * g, -side_sign * 0.12 * g))
-		_set_bone_euler(skel, bones, "Head", Vector3(lerpf(-0.22, -0.14, g), side_sign * 0.72 * g, -side_sign * 0.46 * g))
+		_set_bone_euler(skel, bones, "Neck", Vector3(lerpf(-0.10, 0.06, g), side_sign * 0.36 * g, -side_sign * 0.16 * g))
+		_set_bone_euler(skel, bones, "Head", Vector3(lerpf(-0.22, -0.18, g), side_sign * 0.76 * g, -side_sign * 0.52 * g))
 		_set_bone_euler(skel, bones, "Jaw", Vector3(0.18 * g, 0.0, side_sign * 0.05 * g))
 
 		_set_bone_skeleton_euler(skel, bones, "Ear_L", Vector3(0.28 * g, 0.0, 0.36 * g))
@@ -6466,15 +6515,15 @@ func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 		_set_bone_skeleton_euler(skel, bones, "Comb", Vector3(0.24 * g, 0.0, side_sign * 0.38 * g))
 
 		if has_legs:
-			var rim_dead_y := _get_rim_min_skel_y(r, 0.916)
+			var rim_dead_y := _get_rim_min_skel_y(r, 0.985)
 			var rest_r_d := _get_seated_rest_wrist(r, "R")
 			var rest_l_d := _get_seated_rest_wrist(r, "L")
 			var start_r_d: Vector3 = r.get("last_rw_skel", rest_r_d)
-			var goal_r_d := rest_r_d + Vector3(-0.08, rim_dead_y - rest_r_d.y, 0.16)
+			var goal_r_d := rest_r_d + Vector3(-0.08, rim_dead_y - rest_r_d.y, 0.10)
 			var rw_dead := start_r_d.lerp(goal_r_d, g)
-			var lw_dead := rest_l_d + Vector3(0.08 * g, (rim_dead_y - rest_l_d.y) * g, 0.14 * g)
-			_solve_arm_ik(skel, bones, "R", rw_dead, 1.0, Vector3(-0.80, -0.45, 0.25))
-			_solve_arm_ik(skel, bones, "L", lw_dead, 1.0, Vector3(0.80, -0.45, 0.25))
+			var lw_dead := rest_l_d + Vector3(0.08 * g, (rim_dead_y - rest_l_d.y) * g, 0.09 * g)
+			_solve_arm_ik(skel, bones, "R", rw_dead, 1.0, Vector3(-0.96, -0.10, 0.14))
+			_solve_arm_ik(skel, bones, "L", lw_dead, 1.0, Vector3(0.96, -0.10, 0.14))
 			_aim_hand_bone_side(skel, bones, "R", _palm_down_hand_local_basis(), palm_down_d, 1.0)
 			_aim_hand_bone_side(skel, bones, "L", _palm_down_hand_l_local_basis(), palm_down_d, 1.0)
 		else:
@@ -7373,7 +7422,7 @@ func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 	var char_left_s := root.global_transform.basis.x.normalized()
 	var seated_palm_down := Basis(char_left_s, Vector3.UP, char_fwd_s).orthonormalized()
 	var seated_defensive := Basis(char_left_s, -char_fwd_s, Vector3.UP).orthonormalized()
-	var rim_min_s := _get_rim_min_skel_y(r, 0.922)
+	var rim_min_s := _get_rim_min_skel_y(r, 0.962)
 	var rest_wr_r_s := _get_seated_rest_wrist(r, "R")
 	var rest_wr_l_s := _get_seated_rest_wrist(r, "L")
 
@@ -7448,10 +7497,10 @@ func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 			# Subtle forward box-shove follow-through right after price slam!
 			slam_z = lerpf(0.11, 0.0, su)
 		var slam_wr := rest_wr_r_s + Vector3(0.0, slam_y, slam_z)
-		slam_wr.y = maxf(slam_wr.y, _get_rim_min_skel_y(r, 0.915))
+		slam_wr.y = maxf(slam_wr.y, _get_rim_min_skel_y(r, 0.954))
 		var eff_slam := rest_wr_r_s.lerp(slam_wr, arm_slam) if has_legs else slam_wr
 		r["last_rw_skel"] = eff_slam
-		_solve_right_arm_ik(skel, bones, eff_slam, 1.0 if has_legs else arm_slam)
+		_solve_right_arm_ik(skel, bones, eff_slam, 1.0 if has_legs else arm_slam, Vector3(-0.92, -0.22, 0.16))
 		if has_legs:
 			_aim_hand_bone_side(skel, bones, "R", _palm_down_hand_local_basis(), seated_palm_down, 1.0)
 		else:
@@ -7469,10 +7518,10 @@ func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 		else:
 			_set_bone_euler(skel, bones, "Hand_R", Vector3(-0.16 * arm_point, 0.0, 0.0))
 	elif has_legs:
-		# Full-body standing rig seated at table: continuous IK (blend=1.0) + palm-down wrists + expressive full-body gestures!
+		# Full-body standing rig seated at table: continuous IK (blend=1.0) + elevated outward elbow poles (0 rim clipping!) + palm-down wrists!
 		var arm_breathe_r := sin(breath_phase) * 0.005
 		var target_r := rest_wr_r_s + Vector3(0.0, arm_breathe_r, 0.0)
-		var pole_r := Vector3(-0.88, -0.60, -0.08) if (cid == "deadpan-shiba" or cid == "don-porky") else Vector3(-0.78, -0.54, 0.26)
+		var pole_r := Vector3(-0.96, -0.14, -0.06) if (cid == "deadpan-shiba" or cid == "don-porky") else Vector3(-0.94, -0.14, 0.14)
 		var r_hand_mode := "palm_down"
 		var r_hand_blend := 0.0
 		var r_custom_basis := seated_palm_down
@@ -7543,11 +7592,11 @@ func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 		_set_bone_euler(skel, bones, "ForeArm_R", sm_forearm_r + Vector3(sin(breath_phase - 0.35) * 0.005, 0.0, 0.0))
 		_set_bone_euler(skel, bones, "Hand_R", sm_hand_r)
 
-	# Left Arm: for full-body seated rigs, continuous IK + palm-down wrists + Madame Foxy poise + Box shield/buy/recoil!
+	# Left Arm: for full-body seated rigs, continuous IK + elevated outward elbow poles (0 rim clipping!) + palm-down wrists!
 	if has_legs:
 		var arm_breathe_l := sin(breath_phase) * 0.005
 		var target_l := rest_wr_l_s + Vector3(0.0, arm_breathe_l, 0.0)
-		var pole_l := Vector3(0.88, -0.60, -0.08) if (cid == "deadpan-shiba" or cid == "don-porky") else Vector3(0.78, -0.54, 0.26)
+		var pole_l := Vector3(0.96, -0.14, -0.06) if (cid == "deadpan-shiba" or cid == "don-porky") else Vector3(0.94, -0.14, 0.14)
 		var l_def_blend := 0.0
 		var l_palm_basis := seated_palm_down
 
@@ -7612,12 +7661,12 @@ func _tick_ai_social_arm(pid: String, r: Dictionary, social_act: String, t: floa
 	var seat_i: int = int(r["seat"])
 	var rest_wr: Vector3 = _get_seated_rest_wrist(r, "R")
 	var head_gpos: Vector3 = bones["Head"]["grest_pos"]
-	var rim_min_y: float = _get_rim_min_skel_y(r, 0.920)
+	var rim_min_y: float = _get_rim_min_skel_y(r, 0.958)
 	var seat_z_off: float = float((r.get("seat_base_pos", Vector3.ZERO) as Vector3).z)
 
 	var mouth_skel := _get_character_mouth_skel_pos(r, social_act == "drink")
 	var skel_gbasis := skel.global_transform.basis.orthonormalized()
-	var ik_pole := Vector3(-0.84, -0.48, 0.24) if cid == "don-porky" else Vector3(-0.76, -0.56, 0.28)
+	var ik_pole := Vector3(-0.92, -0.22, 0.18) if cid == "don-porky" else Vector3(-0.90, -0.26, 0.20)
 	var has_legs := bool(r.get("has_legs", false))
 	var char_fwd_a := root.global_transform.basis.z.normalized()
 	var char_left_a := root.global_transform.basis.x.normalized()
@@ -7911,9 +7960,9 @@ func _tick_ai_social_arm(pid: String, r: Dictionary, social_act: String, t: floa
 			r["social_ev1"] = true
 			spawn_table_dust_puff(skel.global_transform * slap_base, 0.60)
 
-		target_wr.y = maxf(target_wr.y, rim_min_y - 0.002)
+		target_wr.y = maxf(target_wr.y, rim_min_y)
 		r["last_rw_skel"] = target_wr
-		_solve_right_arm_ik(skel, bones, target_wr, 1.0 if has_legs else ik_blend, Vector3(-0.74, -0.52, 0.22))
+		_solve_right_arm_ik(skel, bones, target_wr, 1.0 if has_legs else ik_blend, Vector3(-0.92, -0.22, 0.16))
 		var char_fwd := root.global_transform.basis.z.normalized()
 		var char_right := root.global_transform.basis.x.normalized()
 		var slap_tilt := Basis(char_right, -0.22 * lift_wave * l_env)
