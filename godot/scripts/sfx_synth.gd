@@ -7,15 +7,24 @@ extends Node
 ## card snaps, and roulette heartbeat thumps.
 
 const SAMPLE_RATE := 22050
-var muted: bool = false
+var muted: bool = false:
+	set(value):
+		muted = value
+		_sync_ambient_playback()
 var _master_volume: float = 1.0
 var _sfx_volume: float = 1.0
 var _streams: Dictionary = {}
 var _players: Array[AudioStreamPlayer] = []
 var _next_player: int = 0
+var _ambient_player: AudioStreamPlayer = null
+var _ambient_mode: String = "menu"
+var _ambient_gain_cur_db: float = -22.0
+var _ambient_pitch_cur: float = 1.0
+var _rng := RandomNumberGenerator.new()
 
 func _ready() -> void:
-	for i in range(14):
+	_rng.randomize()
+	for i in range(16):
 		var p := AudioStreamPlayer.new()
 		p.volume_db = 0.0
 		add_child(p)
@@ -54,14 +63,126 @@ func _ready() -> void:
 	_streams["coin_flip"] = _make_coin_flip()
 	_streams["cigar_crackle"] = _make_cigar_crackle()
 
+	# Tactile Speakeasy Casino UI & Atmosphere SFX
+	_streams["ui_hover"] = _make_ui_hover()
+	_streams["hover"] = _streams["ui_hover"]
+	_streams["ui_click"] = _make_ui_click()
+	_streams["ui_confirm"] = _make_ui_confirm()
+	_streams["confirm"] = _streams["ui_confirm"]
+	_streams["ui_back"] = _make_ui_back()
+	_streams["back"] = _streams["ui_back"]
+	_streams["ui_error"] = _make_ui_error()
+	_streams["error"] = _streams["ui_error"]
+	_streams["ui_tab"] = _make_ui_hover()
+	_streams["tab"] = _streams["ui_tab"]
+	_streams["ready_stamp"] = _make_ready_stamp()
+	_streams["chip_clink"] = _make_chip_clink()
+	_streams["owl_hoot"] = _make_owl_hoot()
+
+	# Per-Character Formant Vocal Barks (Distinct Comedic Personality!)
+	_streams["bark_porky_laugh"] = _make_bark_porky_laugh()
+	_streams["bark_porky_grunt"] = _make_bark_porky_grunt()
+	_streams["bark_porky_shock"] = _make_bark_porky_shock()
+	_streams["bark_clucky_laugh"] = _make_bark_clucky_laugh()
+	_streams["bark_clucky_cluck"] = _make_bark_clucky_cluck()
+	_streams["bark_clucky_shock"] = _make_bark_clucky_shock()
+	_streams["bark_foxy_laugh"] = _make_bark_foxy_laugh()
+	_streams["bark_foxy_purr"] = _make_bark_foxy_purr()
+	_streams["bark_foxy_shock"] = _make_bark_foxy_shock()
+	_streams["bark_shiba_laugh"] = _make_bark_shiba_laugh()
+	_streams["bark_shiba_sigh"] = _make_bark_shiba_sigh()
+	_streams["bark_shiba_shock"] = _make_bark_shiba_shock()
+
+	# Seamless Looping Speakeasy Noir Tavern Ambience Bed
+	_streams["tavern_ambience"] = _make_tavern_ambience()
+	_ambient_player = AudioStreamPlayer.new()
+	_ambient_player.name = "TavernAmbiencePlayer"
+	_ambient_player.stream = _streams["tavern_ambience"]
+	_ambient_player.volume_db = -80.0
+	add_child(_ambient_player)
+	_sync_ambient_playback()
+
+func _process(dt: float) -> void:
+	if _ambient_player == null:
+		return
+	var audible := (not muted) and _master_volume > 0.001 and _sfx_volume > 0.001
+	if not audible:
+		if _ambient_player.playing:
+			_ambient_player.stop()
+		return
+	if not _ambient_player.playing:
+		_ambient_player.play()
+	var tgt_db := _ambient_target_db(_ambient_mode)
+	var tgt_pitch := _ambient_target_pitch(_ambient_mode)
+	var k := 1.0 - exp(-dt * 2.6)
+	_ambient_gain_cur_db = lerpf(_ambient_gain_cur_db, tgt_db, k)
+	_ambient_pitch_cur = lerpf(_ambient_pitch_cur, tgt_pitch, k)
+	_ambient_player.volume_db = clampf(_ambient_gain_cur_db + _effective_gain_db(), -80.0, 0.0)
+	_ambient_player.pitch_scale = clampf(_ambient_pitch_cur, 0.75, 1.15)
+
+func _ambient_target_db(mode: String) -> float:
+	match mode:
+		"menu":
+			return -17.5
+		"match":
+			return -22.0
+		"tension":
+			return -29.0
+		"rent":
+			return -24.5
+		"gameover":
+			return -19.5
+		_:
+			return -22.0
+
+func _ambient_target_pitch(mode: String) -> float:
+	match mode:
+		"menu":
+			return 1.00
+		"match":
+			return 0.98
+		"tension":
+			return 0.90
+		"rent":
+			return 0.86
+		"gameover":
+			return 0.96
+		_:
+			return 1.00
+
+func _sync_ambient_playback() -> void:
+	if _ambient_player == null:
+		return
+	var audible := (not muted) and _master_volume > 0.001 and _sfx_volume > 0.001
+	if not audible:
+		if _ambient_player.playing:
+			_ambient_player.stop()
+		return
+	_ambient_player.volume_db = clampf(_ambient_gain_cur_db + _effective_gain_db(), -80.0, 0.0)
+	_ambient_player.pitch_scale = clampf(_ambient_pitch_cur, 0.75, 1.15)
+	if not _ambient_player.playing and is_inside_tree():
+		_ambient_player.play()
+
+func set_ambient_mode(mode: String) -> void:
+	var norm := mode.strip_edges().to_lower()
+	if norm.is_empty():
+		norm = "menu"
+	_ambient_mode = norm
+	_sync_ambient_playback()
+
+func get_ambient_mode() -> String:
+	return _ambient_mode
+
 func set_master_volume(linear: float) -> void:
 	_master_volume = clampf(linear if is_finite(linear) else 1.0, 0.0, 1.0)
+	_sync_ambient_playback()
 
 func get_master_volume() -> float:
 	return _master_volume
 
 func set_sfx_volume(linear: float) -> void:
 	_sfx_volume = clampf(linear if is_finite(linear) else 1.0, 0.0, 1.0)
+	_sync_ambient_playback()
 
 func get_sfx_volume() -> float:
 	return _sfx_volume
@@ -80,6 +201,56 @@ func play(key: String, vol_offset_db: float = 0.0, pitch_scale: float = 1.0) -> 
 	p.pitch_scale = clampf(pitch_scale if is_finite(pitch_scale) else 1.0, 0.25, 4.0)
 	p.stream = _streams[key]
 	p.play()
+
+func play_varied(key: String, vol_offset_db: float = 0.0, pitch_spread: float = 0.05) -> void:
+	var spread := clampf(pitch_spread, 0.0, 0.25)
+	var pitch := 1.0 + _rng.randf_range(-spread, spread)
+	play(key, vol_offset_db, pitch)
+
+func get_char_bark_key(char_id: String, kind: String) -> String:
+	var cid := char_id.strip_edges().to_lower()
+	var k := kind.strip_edges().to_lower()
+	match cid:
+		"don-porky":
+			if k == "laugh":
+				return "bark_porky_laugh"
+			if k == "shock" or k == "panic" or k == "snipe":
+				return "bark_porky_shock"
+			return "bark_porky_grunt"
+		"clucky":
+			if k == "laugh":
+				return "bark_clucky_laugh"
+			if k == "shock" or k == "panic" or k == "snipe":
+				return "bark_clucky_shock"
+			return "bark_clucky_cluck"
+		"madame-foxy":
+			if k == "laugh":
+				return "bark_foxy_laugh"
+			if k == "shock" or k == "panic" or k == "snipe":
+				return "bark_foxy_shock"
+			return "bark_foxy_purr"
+		"deadpan-shiba":
+			if k == "laugh":
+				return "bark_shiba_laugh"
+			if k == "shock" or k == "panic" or k == "snipe":
+				return "bark_shiba_shock"
+			return "bark_shiba_sigh"
+		_:
+			return "emote_laugh" if k == "laugh" else "bark_porky_grunt"
+
+func play_char_bark(char_id: String, kind: String, vol_offset_db: float = -2.0) -> void:
+	var key := get_char_bark_key(char_id, kind)
+	play_varied(key, vol_offset_db, 0.045)
+
+func get_stream_keys() -> Array[String]:
+	var out: Array[String] = []
+	for k in _streams.keys():
+		out.append(str(k))
+	out.sort()
+	return out
+
+func get_stream(key: String) -> AudioStreamWAV:
+	return _streams.get(key, null) as AudioStreamWAV
 
 func _pack_wav(samples: PackedFloat32Array) -> AudioStreamWAV:
 	var bytes := PackedByteArray()
@@ -1022,3 +1193,507 @@ func _make_cigar_crackle() -> AudioStreamWAV:
 		var draw := lp * env * 0.36
 		arr[i] = clampf(tanh((crackle + draw) * 1.15), -0.96, 0.96)
 	return _pack_wav(arr)
+
+func _pack_loop_wav(samples: PackedFloat32Array) -> AudioStreamWAV:
+	var wav := _pack_wav(samples)
+	wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	wav.loop_begin = 0
+	wav.loop_end = samples.size()
+	return wav
+
+# ==============================================================================
+# TACTILE SPEAKEASY CASINO UI & ATMOSPHERE SFX
+# ==============================================================================
+
+func _make_ui_hover() -> AudioStreamWAV:
+	# Feather-light felt & poker-card edge brush
+	var n := int(SAMPLE_RATE * 0.042)
+	var arr := PackedFloat32Array()
+	arr.resize(n)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1101
+	var prev := 0.0
+	for i in range(n):
+		var t := float(i) / SAMPLE_RATE
+		var wn := rng.randf_range(-1.0, 1.0)
+		var hp := wn - prev * 0.82
+		prev = wn
+		var f := lerpf(2100.0, 1280.0, minf(1.0, t / 0.025))
+		var ping := sin(TAU * f * t) * exp(-t * 145.0) * 0.26
+		var brush := hp * exp(-t * 190.0) * 0.16
+		arr[i] = clampf(ping + brush, -0.85, 0.85)
+	return _pack_wav(arr)
+
+func _make_ui_click() -> AudioStreamWAV:
+	# Weighted clay casino chip clack + subtle warm mahogany body tap
+	var n := int(SAMPLE_RATE * 0.085)
+	var arr := PackedFloat32Array()
+	arr.resize(n)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1102
+	var prev := 0.0
+	for i in range(n):
+		var t := float(i) / SAMPLE_RATE
+		var wn := rng.randf_range(-1.0, 1.0)
+		var hp := wn - prev * 0.78
+		prev = wn
+		var body := sin(TAU * lerpf(540.0, 210.0, minf(1.0, t / 0.022)) * t) * exp(-t * 78.0) * 0.44
+		var clay := (
+			sin(TAU * 2380.0 * t) * 0.48
+			+ sin(TAU * 3920.0 * t) * 0.26
+		) * exp(-t * 125.0) * 0.52
+		var snap := hp * exp(-t * 210.0) * 0.28
+		arr[i] = clampf(tanh((body + clay + snap) * 1.10), -0.94, 0.94)
+	return _pack_wav(arr)
+
+func _make_ui_confirm() -> AudioStreamWAV:
+	# Brass seal double-click + warm amber major-fifth glint
+	var n := int(SAMPLE_RATE * 0.24)
+	var arr := PackedFloat32Array()
+	arr.resize(n)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1103
+	var prev := 0.0
+	for i in range(n):
+		var t := float(i) / SAMPLE_RATE
+		var wn := rng.randf_range(-1.0, 1.0)
+		var hp := wn - prev * 0.80
+		prev = wn
+		var thump := sin(TAU * lerpf(260.0, 92.0, minf(1.0, t / 0.045)) * t) * exp(-t * 44.0) * 0.46
+		var chime1 := (sin(TAU * 587.33 * t) * 0.55 + sin(TAU * 1174.66 * t) * 0.22) * exp(-t * 18.0) * 0.36
+		var chime2 := 0.0
+		if t >= 0.042:
+			var dt := t - 0.042
+			chime2 = (sin(TAU * 880.0 * dt) * 0.55 + sin(TAU * 1760.0 * dt) * 0.20) * exp(-dt * 16.0) * 0.38
+		var click := hp * exp(-t * 190.0) * 0.22
+		arr[i] = clampf(tanh((thump + chime1 + chime2 + click) * 1.08), -0.95, 0.95)
+	return _pack_wav(arr)
+
+func _make_ui_back() -> AudioStreamWAV:
+	# Soft low mahogany slide-back & muted felt sweep
+	var n := int(SAMPLE_RATE * 0.14)
+	var arr := PackedFloat32Array()
+	arr.resize(n)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1104
+	var lp := 0.0
+	for i in range(n):
+		var t := float(i) / SAMPLE_RATE
+		lp = lerpf(lp, rng.randf_range(-1.0, 1.0), 0.18)
+		var tone := sin(TAU * lerpf(420.0, 165.0, minf(1.0, t / 0.09)) * t) * exp(-t * 34.0) * 0.42
+		var brush := lp * exp(-t * 28.0) * 0.32
+		arr[i] = clampf(tanh((tone + brush) * 1.08), -0.92, 0.92)
+	return _pack_wav(arr)
+
+func _make_ui_error() -> AudioStreamWAV:
+	# Dry double muted wood-knock rejection (warm & unmistakable, zero harsh buzzer)
+	var n := int(SAMPLE_RATE * 0.22)
+	var arr := PackedFloat32Array()
+	arr.resize(n)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1105
+	var lp := 0.0
+	for i in range(n):
+		var t := float(i) / SAMPLE_RATE
+		lp = lerpf(lp, rng.randf_range(-1.0, 1.0), 0.22)
+		var v := 0.0
+		var k1 := (sin(TAU * 175.0 * t) * 0.65 + sin(TAU * 246.0 * t) * 0.35) * exp(-t * 48.0) * 0.56
+		v += k1 + lp * exp(-t * 70.0) * 0.16
+		if t >= 0.088:
+			var dt := t - 0.088
+			var k2 := (sin(TAU * 146.0 * dt) * 0.68 + sin(TAU * 204.0 * dt) * 0.32) * exp(-dt * 42.0) * 0.60
+			v += k2 + lp * exp(-dt * 65.0) * 0.16
+		arr[i] = clampf(tanh(v * 1.12), -0.95, 0.95)
+	return _pack_wav(arr)
+
+func _make_ready_stamp() -> AudioStreamWAV:
+	# Heavy brass wax-seal stamp THUNK + proud brass ring (Room Stage Ready!)
+	var n := int(SAMPLE_RATE * 0.34)
+	var arr := PackedFloat32Array()
+	arr.resize(n)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1106
+	var lp := 0.0
+	var prev := 0.0
+	for i in range(n):
+		var t := float(i) / SAMPLE_RATE
+		var wn := rng.randf_range(-1.0, 1.0)
+		var hp := wn - prev * 0.80
+		prev = wn
+		lp = lerpf(lp, wn, 0.22)
+		var thunk := sin(TAU * lerpf(168.0, 52.0, minf(1.0, t / 0.08)) * t) * exp(-t * 22.0) * 0.74
+		var wood := lp * exp(-t * 48.0) * 0.34 + hp * exp(-t * 145.0) * 0.26
+		var ring := (
+			sin(TAU * 1046.5 * t) * 0.42
+			+ sin(TAU * 1568.0 * t) * 0.28
+			+ sin(TAU * 2637.0 * t) * 0.14
+		) * exp(-t * 12.5) * 0.34
+		arr[i] = clampf(tanh((thunk + wood + ring) * 1.14), -0.96, 0.96)
+	return _pack_wav(arr)
+
+func _make_chip_clink() -> AudioStreamWAV:
+	# Authentic 3-chip ceramic/clay poker chip cascade clink on bet/buy/rent
+	var n := int(SAMPLE_RATE * 0.38)
+	var arr := PackedFloat32Array()
+	arr.resize(n)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1107
+	var prev := 0.0
+	var hits := [
+		{"t0": 0.000, "f1": 2480.0, "f2": 4210.0, "g": 0.62},
+		{"t0": 0.058, "f1": 2740.0, "f2": 4680.0, "g": 0.76},
+		{"t0": 0.132, "f1": 2360.0, "f2": 3980.0, "g": 0.58},
+	]
+	for i in range(n):
+		var t := float(i) / SAMPLE_RATE
+		var wn := rng.randf_range(-1.0, 1.0)
+		var hp := wn - prev * 0.85
+		prev = wn
+		var v := 0.0
+		for h in hits:
+			var t0: float = float(h["t0"])
+			if t >= t0:
+				var dt := t - t0
+				var g: float = float(h["g"])
+				var clink := (
+					sin(TAU * float(h["f1"]) * dt) * 0.54
+					+ sin(TAU * float(h["f2"]) * dt) * 0.32
+					+ sin(TAU * float(h["f2"]) * 1.44 * dt) * 0.14
+				) * exp(-dt * 42.0) * g
+				var tick := hp * exp(-dt * 180.0) * 0.24 * g
+				v += clink + tick
+		arr[i] = clampf(tanh(v * 1.10), -0.96, 0.96)
+	return _pack_wav(arr)
+
+func _make_owl_hoot() -> AudioStreamWAV:
+	# Eerie Landlord Owl double-hoot ("hoo... hoo-ooooo") + mahogany desk gavel knock for Rent Night
+	var dur := 1.45
+	var n := int(SAMPLE_RATE * dur)
+	var arr := PackedFloat32Array()
+	arr.resize(n)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1108
+	var lp := 0.0
+	var ph := 0.0
+	for i in range(n):
+		var t := float(i) / SAMPLE_RATE
+		var wn := rng.randf_range(-1.0, 1.0)
+		lp = lerpf(lp, wn, 0.10)
+		var hoot_env := 0.0
+		var f := 395.0
+		if t >= 0.08 and t < 0.34:
+			var u := (t - 0.08) / 0.26
+			hoot_env = sin(u * PI) * 0.68
+			f = lerpf(370.0, 415.0, minf(1.0, u * 1.4)) - 22.0 * maxf(0.0, u - 0.65)
+		elif t >= 0.44 and t < 1.12:
+			var u := (t - 0.44) / 0.68
+			hoot_env = sin(minf(1.0, u * 2.4) * PI * 0.5) * exp(-maxf(0.0, u - 0.22) * 2.8) * 0.85
+			f = lerpf(425.0, 322.0, pow(u, 0.85)) + sin(TAU * 5.2 * t) * 4.5
+		ph += TAU * f / SAMPLE_RATE
+		var flute := (sin(ph) * 0.78 + sin(ph * 2.0) * 0.14 + sin(ph * 3.0) * 0.05) * hoot_env
+		var breath := lp * hoot_env * 0.18
+		# Heavy landlord mahogany gavel slam right at t = 0.02s
+		var gavel := 0.0
+		if t >= 0.02:
+			var gt := t - 0.02
+			gavel = (
+				sin(TAU * lerpf(155.0, 54.0, minf(1.0, gt / 0.09)) * gt) * exp(-gt * 20.0) * 0.65
+				+ lp * exp(-gt * 38.0) * 0.32
+			)
+		arr[i] = clampf(tanh((flute + breath + gavel) * 1.08), -0.96, 0.96)
+	return _pack_wav(arr)
+
+# ==============================================================================
+# PER-CHARACTER 3-FORMANT VOCAL BARKS (Organic Dark-Comedy Voices!)
+# ==============================================================================
+
+func _synth_formant_bark(
+	dur: float,
+	seed_val: int,
+	bursts: Array,
+	f1_hz: float,
+	f2_hz: float,
+	f3_hz: float,
+	r1: float,
+	r2: float,
+	r3: float,
+	breath_gain: float,
+	gravel: float
+) -> AudioStreamWAV:
+	var n := int(SAMPLE_RATE * dur)
+	var arr := PackedFloat32Array()
+	arr.resize(n)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_val
+	var sr := float(SAMPLE_RATE)
+
+	var a1_1 := -2.0 * r1 * cos(TAU * f1_hz / sr)
+	var a1_2 := r1 * r1
+	var a2_1 := -2.0 * r2 * cos(TAU * f2_hz / sr)
+	var a2_2 := r2 * r2
+	var a3_1 := -2.0 * r3 * cos(TAU * f3_hz / sr)
+	var a3_2 := r3 * r3
+
+	var y1a := 0.0; var y1b := 0.0
+	var y2a := 0.0; var y2b := 0.0
+	var y3a := 0.0; var y3b := 0.0
+	var ph := 0.0
+	var prev_gl := 0.0
+	var lp := 0.0
+	var prev_wn := 0.0
+
+	for i in range(n):
+		var t := float(i) / sr
+		var wn := rng.randf_range(-1.0, 1.0)
+		var hp := wn - prev_wn * 0.80
+		prev_wn = wn
+		lp = lerpf(lp, wn, 0.20)
+
+		var env := 0.0
+		var f0 := 150.0
+		var breath_env := 0.0
+		for b in bursts:
+			var t0: float = float(b["t0"])
+			var bd: float = float(b["dur"])
+			if t >= t0 and t < t0 + bd:
+				var u := (t - t0) / maxf(0.001, bd)
+				var gain: float = float(b.get("g", 1.0))
+				var atk := sin(minf(1.0, u / 0.18) * PI * 0.5)
+				var rel := exp(-maxf(0.0, u - 0.18) * float(b.get("decay", 3.6))) * (1.0 - maxf(0.0, (u - 0.84) / 0.16))
+				var e := clampf(atk * rel, 0.0, 1.0) * gain
+				if e > env:
+					env = e
+					f0 = lerpf(float(b["f0"]), float(b["f1"]), u)
+				if u < 0.30:
+					breath_env = maxf(breath_env, sin((u / 0.30) * PI) * gain)
+
+		var jitter := sin(TAU * 23.0 * t) * gravel * 0.06
+		ph = fmod(ph + f0 * (1.0 + jitter) / sr, 1.0)
+		var gl := 0.0
+		if ph < 0.42:
+			var q := ph / 0.42
+			gl = 3.0 * q * q - 2.0 * q * q * q
+		elif ph < 0.58:
+			var q := (ph - 0.42) / 0.16
+			gl = cos(q * PI * 0.5)
+		var dgl := (gl - prev_gl) * 2.2
+		prev_gl = gl
+
+		var rasp := (1.0 + lp * gravel * 0.65)
+		var exc := (dgl * env * rasp) + (hp * 0.42 + lp * 0.58) * (breath_env * breath_gain + env * breath_gain * 0.38)
+		var y1 := exc * 0.56 - a1_1 * y1a - a1_2 * y1b
+		y1b = y1a; y1a = y1
+		var y2 := exc * 0.32 - a2_1 * y2a - a2_2 * y2b
+		y2b = y2a; y2a = y2
+		var y3 := exc * 0.15 - a3_1 * y3a - a3_2 * y3b
+		y3b = y3a; y3a = y3
+
+		var vocal := (y1 * 0.62 + y2 * 0.40 + y3 * 0.22) * 0.44
+		arr[i] = clampf(tanh(vocal * 1.18), -0.96, 0.96)
+	return _pack_wav(arr)
+
+func _make_bark_porky_laugh() -> AudioStreamWAV:
+	# Booming gravelly mob-boss belly chuckle ("Ho-ho-HO-ha!")
+	return _synth_formant_bark(
+		1.28, 1201,
+		[
+			{"t0": 0.02, "dur": 0.24, "f0": 134.0, "f1": 106.0, "g": 0.88, "decay": 3.2},
+			{"t0": 0.27, "dur": 0.26, "f0": 142.0, "f1": 108.0, "g": 1.00, "decay": 3.0},
+			{"t0": 0.54, "dur": 0.29, "f0": 152.0, "f1": 102.0, "g": 0.96, "decay": 2.8},
+			{"t0": 0.84, "dur": 0.36, "f0": 124.0, "f1": 88.0, "g": 0.72, "decay": 3.6},
+		],
+		520.0, 980.0, 2280.0, 0.954, 0.938, 0.915, 0.24, 0.55
+	)
+
+func _make_bark_porky_grunt() -> AudioStreamWAV:
+	# Confident chesty mob-boss "Heh-hmph!"
+	return _synth_formant_bark(
+		0.42, 1202,
+		[
+			{"t0": 0.02, "dur": 0.32, "f0": 126.0, "f1": 94.0, "g": 0.92, "decay": 3.8},
+		],
+		500.0, 940.0, 2220.0, 0.952, 0.935, 0.912, 0.26, 0.62
+	)
+
+func _make_bark_porky_shock() -> AudioStreamWAV:
+	# Startled booming boar gasp-snort!
+	return _synth_formant_bark(
+		0.48, 1203,
+		[
+			{"t0": 0.01, "dur": 0.16, "f0": 115.0, "f1": 182.0, "g": 0.95, "decay": 2.6},
+			{"t0": 0.17, "dur": 0.26, "f0": 176.0, "f1": 118.0, "g": 0.82, "decay": 4.2},
+		],
+		610.0, 1140.0, 2400.0, 0.950, 0.936, 0.915, 0.36, 0.72
+	)
+
+func _make_bark_clucky_laugh() -> AudioStreamWAV:
+	# Manic rapid comedic rooster cackle ("Bwak-ha-ha-ka!")
+	return _synth_formant_bark(
+		1.15, 1211,
+		[
+			{"t0": 0.02, "dur": 0.16, "f0": 420.0, "f1": 545.0, "g": 0.86, "decay": 3.6},
+			{"t0": 0.19, "dur": 0.15, "f0": 490.0, "f1": 410.0, "g": 0.94, "decay": 3.8},
+			{"t0": 0.35, "dur": 0.16, "f0": 540.0, "f1": 430.0, "g": 1.00, "decay": 3.6},
+			{"t0": 0.53, "dur": 0.17, "f0": 470.0, "f1": 365.0, "g": 0.86, "decay": 3.8},
+			{"t0": 0.72, "dur": 0.28, "f0": 430.0, "f1": 310.0, "g": 0.68, "decay": 4.2},
+		],
+		910.0, 2180.0, 3380.0, 0.948, 0.936, 0.912, 0.22, 0.32
+	)
+
+func _make_bark_clucky_cluck() -> AudioStreamWAV:
+	# Twitchy nervous rooster double-cluck ("Bwak-buk!")
+	return _synth_formant_bark(
+		0.44, 1212,
+		[
+			{"t0": 0.02, "dur": 0.14, "f0": 370.0, "f1": 485.0, "g": 0.88, "decay": 4.2},
+			{"t0": 0.19, "dur": 0.18, "f0": 455.0, "f1": 340.0, "g": 0.78, "decay": 4.4},
+		],
+		880.0, 2080.0, 3260.0, 0.946, 0.934, 0.910, 0.20, 0.28
+	)
+
+func _make_bark_clucky_shock() -> AudioStreamWAV:
+	# Hilarious pitch-broken panic rooster squawk ("BWAAAK!")
+	return _synth_formant_bark(
+		0.56, 1213,
+		[
+			{"t0": 0.01, "dur": 0.22, "f0": 390.0, "f1": 650.0, "g": 1.00, "decay": 2.2},
+			{"t0": 0.22, "dur": 0.28, "f0": 630.0, "f1": 440.0, "g": 0.86, "decay": 3.8},
+		],
+		980.0, 2320.0, 3540.0, 0.950, 0.940, 0.916, 0.30, 0.45
+	)
+
+func _make_bark_foxy_laugh() -> AudioStreamWAV:
+	# Velvety sly femme-fatale 3-beat chuckle ("Fufu-fu~")
+	return _synth_formant_bark(
+		1.12, 1221,
+		[
+			{"t0": 0.04, "dur": 0.24, "f0": 265.0, "f1": 230.0, "g": 0.82, "decay": 3.0},
+			{"t0": 0.30, "dur": 0.26, "f0": 292.0, "f1": 244.0, "g": 0.92, "decay": 2.9},
+			{"t0": 0.58, "dur": 0.38, "f0": 276.0, "f1": 212.0, "g": 0.78, "decay": 3.4},
+		],
+		640.0, 1680.0, 2760.0, 0.954, 0.940, 0.918, 0.34, 0.10
+	)
+
+func _make_bark_foxy_purr() -> AudioStreamWAV:
+	# Smooth intoxicating fox hum-purr ("Mmm~")
+	return _synth_formant_bark(
+		0.52, 1222,
+		[
+			{"t0": 0.02, "dur": 0.42, "f0": 222.0, "f1": 258.0, "g": 0.80, "decay": 2.6},
+		],
+		520.0, 1480.0, 2620.0, 0.956, 0.938, 0.914, 0.28, 0.22
+	)
+
+func _make_bark_foxy_shock() -> AudioStreamWAV:
+	# Crisp surprised feline gasp ("Ah?!")
+	return _synth_formant_bark(
+		0.42, 1223,
+		[
+			{"t0": 0.01, "dur": 0.28, "f0": 270.0, "f1": 395.0, "g": 0.92, "decay": 3.6},
+		],
+		740.0, 1860.0, 2940.0, 0.950, 0.936, 0.914, 0.42, 0.12
+	)
+
+func _make_bark_shiba_laugh() -> AudioStreamWAV:
+	# World-weary deadpan detective single chuckle ("Heh..." + dry exhale)
+	return _synth_formant_bark(
+		0.66, 1231,
+		[
+			{"t0": 0.03, "dur": 0.20, "f0": 162.0, "f1": 134.0, "g": 0.78, "decay": 3.8},
+			{"t0": 0.26, "dur": 0.30, "f0": 136.0, "f1": 116.0, "g": 0.42, "decay": 4.4},
+		],
+		510.0, 1340.0, 2440.0, 0.946, 0.932, 0.908, 0.46, 0.16
+	)
+
+func _make_bark_shiba_sigh() -> AudioStreamWAV:
+	# Exhausted noir detective long sigh ("Haaah...")
+	return _synth_formant_bark(
+		0.72, 1232,
+		[
+			{"t0": 0.03, "dur": 0.60, "f0": 148.0, "f1": 110.0, "g": 0.56, "decay": 2.8},
+		],
+		540.0, 1280.0, 2380.0, 0.942, 0.926, 0.904, 0.74, 0.12
+	)
+
+func _make_bark_shiba_shock() -> AudioStreamWAV:
+	# Rare startled low detective "Hrgh?!"
+	return _synth_formant_bark(
+		0.38, 1233,
+		[
+			{"t0": 0.01, "dur": 0.26, "f0": 142.0, "f1": 212.0, "g": 0.88, "decay": 4.0},
+		],
+		590.0, 1460.0, 2520.0, 0.948, 0.934, 0.910, 0.34, 0.28
+	)
+
+# ==============================================================================
+# SEAMLESS LOOPING SPEAKEASY NOIR TAVERN AMBIENCE BED (8.0s Period)
+# ==============================================================================
+
+func _make_tavern_ambience() -> AudioStreamWAV:
+	# Warm smoky speakeasy room tone + slow dark jazz Dm9 -> Gm9 Rhodes/upright-bass bed + subtle vinyl warmth
+	var dur := 8.0
+	var n := int(SAMPLE_RATE * dur)
+	var arr := PackedFloat32Array()
+	arr.resize(n)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1929
+	var sr := float(SAMPLE_RATE)
+	var lp_room := 0.0
+	var lp_murmur := 0.0
+	var prev_wn := 0.0
+	var pop_env := 0.0
+
+	# Integer-cycle-friendly frequencies on 8.0s period for 100% clickless wrap!
+	# Chord A (0..4s): Dm9 (D2=73.5, F3=174.5, A3=220.0, C4=261.5, E4=329.5)
+	# Chord B (4..8s): Gm9 (G2=98.0, Bb3=233.0, D4=293.5, F4=349.0, A4=440.0)
+	for i in range(n):
+		var t := float(i) / sr
+		var wn := rng.randf_range(-1.0, 1.0)
+		var hp := wn - prev_wn * 0.88
+		prev_wn = wn
+		lp_room = lerpf(lp_room, wn, 0.032)
+		lp_murmur = lerpf(lp_murmur, wn, 0.008)
+
+		# Smooth crossfade between Dm9 (first half) and Gm9 (second half) with exact loop closure
+		var w_a := 0.5 + 0.5 * cos(TAU * t / dur)
+		var w_b := 1.0 - w_a
+		var swell := 0.80 + 0.20 * sin(TAU * t / 4.0)
+
+		var bass_a := (sin(TAU * 73.5 * t) * 0.72 + sin(TAU * 147.0 * t) * 0.20) * w_a
+		var bass_b := (sin(TAU * 98.0 * t) * 0.72 + sin(TAU * 196.0 * t) * 0.20) * w_b
+		var bass := (bass_a + bass_b) * 0.22 * swell
+
+		var pad_a := (
+			sin(TAU * 174.5 * t) * 0.30
+			+ sin(TAU * 220.0 * t) * 0.26
+			+ sin(TAU * 261.5 * t) * 0.22
+			+ sin(TAU * 329.5 * t) * 0.14
+		) * w_a
+		var pad_b := (
+			sin(TAU * 233.0 * t) * 0.28
+			+ sin(TAU * 293.5 * t) * 0.24
+			+ sin(TAU * 349.0 * t) * 0.18
+			+ sin(TAU * 440.0 * t) * 0.10
+		) * w_b
+		var trem := 0.86 + 0.14 * sin(TAU * 1.5 * t)
+		var pad := (pad_a + pad_b) * 0.16 * trem * swell
+
+		# Subtle warm vintage vinyl crackle pops (rare & gentle)
+		if rng.randf() < 0.00055:
+			pop_env = rng.randf_range(0.18, 0.55)
+		pop_env *= 0.945
+		var vinyl := hp * pop_env * 0.14
+
+		# Dim speakeasy room air & distant bar murmur
+		var room := lp_room * 0.12 + lp_murmur * 0.16
+		arr[i] = clampf(tanh((bass + pad + room + vinyl) * 1.05), -0.92, 0.92)
+
+	# Seamless 0.20s loop boundary overlap-blend (zero click on repeat!)
+	var xf := int(SAMPLE_RATE * 0.20)
+	for i in range(xf):
+		var u := float(i) / float(xf)
+		var s_end: float = arr[n - xf + i]
+		var s_beg: float = arr[i]
+		arr[i] = lerpf(s_end, s_beg, u)
+		arr[n - xf + i] = lerpf(s_end, s_beg, u * 0.5)
+	return _pack_loop_wav(arr)

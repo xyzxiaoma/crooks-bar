@@ -112,7 +112,11 @@ var emote_cooldowns: Dictionary = {
 	"LAUGH": 0.0,
 	"COIN_FLIP": 0.0,
 }
-var ai_social_timer := 9.0
+var ai_social_timer := 7.5
+var _ai_roulette_hb_timer := 0.0
+var _reactive_emote_timer := 0.0
+var _reactive_emote_pid := ""
+var _reactive_emote_id := ""
 
 # Spectator mode state (when local player is eliminated while >= 2 players remain)
 var is_spectating := false
@@ -215,7 +219,7 @@ func _connect_ui_signals() -> void:
 	login_screen.server_health_retry_requested.connect(_on_server_health_retry)
 	login_screen.settings_requested.connect(_open_settings_overlay)
 	login_screen.quit_requested.connect(func() -> void: get_tree().quit())
-	login_screen.ui_sfx.connect(func(key: String) -> void: sfx.play("tick" if key == "click" else key))
+	login_screen.ui_sfx.connect(_on_ui_sfx)
 
 	# Home / Title Screen
 	title_screen.play_requested.connect(_start_new_match)
@@ -225,10 +229,11 @@ func _connect_ui_signals() -> void:
 	title_screen.logout_requested.connect(_request_logout_confirm)
 	title_screen.quit_requested.connect(func() -> void: get_tree().quit())
 	title_screen.character_selected.connect(_on_home_character_selected)
-	title_screen.ui_sfx.connect(func(key: String) -> void: sfx.play("tick" if key == "click" else key))
+	title_screen.ui_sfx.connect(_on_ui_sfx)
 
 	# Online Lobby Hub Screen
 	lobby_hub_screen.back_requested.connect(func() -> void:
+		sfx.play_varied("ui_back", -2.5, 0.04)
 		router.go_to(ScreenRouter.Screen.HOME, true)
 	)
 	lobby_hub_screen.refresh_rooms_requested.connect(_fetch_lobby_rooms)
@@ -236,7 +241,7 @@ func _connect_ui_signals() -> void:
 	lobby_hub_screen.join_by_code_requested.connect(_on_hub_join_by_code)
 	lobby_hub_screen.lan_fallback_requested.connect(_open_lan_fallback_dialog)
 	lobby_hub_screen.logout_requested.connect(_request_logout_confirm)
-	lobby_hub_screen.ui_sfx.connect(func(key: String) -> void: sfx.play("tick" if key == "click" else key))
+	lobby_hub_screen.ui_sfx.connect(_on_ui_sfx)
 
 	# Layer-40 LAN Fallback Dialog
 	lan_fallback_dialog.host_lan_requested.connect(_on_lan_host_room)
@@ -249,20 +254,28 @@ func _connect_ui_signals() -> void:
 		_pending_lan_join = false
 		_update_mouse_capture()
 	)
-	lan_fallback_dialog.ui_sfx.connect(func(key: String) -> void: sfx.play("tick" if key == "click" else key))
+	lan_fallback_dialog.ui_sfx.connect(_on_ui_sfx)
 
 	# 3D Room Waiting Stage Screen
 	room_stage_screen.leave_room_requested.connect(_on_room_stage_leave_requested)
 	room_stage_screen.character_change_requested.connect(_on_room_stage_char_changed)
-	room_stage_screen.toggle_ready_requested.connect(func() -> void: net.request_toggle_ready())
+	room_stage_screen.toggle_ready_requested.connect(func() -> void:
+		sfx.play_varied("ready_stamp", -2.0, 0.04)
+		var cid: String = GameCore.CHARACTER_ORDER[clampi(selected_char_idx, 0, GameCore.CHARACTER_ORDER.size() - 1)]
+		sfx.play_char_bark(cid, "ready", -4.5)
+		net.request_toggle_ready()
+	)
 	room_stage_screen.start_countdown_requested.connect(func() -> void:
+		sfx.play("ui_confirm", -1.5)
 		net.bind_host_core(core)
 		net.request_start_countdown()
 	)
 	room_stage_screen.cancel_countdown_requested.connect(func() -> void:
+		sfx.play("ui_back", -2.0)
 		net.cancel_start_countdown("房主已取消开局倒计时")
 	)
 	room_stage_screen.rule_preset_selected.connect(func(preset_id: String) -> void:
+		sfx.play_varied("ui_confirm", -3.0, 0.04)
 		net.apply_rule_preset(preset_id)
 		toast_stack.push_toast("已切换房间规则预设", "info", 2.2)
 	)
@@ -284,7 +297,7 @@ func _connect_ui_signals() -> void:
 		_sync_mic_ui_state()
 		toast_stack.push_toast("麦克风已关闭" if muted else "麦克风已开启", "warn" if muted else "safe", 1.8)
 	)
-	room_stage_screen.ui_sfx.connect(func(key: String) -> void: sfx.play("tick" if key == "click" else key))
+	room_stage_screen.ui_sfx.connect(_on_ui_sfx)
 
 	pause_overlay.resume_requested.connect(func() -> void: _set_paused(false))
 	pause_overlay.guide_requested.connect(func() -> void: _set_guide_visible(true))
@@ -300,21 +313,21 @@ func _connect_ui_signals() -> void:
 	pause_overlay.peer_kick_requested.connect(_request_kick_peer_confirm)
 	pause_overlay.copy_address_requested.connect(_on_copy_room_code_toast)
 	pause_overlay.streamer_mode_toggled.connect(_on_streamer_mode_toggled)
-	pause_overlay.ui_sfx.connect(func(key: String) -> void: sfx.play("tick" if key == "click" else key))
+	pause_overlay.ui_sfx.connect(_on_ui_sfx)
 
 	guide_overlay.close_requested.connect(func() -> void:
-		sfx.play("tick")
+		sfx.play_varied("ui_back", -3.0, 0.04)
 		_set_guide_visible(false)
 	)
-	guide_overlay.ui_sfx.connect(func(key: String) -> void: sfx.play("tick" if key == "click" else key))
+	guide_overlay.ui_sfx.connect(_on_ui_sfx)
 
 	settings_overlay.settings_changed.connect(func(cfg: Dictionary) -> void: _apply_user_settings(cfg, true))
 	settings_overlay.closed.connect(_on_settings_closed)
-	settings_overlay.ui_sfx.connect(func(key: String) -> void: sfx.play("tick" if key == "click" else key))
+	settings_overlay.ui_sfx.connect(_on_ui_sfx)
 
 	confirm_dialog.confirmed.connect(_on_confirm_dialog_confirmed)
 	confirm_dialog.cancelled.connect(_on_confirm_dialog_cancelled)
-	confirm_dialog.ui_sfx.connect(func(key: String) -> void: sfx.play("tick" if key == "click" else key))
+	confirm_dialog.ui_sfx.connect(_on_ui_sfx)
 
 	rent_overlay.advance_requested.connect(_do_advance_rent)
 
@@ -387,12 +400,44 @@ func _is_in_pre_match_screen() -> bool:
 		or router.current_screen == ScreenRouter.Screen.ROOM_STAGE
 	)
 
+func _on_ui_sfx(key: String) -> void:
+	match key:
+		"click":
+			sfx.play_varied("ui_click", -2.5, 0.045)
+		"hover":
+			sfx.play_varied("ui_hover", -5.5, 0.04)
+		"confirm":
+			sfx.play_varied("ui_confirm", -2.0, 0.03)
+		"back":
+			sfx.play_varied("ui_back", -2.5, 0.04)
+		"error":
+			sfx.play("ui_error", -2.0)
+		"slide":
+			sfx.play_varied("slide", -3.0, 0.05)
+		_:
+			sfx.play_varied(key, -2.0, 0.04)
+
+func _sync_ambient_audio() -> void:
+	if _is_in_pre_match_screen():
+		sfx.set_ambient_mode("menu")
+		return
+	match core.phase:
+		"ROULETTE", "SNIPE_TARGET":
+			sfx.set_ambient_mode("tension")
+		"RENT_COLLECTION":
+			sfx.set_ambient_mode("rent")
+		"GAME_OVER":
+			sfx.set_ambient_mode("gameover")
+		_:
+			sfx.set_ambient_mode("match")
+
 func _on_router_screen_changed(prev_screen: int, next_screen: int) -> void:
 	var instant_cam: bool = (prev_screen < 0)
 	match next_screen:
 		ScreenRouter.Screen.LOGIN:
 			voice.set_lobby_mic_test(false)
 			world.set_stage_preset(TavernWorld.StagePreset.AMBIENT, [], instant_cam)
+			sfx.set_ambient_mode("menu")
 		ScreenRouter.Screen.HOME:
 			voice.set_lobby_mic_test(false)
 			var cid: String = GameCore.CHARACTER_ORDER[selected_char_idx]
@@ -400,10 +445,12 @@ func _on_router_screen_changed(prev_screen: int, next_screen: int) -> void:
 			world.set_stage_preset(TavernWorld.StagePreset.HOME_HERO, [], instant_cam)
 			title_screen.set_selected_character(selected_char_idx, false)
 			core.phase = "TITLE"
+			sfx.set_ambient_mode("menu")
 		ScreenRouter.Screen.LOBBY_HUB:
 			voice.set_lobby_mic_test(false)
 			world.set_stage_preset(TavernWorld.StagePreset.TABLE_WIDE, [], false)
 			core.phase = "TITLE"
+			sfx.set_ambient_mode("menu")
 		ScreenRouter.Screen.ROOM_STAGE:
 			var snap: Dictionary = net.get_room_snapshot()
 			var seats: Array = snap.get("seats", []) if bool(snap.get("in_room", false)) else []
@@ -415,8 +462,10 @@ func _on_router_screen_changed(prev_screen: int, next_screen: int) -> void:
 			room_stage_screen.sync_room_state(snap)
 			room_stage_screen.update_seat_anchors(world.get_lobby_slot_screen_anchors())
 			core.phase = "TITLE"
+			sfx.set_ambient_mode("menu")
 		ScreenRouter.Screen.IN_MATCH, ScreenRouter.Screen.RENT_SHOWDOWN, ScreenRouter.Screen.GAME_OVER:
 			voice.set_lobby_mic_test(false)
+			_sync_ambient_audio()
 	_sync_hud_visibility()
 	_update_mouse_capture()
 
@@ -1083,6 +1132,7 @@ func _on_room_stage_char_changed(char_id: String) -> void:
 	var idx := GameCore.CHARACTER_ORDER.find(char_id)
 	if idx >= 0:
 		selected_char_idx = idx
+		sfx.play_char_bark(char_id, "pick", -3.0)
 		SessionStore.save_session({"preferred_char_id": char_id})
 		if backend.is_authenticated():
 			backend.current_user["preferred_char_id"] = char_id
@@ -1117,7 +1167,8 @@ func _on_net_room_state_changed(snapshot: Dictionary) -> void:
 func _on_net_countdown_changed(seconds_left: int) -> void:
 	room_stage_screen.set_countdown(seconds_left)
 	if seconds_left > 0:
-		sfx.play("tick", -2.0)
+		var pitch := 1.0 + float(maxi(0, 3 - seconds_left)) * 0.12
+		sfx.play("ui_confirm" if seconds_left == 1 else "ui_click", -1.5, pitch)
 
 func _on_net_connection_state_changed(state: String, detail: String) -> void:
 	if state == "connected" and not net.is_room_host():
@@ -1301,7 +1352,7 @@ func _apply_net_ai_cue(kind: String, pid_int: int, payload: String) -> void:
 		"ai_emote":
 			if not payload.is_empty():
 				world.play_social_emote(wpid, payload, 0.0)
-				_play_emote_sfx(payload, -7.0)
+				_play_emote_sfx(payload, -6.5, _get_player_char_id(net_pid))
 		"handoff_consider":
 			world.set_mood(wpid, "consider", 1.25)
 			match_hud.set_handoff_prompt(payload, CrooksTheme.BRASS_HOT)
@@ -1328,7 +1379,7 @@ func _on_net_remote_emote(pid: String, emote_id: String, target_yaw: float) -> v
 		return
 	var wpid := _net_to_world_pid(pid)
 	world.play_social_emote(wpid, emote_id, target_yaw)
-	_play_emote_sfx(emote_id, -5.0)
+	_play_emote_sfx(emote_id, -4.5, _get_player_char_id(pid))
 
 func _on_net_remote_look(pid: String, yaw: float, pitch: float) -> void:
 	if _is_in_pre_match_screen() or pid == local_pid:
@@ -1471,7 +1522,11 @@ func _reset_match_runtime_state() -> void:
 	_human_social_was_cd = false
 	for k in emote_cooldowns.keys():
 		emote_cooldowns[k] = 0.0
-	ai_social_timer = randf_range(7.0, 13.0)
+	ai_social_timer = randf_range(5.5, 10.0)
+	_ai_roulette_hb_timer = 0.0
+	_reactive_emote_timer = 0.0
+	_reactive_emote_pid = ""
+	_reactive_emote_id = ""
 	online_turn_timer = 0.0
 	online_turn_total = 0.0
 	_last_turn_key = ""
@@ -1526,6 +1581,7 @@ func _preview_selected_character(trigger_reaction := true) -> void:
 	core.phase = "TITLE"
 	world.set_title_selected_character(cid, trigger_reaction)
 	if trigger_reaction:
+		sfx.play_char_bark(cid, "pick", -3.0)
 		SessionStore.save_session({"preferred_char_id": cid})
 		if backend.is_authenticated():
 			backend.current_user["preferred_char_id"] = cid
@@ -1698,18 +1754,39 @@ func _maybe_trigger_roulette_entry_fx() -> void:
 	if core.roulette_target_id == local_pid:
 		match_hud.pulse_cylinder_spin()
 
-func _play_emote_sfx(emote_id: String, vol_db := 0.0) -> void:
+func _get_player_char_id(pid: String) -> String:
+	var p := core.get_player(pid)
+	if not p.is_empty():
+		return str(p.get("character_id", ""))
+	return ""
+
+func _play_emote_sfx(emote_id: String, vol_db := 0.0, char_id: String = "") -> void:
 	match emote_id:
 		"drink":
-			sfx.play("drink", vol_db)
+			sfx.play_varied("drink", vol_db, 0.04)
 		"smoke":
-			sfx.play("smoke", vol_db)
+			sfx.play_varied("smoke", vol_db, 0.04)
 		"slam_point":
-			sfx.play("table_slam", vol_db)
+			sfx.play_varied("table_slam", vol_db, 0.05)
 		"laugh":
-			sfx.play("emote_laugh", vol_db)
+			if not char_id.is_empty():
+				sfx.play_char_bark(char_id, "laugh", vol_db)
+			else:
+				sfx.play_varied("emote_laugh", vol_db, 0.05)
 		"coin_flip":
-			sfx.play("coin_flip", vol_db)
+			sfx.play_varied("coin_flip", vol_db, 0.04)
+
+func _queue_reactive_ai_emote(pid: String, emote_id: String, delay_sec := 0.85) -> void:
+	if is_online_match and not net.is_room_host():
+		return
+	var p := core.get_player(pid)
+	if p.is_empty() or bool(p.get("is_human", false)) or not bool(p.get("alive", false)):
+		return
+	if world.is_social_action_busy(_net_to_world_pid(pid)):
+		return
+	_reactive_emote_pid = pid
+	_reactive_emote_id = emote_id
+	_reactive_emote_timer = delay_sec
 
 func _sync_all() -> void:
 	var is_client_online := is_online_match and not net.is_room_host()
@@ -1731,26 +1808,41 @@ func _sync_all() -> void:
 				sfx.play("box_slide", -2.0)
 				world.trigger_slam()
 				world.set_mood(w_actor, "slam", 1.0)
+			if actor_id != local_pid:
+				sfx.play_char_bark(_get_player_char_id(actor_id), "smug", -6.5)
 		elif t == "BUYER_PASSED":
 			if is_remote_or_client_ai:
 				sfx.play("box_slide", -2.5)
 				world.set_mood(w_actor, "pass", 1.35)
+			if actor_id != local_pid:
+				sfx.play_char_bark(_get_player_char_id(actor_id), "pass", -7.5)
 		elif t == "CHEAT_PEEK":
 			# Stealth rule: cheat card usage is strictly private to the actor — zero VFX/SFX leak to other players!
 			pass
 		elif t == "BOX_BOUGHT":
 			var it: String = str(core.last_resolution.get("item", "GOLD"))
+			sfx.play_varied("chip_clink", -2.5, 0.05)
 			_play_item_reveal_sfx(it)
 			if it == "BOMB":
 				cinema_banner.show_impact("定时炸弹！", ev["text"], CrooksTheme.BLOOD_DANGER, 1.8)
+				sfx.play_char_bark(_get_player_char_id(actor_id), "shock", -2.5)
+				if core.merchant_id != actor_id and not core.merchant_id.is_empty():
+					sfx.play_char_bark(_get_player_char_id(core.merchant_id), "laugh", -4.5)
+					reveal_mood_override[w_merch] = {"mood": "smug", "dur": 2.4}
+					_queue_reactive_ai_emote(core.merchant_id, "laugh" if randf() < 0.72 else "smoke", 0.75)
 			elif it == "SNIPE":
 				cinema_banner.show_impact("借刀杀人！", ev["text"], CrooksTheme.BLOOD_DANGER, 1.7)
+				sfx.play_char_bark(_get_player_char_id(actor_id), "smug", -3.0)
 			elif it == "ROBIN_HOOD":
 				cinema_banner.show_banner(ev["text"], CrooksTheme.FELT_SAFE, 2.3)
+				sfx.play_char_bark(_get_player_char_id(actor_id), "laugh", -4.0)
 				reveal_mood_override[w_actor] = {"mood": "smug", "dur": 2.5}
+				_queue_reactive_ai_emote(actor_id, "coin_flip", 0.85)
 			else:
 				cinema_banner.show_banner(ev["text"], CrooksTheme.BRASS_HOT, 2.3)
+				sfx.play_char_bark(_get_player_char_id(actor_id), "smug", -3.5)
 				reveal_mood_override[w_actor] = {"mood": "smug", "dur": 2.5}
+				_queue_reactive_ai_emote(actor_id, "coin_flip" if randf() < 0.65 else "drink", 0.80)
 				if core.merchant_id != actor_id:
 					reveal_mood_override[w_merch] = {"mood": "pass", "dur": 1.8}
 		elif t == "BOX_UNSOLD":
@@ -1758,12 +1850,14 @@ func _sync_all() -> void:
 			_play_item_reveal_sfx(it)
 			if it == "BOMB":
 				cinema_banner.show_impact("自作自受！", ev["text"], CrooksTheme.BLOOD_DANGER, 1.8)
+				sfx.play_char_bark(_get_player_char_id(core.merchant_id), "shock", -2.5)
 			else:
 				cinema_banner.show_banner(ev["text"], CrooksTheme.BRASS_HOT, 2.2)
 				if it != "SNIPE":
 					reveal_mood_override[w_merch] = {"mood": "pass", "dur": 1.8}
 		elif t == "RENT_DEFAULTED":
 			world.set_mood(w_actor, "shock", 3.0)
+			sfx.play_char_bark(_get_player_char_id(actor_id), "shock", -2.5)
 		elif t == "BLACK_MARKET_BAILOUT" or t == "TURN_TIMEOUT":
 			cinema_banner.show_banner(str(ev.get("text", "")), CrooksTheme.BRASS_GOLD, 2.0)
 		elif t == "ROULETTE_BANG":
@@ -1819,6 +1913,7 @@ func _sync_all() -> void:
 			world.set_mood(w_actor, "point", 2.4)
 			if core.roulette_target_id != "":
 				world.set_mood(_net_to_world_pid(core.roulette_target_id), "shock", 2.4)
+				sfx.play_char_bark(_get_player_char_id(core.roulette_target_id), "shock", -2.5)
 		elif t == "CARDS_DEALT":
 			var deals: Array = ev.get("deals", [])
 			if not deals.is_empty():
@@ -1877,6 +1972,7 @@ func _sync_all() -> void:
 			_sync_pause_network_context()
 	if not world.hold_roulette_visuals:
 		_sync_phase_overlays()
+	_sync_ambient_audio()
 	_sync_hud_visibility()
 	_update_mouse_capture()
 	_schedule_next_step()
@@ -1902,8 +1998,16 @@ func _sync_phase_overlays() -> void:
 				"odds": GameCore.get_odds_text(p) if not p.is_empty() else "1/6",
 			})
 		if phase_changed:
-			sfx.play("bell", -2.0)
-			sfx.play("tension_drone", -2.0)
+			sfx.play("owl_hoot", -1.5)
+			sfx.play("bell", -3.0)
+			sfx.play("tension_drone", -3.0)
+			var any_paid := false
+			for o in outcomes:
+				if bool(o.get("paid", false)):
+					any_paid = true
+					break
+			if any_paid:
+				sfx.play("chip_clink", -3.5)
 		if router.current_screen != ScreenRouter.Screen.RENT_SHOWDOWN:
 			router.go_to(ScreenRouter.Screen.RENT_SHOWDOWN, false)
 		rent_overlay.set_advance_permission(not is_online_match or net.is_room_host())
@@ -2004,7 +2108,8 @@ func _schedule_next_step() -> void:
 
 func _adjust_price(delta: int) -> void:
 	draft_price = clampi(draft_price + delta, GameCore.MIN_ASKING_PRICE, GameCore.MAX_ASKING_PRICE)
-	sfx.play("tick")
+	var price_u := float(draft_price - GameCore.MIN_ASKING_PRICE) / float(maxi(1, GameCore.MAX_ASKING_PRICE - GameCore.MIN_ASKING_PRICE))
+	sfx.play("ui_click", -3.5, 0.88 + price_u * 0.30)
 	match_hud.sync_from_core(core, draft_price, draft_use_swap, _current_snipe_target_name(), 0, _is_human_social_on_cooldown(), emote_cooldowns)
 	match_hud.pulse_dial(-1 if delta < 0 else 1)
 	match_hud.flash_keycap("ADJUST")
@@ -2457,14 +2562,22 @@ func _process(dt: float) -> void:
 	var in_self_roulette := (not _is_in_pre_match_screen()) and ((core.phase == "ROULETTE" and core.roulette_target_id == local_pid) or human_shot_stage > 0)
 	tension_vignette.step_effect(dt, in_self_roulette)
 
-	# Audible heartbeat during human Roulette waiting beat
+	# Audible heartbeat during human Roulette waiting beat (and subtle pulse during AI Roulette aim!)
 	if in_self_roulette and human_shot_stage == 0 and (is_online_match or not _is_any_modal_open()):
 		heartbeat_timer -= dt
 		if heartbeat_timer <= 0.0:
 			heartbeat_timer = 0.85
 			sfx.play("heartbeat", -2.0)
+		_ai_roulette_hb_timer = 0.35
+	elif (not _is_in_pre_match_screen()) and core.phase == "ROULETTE" and core.roulette_target_id != local_pid and roulette_stage == 1 and post_shot_hold <= 0.0:
+		_ai_roulette_hb_timer -= dt
+		if _ai_roulette_hb_timer <= 0.0:
+			_ai_roulette_hb_timer = 0.72
+			sfx.play("heartbeat", -6.0, 1.06)
+		heartbeat_timer = 0.25
 	else:
 		heartbeat_timer = 0.25
+		_ai_roulette_hb_timer = 0.25
 
 	var tab_now := (not _is_editing_text()) and (not _is_any_modal_open()) and Input.is_key_pressed(KEY_TAB)
 	if tab_now != _tab_held:
@@ -2571,11 +2684,40 @@ func _process(dt: float) -> void:
 	if is_online_match and not net.is_room_host():
 		return
 
-	# Lively autonomous AI drinking & smoking during normal table turns
+	# Reactive story-beat AI social emote (e.g., scammer laughing after bomb reveal, buyer flipping coin on gold!)
+	if _reactive_emote_timer > 0.0 and human_shot_stage == 0 and post_shot_hold <= 0.0:
+		_reactive_emote_timer -= dt
+		if _reactive_emote_timer <= 0.0 and not _reactive_emote_pid.is_empty():
+			var rpid := _reactive_emote_pid
+			var rem := _reactive_emote_id
+			_reactive_emote_pid = ""
+			_reactive_emote_id = ""
+			var rp := core.get_player(rpid)
+			if not rp.is_empty() and bool(rp.get("alive", false)) and not bool(rp.get("is_human", false)):
+				var wpid := _net_to_world_pid(rpid)
+				if not world.is_social_action_busy(wpid):
+					var can_pay := (rem != "drink" and rem != "smoke") or int(rp.get("chips", 0)) >= AI_SOCIAL_MIN_CHIPS
+					var fired := true
+					if rem == "drink":
+						fired = can_pay and core.act_drink(rpid)
+					elif rem == "smoke":
+						fired = can_pay and core.act_smoke(rpid)
+					if fired:
+						_play_emote_sfx(rem, -6.5, _get_player_char_id(rpid))
+						if rem == "drink" or rem == "smoke":
+							_sync_player_chips_visual(rpid)
+							match_hud.update_ledger(core)
+						world.play_social_emote(wpid, rem, 0.0)
+						if is_online_match:
+							net.broadcast_ai_cue("ai_emote", _pid_str_to_int(rpid), rem)
+							if rem == "drink" or rem == "smoke":
+								net.broadcast_state_snapshot(_make_turn_timer_dict())
+
+	# Lively autonomous AI drinking, smoking & table banter emotes during normal turns
 	if human_shot_stage == 0 and post_shot_hold <= 0.0 and (core.phase == "MERCHANT_PEEK_AND_PRICE" or core.phase == "BUYER_DECISION"):
 		ai_social_timer -= dt
 		if ai_social_timer <= 0.0:
-			ai_social_timer = randf_range(7.0, 13.0)
+			ai_social_timer = randf_range(5.5, 10.5)
 			_try_autonomous_ai_social_action()
 
 	# Delayed handoff when solo human passes as the LAST buyer
@@ -2777,7 +2919,7 @@ func _try_human_social_action(kind: String) -> void:
 		human_social_cooldown = HUMAN_SOCIAL_COOLDOWN_SEC
 		_human_social_was_cd = true
 		emote_cooldowns[kind] = float(EMOTE_COOLDOWNS[kind])
-		_play_emote_sfx(emote_id)
+		_play_emote_sfx(emote_id, 0.0, _get_player_char_id(local_pid))
 		world.play_social_emote("p0", emote_id, yaw)
 		match_hud.flash_keycap(kind)
 		_sync_player_chips_visual(local_pid)
@@ -2789,7 +2931,7 @@ func _try_human_social_action(kind: String) -> void:
 	else:
 		# Free viral emotes ([3] slam_point, [4] laugh, [5] coin_flip)
 		emote_cooldowns[kind] = float(EMOTE_COOLDOWNS[kind])
-		_play_emote_sfx(emote_id)
+		_play_emote_sfx(emote_id, 0.0, _get_player_char_id(local_pid))
 		world.play_social_emote("p0", emote_id, yaw)
 		match_hud.flash_keycap(kind)
 		match_hud.sync_human_chips_only(core, _is_human_social_on_cooldown(), emote_cooldowns)
@@ -2802,8 +2944,6 @@ func _try_autonomous_ai_social_action() -> void:
 		if bool(p["is_human"]):
 			continue
 		var pid: String = str(p["id"])
-		if int(p["chips"]) < AI_SOCIAL_MIN_CHIPS:
-			continue
 		if world.is_social_action_busy(_net_to_world_pid(pid)):
 			continue
 		candidates.append(pid)
@@ -2811,33 +2951,74 @@ func _try_autonomous_ai_social_action() -> void:
 		return
 
 	var chosen_pid: String = str(candidates[randi() % candidates.size()])
+	var chosen_p := core.get_player(chosen_pid)
+	var cid: String = str(chosen_p.get("character_id", ""))
+	var can_spend: bool = int(chosen_p.get("chips", 0)) >= AI_SOCIAL_MIN_CHIPS
 	var wpid := _net_to_world_pid(chosen_pid)
+
+	# Character-weighted personality emote preferences!
 	var roll := randf()
-	if roll < 0.36:
+	var picked := "coin_flip"
+	match cid:
+		"don-porky":
+			if can_spend and roll < 0.44:
+				picked = "smoke"
+			elif roll < 0.72:
+				picked = "laugh"
+			elif can_spend and roll < 0.90:
+				picked = "drink"
+			else:
+				picked = "coin_flip"
+		"clucky":
+			if can_spend and roll < 0.48:
+				picked = "drink"
+			elif roll < 0.74:
+				picked = "slam_point"
+			elif roll < 0.90:
+				picked = "laugh"
+			else:
+				picked = "coin_flip"
+		"madame-foxy":
+			if can_spend and roll < 0.42:
+				picked = "drink"
+			elif roll < 0.70:
+				picked = "coin_flip"
+			elif can_spend and roll < 0.88:
+				picked = "smoke"
+			else:
+				picked = "laugh"
+		"deadpan-shiba":
+			if can_spend and roll < 0.45:
+				picked = "smoke"
+			elif roll < 0.78:
+				picked = "coin_flip"
+			elif can_spend and roll < 0.94:
+				picked = "drink"
+			else:
+				picked = "laugh"
+		_:
+			picked = "drink" if (can_spend and roll < 0.4) else "coin_flip"
+
+	if picked == "drink":
 		if core.act_drink(chosen_pid):
-			_play_emote_sfx("drink", -7.0)
+			_play_emote_sfx("drink", -6.5, cid)
 			_sync_player_chips_visual(chosen_pid)
 			match_hud.update_ledger(core)
 			world.play_social_emote(wpid, "drink", 0.0)
 			if is_online_match:
 				net.broadcast_ai_cue("ai_emote", _pid_str_to_int(chosen_pid), "drink")
 				net.broadcast_state_snapshot(_make_turn_timer_dict())
-	elif roll < 0.72:
+	elif picked == "smoke":
 		if core.act_smoke(chosen_pid):
-			_play_emote_sfx("smoke", -7.0)
+			_play_emote_sfx("smoke", -6.5, cid)
 			_sync_player_chips_visual(chosen_pid)
 			match_hud.update_ledger(core)
 			world.play_social_emote(wpid, "smoke", 0.0)
 			if is_online_match:
 				net.broadcast_ai_cue("ai_emote", _pid_str_to_int(chosen_pid), "smoke")
 				net.broadcast_state_snapshot(_make_turn_timer_dict())
-	elif roll < 0.88:
-		_play_emote_sfx("coin_flip", -8.0)
-		world.play_social_emote(wpid, "coin_flip", 0.0)
-		if is_online_match:
-			net.broadcast_ai_cue("ai_emote", _pid_str_to_int(chosen_pid), "coin_flip")
 	else:
-		_play_emote_sfx("laugh", -8.0)
-		world.play_social_emote(wpid, "laugh", 0.0)
+		_play_emote_sfx(picked, -7.0, cid)
+		world.play_social_emote(wpid, picked, 0.0)
 		if is_online_match:
-			net.broadcast_ai_cue("ai_emote", _pid_str_to_int(chosen_pid), "laugh")
+			net.broadcast_ai_cue("ai_emote", _pid_str_to_int(chosen_pid), picked)

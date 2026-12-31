@@ -2571,8 +2571,10 @@ func _tick_lineup_stage(dt: float) -> void:
 				hand_l_rot = Vector3(0.06 + breath * 0.04, 0.0, 0.04)
 				hand_r_rot = Vector3(0.08 + 0.14 * maxf(boss_flex, sw_e), 0.18 * sw_e, -0.04 - 0.12 * sw_e)
 				tgt["grip_r"] = lerpf(0.24, 0.78, clampf(maxf(boss_flex, sw_e * 0.65), 0.0, 1.0))
-				tgt["smirk"] = 0.48 + 0.42 * react_env + 0.14 * active_step + 0.12 * hov_f + 0.10 * ready_f + 0.32 * sw_e + 0.38 * ch_e
-				tgt["jaw_open"] = 0.14 * react_env + maxf(0.0, ch_bob) * 0.28
+				tgt["smirk"] = clampf(0.48 + 0.42 * react_env + 0.14 * active_step + 0.12 * hov_f + 0.10 * ready_f + 0.34 * sw_e + 0.46 * ch_e, 0.0, 1.0)
+				tgt["jaw_open"] = 0.16 * react_env + maxf(0.0, ch_bob) * 0.34
+				if ch_e > 0.20:
+					stand_blink_extra = maxf(stand_blink_extra, (0.42 + 0.24 * maxf(0.0, ch_bob)) * ch_e)
 			"clucky":
 				# Living Paranoid Rooster: snappy bird double-saccades + spring comb-whip + paranoia shoulder-checks + wing flutters!
 				var sac_yaw := float(lr.get("clucky_cur_yaw", 0.0))
@@ -2608,8 +2610,9 @@ func _tick_lineup_stage(dt: float) -> void:
 				hand_l_rot = Vector3(0.06 + 0.12 * par_e, 0.0, 0.08 + 0.14 * flap)
 				hand_r_rot = Vector3(0.06 + 0.12 * par_e, 0.0, -0.08 - 0.14 * flap)
 				tgt["grip_r"] = 0.22 + 0.20 * ready_f + 0.25 * par_e
-				tgt["panic"] = 0.24 + 0.50 * react_env + 0.10 * ready_f + 0.42 * par_e + 0.25 * ruf_e
-				tgt["shock"] = 0.44 * react_env + 0.22 * par_e
+				tgt["panic"] = clampf(0.26 + 0.52 * react_env + 0.10 * ready_f + 0.48 * par_e + 0.28 * ruf_e, 0.0, 1.0)
+				tgt["shock"] = clampf(0.46 * react_env + 0.28 * par_e, 0.0, 0.78)
+				tgt["jaw_open"] = 0.14 * ruf_e * absf(ruf_shake)
 			"madame-foxy":
 				# Living Femme Fatale: silky S-curve hip sway, graceful claw-admire flourish + sly wink, sultry shoulder turns!
 				var claw_e := sb_env if sb_name == "foxy_claw_admire" else 0.0
@@ -2684,9 +2687,11 @@ func _tick_lineup_stage(dt: float) -> void:
 				hand_l_rot = Vector3(0.06, 0.0, 0.06)
 				hand_r_rot = Vector3(0.08 + 0.08 * scan_e, 0.0, -0.06)
 				tgt["grip_r"] = lerpf(0.26, 0.65, nod_env)
-				tgt["smirk"] = 0.14 * react_env + 0.08 * hov_f
-				if sigh_slump > 0.25:
-					stand_blink_extra = sigh_slump * 0.48
+				tgt["smirk"] = 0.18 * react_env + 0.10 * hov_f + 0.08 * scan_e
+				tgt["angry"] = 0.16 * scan_e
+				if sigh_slump > 0.20:
+					stand_blink_extra = maxf(stand_blink_extra, sigh_slump * 0.56)
+					tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), sigh_slump * 0.16)
 
 		# Room Stage live voice speaking head-nod & jaw lip-sync feedback
 		if is_room_stage and lobby_rms > 0.04:
@@ -6305,27 +6310,83 @@ func _tick_character_expressions(pid: String, r: Dictionary, dt: float) -> void:
 				"deadpan-shiba":
 					tgt["smirk"] = 0.10
 
-		# 3. Suspicious bystanders when another merchant sets a fishy/high asking price
+		# 3. Live Price-Dial Facial Reactions (scoff on $700+ rip-off, greedy grin on $350- bargain!)
+		var pr_t_expr := float(r.get("price_react_t", 0.0))
+		if pr_t_expr > 0.0 and mood == "idle" and str(r.get("social_act", "")) == "":
+			var pr_dur_expr := maxf(0.2, float(r.get("price_react_dur", 1.05)))
+			var pr_env := sin(clampf(pr_t_expr / pr_dur_expr, 0.0, 1.0) * PI)
+			var pr_dir := float(r.get("price_react_dir", 0.0))
+			if pr_dir < 0.0:
+				# Rip-off asking price -> skeptical scowl / panic
+				var mag := clampf(-pr_dir, 0.35, 1.0) * pr_env
+				match cid:
+					"don-porky":
+						tgt["angry"] = maxf(float(tgt["angry"]), 0.62 * mag)
+						tgt["smirk"] *= (1.0 - 0.55 * mag)
+					"clucky":
+						tgt["panic"] = maxf(float(tgt["panic"]), 0.58 * mag)
+						tgt["shock"] = maxf(float(tgt["shock"]), 0.22 * mag)
+					"madame-foxy":
+						tgt["angry"] = maxf(float(tgt["angry"]), 0.38 * mag)
+						tgt["smirk"] = maxf(float(tgt["smirk"]), 0.50 * mag)
+						social_blink_override = maxf(social_blink_override, 0.24 * mag)
+					"deadpan-shiba":
+						tgt["angry"] = maxf(float(tgt["angry"]), 0.26 * mag)
+						social_blink_override = maxf(social_blink_override, 0.22 * mag)
+			elif pr_dir > 0.0:
+				# Bargain asking price -> intrigued/greedy smirk!
+				var mag := clampf(pr_dir, 0.35, 1.0) * pr_env
+				match cid:
+					"don-porky":
+						tgt["smirk"] = maxf(float(tgt["smirk"]), 0.78 * mag)
+						tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), 0.12 * mag)
+					"clucky":
+						tgt["smirk"] = maxf(float(tgt["smirk"]), 0.56 * mag)
+						tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), 0.14 * mag)
+					"madame-foxy":
+						tgt["smirk"] = maxf(float(tgt["smirk"]), 0.84 * mag)
+					"deadpan-shiba":
+						tgt["smirk"] = maxf(float(tgt["smirk"]), 0.24 * mag)
+
+		# 3B. Suspicious bystanders when another merchant sets a fishy/high asking price
 		if _current_phase == "BUYER_DECISION" and pid != _merchant_id and pid != _active_actor_id and mood == "idle":
 			if _last_asking_price >= 650:
-				tgt["angry"] = maxf(float(tgt["angry"]), 0.14 if is_shiba else 0.36)
+				tgt["angry"] = maxf(float(tgt["angry"]), 0.18 if is_shiba else 0.44)
 			else:
-				tgt["smirk"] = maxf(float(tgt["smirk"]), 0.06 if is_shiba else 0.24)
+				tgt["smirk"] = maxf(float(tgt["smirk"]), 0.08 if is_shiba else 0.30)
+		elif _current_phase == "RENT_COLLECTION" and mood == "idle" and str(r.get("social_act", "")) == "":
+			var dw_rent := float(r.get("dread_level", 0.0))
+			if dw_rent >= 0.45:
+				tgt["panic"] = maxf(float(tgt["panic"]), 0.26 if is_shiba else 0.58)
+			else:
+				tgt["smirk"] = maxf(float(tgt["smirk"]), 0.18 if is_shiba else 0.56)
 
 		# 4. Crisp Keyframed Gameplay Mood Expressions (clean holds, ZERO chattering jaw buzz!)
 		match mood:
 			"peek":
 				if is_shiba:
-					tgt["smirk"] = 0.10
-				else:
-					tgt["smirk"] = 0.86 if cid == "madame-foxy" else 0.78
-					tgt["jaw_open"] = 0.12
-			"consider":
-				tgt["angry"] = 0.16 if is_shiba else 0.50
-				if cid == "clucky":
-					tgt["panic"] = maxf(float(tgt["panic"]), 0.34)
+					tgt["smirk"] = 0.16
+					social_blink_override = maxf(social_blink_override, 0.20)
 				elif cid == "madame-foxy":
-					tgt["smirk"] = maxf(float(tgt["smirk"]), 0.54)
+					tgt["smirk"] = 0.92
+					tgt["jaw_open"] = 0.10
+					social_blink_override = maxf(social_blink_override, 0.26)
+				elif cid == "clucky":
+					tgt["smirk"] = 0.78
+					tgt["panic"] = maxf(float(tgt["panic"]), 0.24)
+					tgt["jaw_open"] = 0.14
+				else:
+					tgt["smirk"] = 0.88
+					tgt["jaw_open"] = 0.18
+			"consider":
+				tgt["angry"] = 0.22 if is_shiba else 0.56
+				if cid == "clucky":
+					tgt["panic"] = maxf(float(tgt["panic"]), 0.42)
+				elif cid == "madame-foxy":
+					tgt["smirk"] = maxf(float(tgt["smirk"]), 0.62)
+					social_blink_override = maxf(social_blink_override, 0.18)
+				elif cid == "deadpan-shiba":
+					social_blink_override = maxf(social_blink_override, 0.24)
 			"slam":
 				if is_shiba:
 					tgt["angry"] = 0.24
@@ -6407,52 +6468,88 @@ func _tick_character_expressions(pid: String, r: Dictionary, dt: float) -> void:
 			tgt["grip_r"] = 0.38 if (st >= 0.50 and st <= 2.35) else 0.18
 			if st >= 1.15 and st <= 1.98:
 				var gulp_env := _trapezoid_beat(st - 1.15, 0.14, 0.50, 0.19)
-				tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), (0.32 if is_shiba else 0.42) * gulp_env)
-				social_blink_override = maxf(social_blink_override, 0.28 * gulp_env)
-			elif st >= 2.25:
-				var sat_env := _trapezoid_beat(st - 2.25, 0.14, 0.55, 0.36)
-				tgt["smirk"] = maxf(float(tgt["smirk"]), (0.42 if is_shiba else 0.88) * sat_env)
+				tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), (0.34 if is_shiba else 0.44) * gulp_env)
+				social_blink_override = maxf(social_blink_override, (0.42 if cid == "madame-foxy" else 0.30) * gulp_env)
+			elif st >= 2.20:
+				var sat_env := _trapezoid_beat(st - 2.20, 0.14, 0.60, 0.38)
+				if cid == "clucky":
+					tgt["smirk"] = maxf(float(tgt["smirk"]), 0.76 * sat_env)
+					tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), 0.20 * sat_env)
+					social_blink_override = maxf(social_blink_override, 0.45 * sat_env)
+				elif cid == "madame-foxy":
+					tgt["smirk"] = maxf(float(tgt["smirk"]), 0.94 * sat_env)
+					social_blink_override = maxf(social_blink_override, 0.38 * sat_env)
+				elif is_shiba:
+					tgt["smirk"] = maxf(float(tgt["smirk"]), 0.44 * sat_env)
+					social_blink_override = maxf(social_blink_override, 0.42 * sat_env)
+				else:
+					tgt["smirk"] = maxf(float(tgt["smirk"]), 0.92 * sat_env)
+					tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), 0.16 * sat_env)
 		elif social_act == "smoke":
-			# THE VIRAL "销魂" BLISS EXPRESSION: half-lidded eyes + cocky intoxicating smirk!
+			# THE VIRAL "销魂" BLISS EXPRESSION: per-character intoxicating squint & exhale swagger!
 			var st := float(r.get("social_t", 0.0))
 			tgt["grip_r"] = 0.34 if st < 3.65 else 0.18
 			if st >= 0.65 and st <= 2.08:
-				# Slow sensual drag -> ecstatic head-back bliss hold!
 				var bliss_env := _trapezoid_beat(st - 0.65, 0.20, 0.95, 0.28)
-				tgt["smirk"] = maxf(float(tgt["smirk"]), (0.36 if is_shiba else 0.92) * bliss_env)
-				social_blink_override = maxf(social_blink_override, 0.58 * bliss_env)
-			elif st >= 2.08 and st <= 3.30:
-				# Exhaling 2 curling O-rings across the table with pure swagger
-				var exh_env := _trapezoid_beat(st - 2.08, 0.18, 0.68, 0.36)
-				tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), (0.22 if is_shiba else 0.30) * exh_env)
-				tgt["smirk"] = maxf(float(tgt["smirk"]), (0.38 if is_shiba else 0.86) * exh_env)
-				social_blink_override = maxf(social_blink_override, 0.36 * exh_env)
+				tgt["smirk"] = maxf(float(tgt["smirk"]), (0.42 if is_shiba else 0.96) * bliss_env)
+				social_blink_override = maxf(social_blink_override, (0.66 if cid in ["don-porky", "madame-foxy"] else 0.56) * bliss_env)
+			elif st >= 2.08 and st <= 3.35:
+				var exh_env := _trapezoid_beat(st - 2.08, 0.18, 0.68, 0.38)
+				tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), (0.24 if is_shiba else 0.32) * exh_env)
+				tgt["smirk"] = maxf(float(tgt["smirk"]), (0.42 if is_shiba else 0.90) * exh_env)
+				if cid == "clucky":
+					# Clucky cough-squints comedically on his own cigar smoke!
+					tgt["panic"] = maxf(float(tgt["panic"]), 0.34 * exh_env)
+					social_blink_override = maxf(social_blink_override, 0.68 * exh_env)
+				else:
+					social_blink_override = maxf(social_blink_override, 0.44 * exh_env)
 		elif social_act == "slam_point":
 			var st := float(r.get("social_t", 0.0))
 			var sd := maxf(0.1, float(r.get("social_dur", 2.25)))
 			var su := clampf(st / sd, 0.0, 1.0)
-			var sp_env := _trapezoid_beat(st, 0.16, sd * 0.66, sd * 0.18)
-			# Tight clenched fist on raise & slam (u < 0.34), crisp accusing finger-point after!
+			var sp_env := _trapezoid_beat(st, 0.14, sd * 0.68, sd * 0.18)
 			tgt["grip_r"] = 1.0 if su < 0.34 else 0.10
-			tgt["angry"] = maxf(float(tgt["angry"]), (0.68 if is_shiba else 0.94) * sp_env)
-			tgt["smirk"] = maxf(float(tgt["smirk"]), (0.20 if is_shiba else 0.44) * sp_env)
-			var snarl := 1.0 if (su >= 0.22 and su <= 0.76) else 0.0
-			tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), 0.24 * sp_env * snarl)
+			tgt["angry"] = maxf(float(tgt["angry"]), (0.74 if is_shiba else 0.98) * sp_env)
+			tgt["smirk"] = maxf(float(tgt["smirk"]), (0.22 if is_shiba else 0.48) * sp_env)
+			var snarl := 1.0 if (su >= 0.20 and su <= 0.78) else 0.0
+			tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), (0.22 if is_shiba else 0.30) * sp_env * snarl)
 		elif social_act == "laugh":
 			var st := float(r.get("social_t", 0.0))
-			var l_env := _trapezoid_beat(st, 0.20, 1.70, 0.60)
-			var burst := 0.5 + 0.5 * sin((st - 0.15) * 2.40 * TAU)
-			# Gleeful theatrical Liar's Bar roaring grin: smirk = 1.0, squinted eyes blink = 0.68!
-			tgt["smirk"] = maxf(float(tgt["smirk"]), (0.72 if is_shiba else 1.0) * l_env)
-			tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), lerpf(0.12, 0.48 if not is_shiba else 0.34, burst) * l_env)
-			social_blink_override = maxf(social_blink_override, 0.68 * l_env)
+			var l_env := _trapezoid_beat(st, 0.18, 1.74, 0.58)
+			if cid == "clucky":
+				# Rapid frantic rooster cackle bursts (3.6 Hz) + manic grin
+				var c_burst := 0.5 + 0.5 * sin((st - 0.10) * 3.60 * TAU)
+				tgt["smirk"] = maxf(float(tgt["smirk"]), 0.96 * l_env)
+				tgt["panic"] = maxf(float(tgt["panic"]), 0.20 * l_env)
+				tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), lerpf(0.14, 0.52, c_burst) * l_env)
+				social_blink_override = maxf(social_blink_override, 0.58 * l_env)
+			elif cid == "madame-foxy":
+				# Refined sultry fox chuckle + heavy hooded eye-squint
+				var f_burst := 0.5 + 0.5 * sin((st - 0.14) * 2.55 * TAU)
+				tgt["smirk"] = maxf(float(tgt["smirk"]), 1.0 * l_env)
+				tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), lerpf(0.10, 0.38, f_burst) * l_env)
+				social_blink_override = maxf(social_blink_override, 0.74 * l_env)
+			elif is_shiba:
+				# Dry deadpan minimal chuckle: brief wry grin + half-lidded tired blink
+				var s_burst := 0.5 + 0.5 * sin((st - 0.12) * 1.85 * TAU)
+				tgt["smirk"] = maxf(float(tgt["smirk"]), 0.58 * l_env)
+				tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), lerpf(0.06, 0.22, s_burst) * l_env)
+				social_blink_override = maxf(social_blink_override, 0.52 * l_env)
+			else:
+				# Don Porky booming theatrical mob-boss belly laugh (2.25 Hz)
+				var p_burst := 0.5 + 0.5 * sin((st - 0.15) * 2.25 * TAU)
+				tgt["smirk"] = maxf(float(tgt["smirk"]), 1.0 * l_env)
+				tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), lerpf(0.16, 0.54, p_burst) * l_env)
+				social_blink_override = maxf(social_blink_override, 0.72 * l_env)
 			tgt["grip_r"] = 0.08
 		elif social_act == "coin_flip":
 			var st := float(r.get("social_t", 0.0))
 			var sd := maxf(0.1, float(r.get("social_dur", 2.30)))
 			var su := clampf(st / sd, 0.0, 1.0)
 			var c_env := _trapezoid_beat(st, 0.18, sd * 0.64, sd * 0.18)
-			tgt["smirk"] = maxf(float(tgt["smirk"]), (0.44 if is_shiba else 0.90) * c_env)
+			tgt["smirk"] = maxf(float(tgt["smirk"]), (0.50 if is_shiba else 0.94) * c_env)
+			if su >= 0.24 and su <= 0.62:
+				social_blink_override = maxf(social_blink_override, (0.34 if is_shiba else 0.44) * sin(((su - 0.24) / 0.38) * PI))
 			tgt["grip_r"] = 0.95 if (su >= 0.75 and su <= 0.92) else 0.18
 		elif mood == "roulette" or _revolver_attached_pid == pid:
 			tgt["grip_r"] = 1.0
