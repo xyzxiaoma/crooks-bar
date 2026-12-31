@@ -392,6 +392,8 @@ var _fp_head_yaw := 0.0
 var _fp_cam_drop := 0.0
 var _fp_cam_side := 0.0
 var _fp_cam_fwd := 0.0
+var _fp_dead_t := 0.0
+var _fp_dead_thud_done := false
 var _fp_arc_t := 1.0
 var _fp_pos_cur := Vector3(0.36, -0.44, -0.48)
 var _fp_rot_cur := Vector3(0.35, -0.55, 0.25)
@@ -1497,15 +1499,16 @@ func _solve_right_arm_ik(skel: Skeleton3D, bones: Dictionary, target_wrist: Vect
 func _apply_seated_legs(skel: Skeleton3D, bones: Dictionary, cid: String, dead_g := 0.0) -> void:
 	if skel == null or not (bones.has("Thigh_L") and bones.has("Shin_L")):
 		return
-	var splay_z := 0.10 if cid == "don-porky" else 0.087
-	var thigh_x := -1.536 + dead_g * 0.06
-	var shin_x := 1.536 - dead_g * 0.08
+	var splay_z := (0.10 if cid == "don-porky" else 0.087) + dead_g * 0.045
+	# Keep thighs slightly lifted/level when slumped forward so feet NEVER sink below Y=0.0!
+	var thigh_x := -1.536 - dead_g * 0.035
+	var shin_x := 1.536 + dead_g * 0.075
 	_set_bone_skeleton_euler(skel, bones, "Thigh_L", Vector3(thigh_x, 0.0, splay_z))
 	_set_bone_skeleton_euler(skel, bones, "Thigh_R", Vector3(thigh_x, 0.0, -splay_z))
 	_set_bone_skeleton_euler(skel, bones, "Shin_L", Vector3(shin_x, 0.0, -splay_z * 0.35))
 	_set_bone_skeleton_euler(skel, bones, "Shin_R", Vector3(shin_x, 0.0, splay_z * 0.35))
-	_set_bone_skeleton_euler(skel, bones, "Foot_L", Vector3.ZERO)
-	_set_bone_skeleton_euler(skel, bones, "Foot_R", Vector3.ZERO)
+	_set_bone_skeleton_euler(skel, bones, "Foot_L", Vector3(0.06 * dead_g, 0.0, 0.0))
+	_set_bone_skeleton_euler(skel, bones, "Foot_R", Vector3(0.06 * dead_g, 0.0, 0.0))
 
 ## Returns seated resting wrist target in Skeleton3D space (above TABLE_RIM_Y = 0.909m).
 ## Seamlessly supports BOTH new full-body standing rigs AND legacy pre-seated rigs!
@@ -3026,6 +3029,8 @@ func setup_players(players: Array) -> void:
 	_fp_cam_drop = 0.0
 	_fp_cam_side = 0.0
 	_fp_cam_fwd = 0.0
+	_fp_dead_t = 0.0
+	_fp_dead_thud_done = false
 	_fp_head_roll = 0.0
 	_fp_head_pitch = 0.0
 	_fp_head_yaw = 0.0
@@ -3440,8 +3445,9 @@ func _detach_revolver_to_world() -> void:
 		revolver.call("set_table_rest", false)
 	_revolver_attached_pid = ""
 	_revolver_in_fp = false
-	_fp_cam_drop = 0.0
-	_fp_cam_side = 0.0
+	if not _human_dead:
+		_fp_cam_drop = 0.0
+		_fp_cam_side = 0.0
 	_fp_relief_exhale_t = 0.0
 	fp_roulette_pivot.visible = false
 	fp_light.visible = false
@@ -4594,6 +4600,8 @@ func set_spectator_mode(enabled: bool, target_pid = "") -> void:
 			_fp_cam_drop = 0.0
 			_fp_cam_side = 0.0
 			_fp_cam_fwd = 0.0
+			_fp_dead_t = 0.0
+			_fp_dead_thud_done = false
 			_fp_head_roll = 0.0
 			_fp_head_pitch = 0.0
 			_fp_head_yaw = 0.0
@@ -5288,10 +5296,12 @@ func trigger_fp_shot(live: bool) -> void:
 	if live:
 		_fp_stage = "fire_bang"
 		_fp_stage_t = 0.0
+		_fp_dead_t = 0.0
+		_fp_dead_thud_done = false
 		trigger_bang()
 		_fp_recoil = 1.0
-		_fp_head_roll = -0.44
-		_fp_head_pitch = 0.26
+		_fp_head_roll = -0.34
+		_fp_head_pitch = 0.22
 		fp_death_smoke.restart()
 		fp_death_smoke.emitting = true
 	else:
@@ -5316,11 +5326,14 @@ func trigger_ai_shot(pid: String, live: bool) -> void:
 		r["shot_flinch"] = 1.0 if not live else 0.0
 		if live:
 			r["shot_snap"] = 1.0
-			r["dead_delay"] = 0.12
+			r["dead_delay"] = 0.22
+			r["dead_delay_dur"] = 0.22
 			r["dead_t"] = 0.0
 			r["dead_thud_done"] = false
 			r["dead_side_sign"] = -1.0 if randf() < 0.5 else 1.0
 			r["dead_gun_dropped"] = false
+			r["dead_start_rw_skel"] = r.get("last_rw_skel", _get_seated_rest_wrist(r, "R"))
+			r["dead_start_lw_skel"] = r.get("cur_wr_l_skel", _get_seated_rest_wrist(r, "L"))
 			r["roulette_stage"] = "fire"
 			r["mood"] = "dead"
 		else:
@@ -5494,36 +5507,87 @@ func _process(dt: float) -> void:
 
 		var breath_y := 0.0 if _human_dead else sin(elapsed * 0.28 * TAU) * 0.005
 		var is_fp_dead := _human_dead or (_revolver_in_fp and _fp_stage == "fire_bang")
-		var desired_drop := -0.58 if is_fp_dead else exhale_drop
-		var desired_side := -0.14 if is_fp_dead else 0.0
-		var desired_fwd := -0.34 if is_fp_dead else _fp_social_fwd
-		var drop_spd := 3.2 if is_fp_dead else 7.5
-		_fp_cam_drop = lerpf(_fp_cam_drop, desired_drop, 1.0 - exp(-dt * drop_spd))
-		_fp_cam_side = lerpf(_fp_cam_side, desired_side, 1.0 - exp(-dt * drop_spd))
-		_fp_cam_fwd = lerpf(_fp_cam_fwd, desired_fwd, 1.0 - exp(-dt * drop_spd))
-
-		var desired_pos := cam_base_pos + Vector3(_fp_cam_side, breath_y + _fp_cam_drop, _fp_cam_fwd)
-		if screen_shake > 0.002:
-			desired_pos += Vector3(randf_range(-1, 1), randf_range(-1, 1), 0.0) * screen_shake
-			screen_shake *= exp(-dt * 10.0)
-
-		current_cam_pos = current_cam_pos.lerp(desired_pos, cam_smooth)
-		camera.position = current_cam_pos
-
-		# Subtle dread head tilt during FP temple aim + Liar's Bar collapsed-on-tabletop camera when dead!
 		var desired_roll := _fp_social_roll
 		var desired_extra_pitch := _fp_social_pitch + exhale_pitch
 		var desired_extra_yaw := 0.0 if is_fp_dead else _fp_social_yaw
+		var desired_pos := cam_base_pos
+
 		if is_fp_dead:
-			desired_roll = -0.48
-			desired_extra_pitch = 0.14
-		elif _revolver_in_fp and _fp_stage == "temple":
-			desired_roll = -0.085
-			desired_extra_pitch = 0.03
-		_fp_head_roll = lerpf(_fp_head_roll, desired_roll, 1.0 - exp(-dt * (2.8 if is_fp_dead else 7.2)))
-		_fp_head_pitch = lerpf(_fp_head_pitch, desired_extra_pitch, 1.0 - exp(-dt * (2.8 if is_fp_dead else 7.2)))
-		_fp_head_yaw = lerpf(_fp_head_yaw, desired_extra_yaw, 1.0 - exp(-dt * (2.8 if is_fp_dead else 9.0)))
-		camera.rotation = Vector3(current_pitch + _fp_head_pitch + trauma_jitter_p, current_yaw + _fp_head_yaw, _fp_head_roll + trauma_jitter_r)
+			# 3-phase first-person death collapse onto the green felt (TABLE_Y=0.90, z=1.06 inside TABLE_FELT_R=1.138):
+			# Phase 1 (0.00-0.22s): sharp recoil jolt back/sideways
+			# Phase 2 (0.22-0.78s): accelerating gravity drop forward & down onto the baize
+			# Phase 3 (0.78s+): damped cheek-on-felt thud bounce + motionless tabletop POV
+			_fp_dead_t = minf(1.25, _fp_dead_t + anim_dt)
+			var fdt := _fp_dead_t
+			var recoil_pos := cam_base_pos + Vector3(-0.045, 0.032, 0.055)
+			var table_rest_pos := Vector3(-0.15, TABLE_Y + 0.095, 1.06)
+			if fdt < 0.22:
+				var p1 := clampf(fdt / 0.22, 0.0, 1.0)
+				var kick_env := 1.0 - pow(1.0 - clampf(p1 / 0.45, 0.0, 1.0), 3.0)
+				desired_pos = cam_base_pos.lerp(recoil_pos, kick_env)
+				desired_roll = lerpf(0.0, -0.34, kick_env)
+				desired_extra_pitch = lerpf(0.0, 0.22, kick_env)
+				desired_extra_yaw = lerpf(0.0, 0.08, kick_env)
+			else:
+				var fall_u := clampf((fdt - 0.22) / 0.56, 0.0, 1.0)
+				var fall_g := pow(fall_u, 2.30)
+				var bounce_y := 0.0
+				var bounce_r := 0.0
+				if fdt >= 0.78:
+					if not _fp_dead_thud_done:
+						_fp_dead_thud_done = true
+						screen_shake = maxf(screen_shake, 0.055)
+						trigger_table_jolt(0.76)
+						_impulse_lamp_sway(-0.24, 0.14)
+						add_camera_trauma(0.36, -0.022, -0.018)
+						spawn_table_dust_puff(Vector3(-0.15, TABLE_Y + 0.015, 1.02), 0.98)
+					var bu := clampf((fdt - 0.78) / 0.24, 0.0, 1.0)
+					bounce_y = sin(bu * PI) * pow(1.0 - bu, 1.5) * 0.026
+					bounce_r = sin(bu * PI) * pow(1.0 - bu, 1.4) * 0.085
+				desired_pos = recoil_pos.lerp(table_rest_pos, fall_g) + Vector3(0.0, bounce_y, 0.0)
+				desired_roll = lerpf(-0.34, -0.92, fall_g) + bounce_r
+				# Smoothly pull dead gaze level across the tabletop regardless of prior look_pitch/look_yaw
+				var target_dead_pitch := -0.04
+				var target_dead_yaw := 0.24
+				desired_extra_pitch = lerpf(0.22, target_dead_pitch - current_pitch, fall_g)
+				desired_extra_yaw = lerpf(0.08, target_dead_yaw - current_yaw, fall_g)
+
+			_fp_cam_drop = desired_pos.y - cam_base_pos.y
+			_fp_cam_side = desired_pos.x - cam_base_pos.x
+			_fp_cam_fwd = desired_pos.z - cam_base_pos.z
+			if screen_shake > 0.002:
+				desired_pos += Vector3(randf_range(-1, 1), randf_range(-1, 1), 0.0) * screen_shake
+				screen_shake *= exp(-dt * 10.0)
+			current_cam_pos = current_cam_pos.lerp(desired_pos, 1.0 - exp(-dt * 16.0))
+			camera.position = current_cam_pos
+			_fp_head_roll = lerpf(_fp_head_roll, desired_roll, 1.0 - exp(-dt * 14.0))
+			_fp_head_pitch = lerpf(_fp_head_pitch, desired_extra_pitch, 1.0 - exp(-dt * 14.0))
+			_fp_head_yaw = lerpf(_fp_head_yaw, desired_extra_yaw, 1.0 - exp(-dt * 12.0))
+			camera.rotation = Vector3(current_pitch + _fp_head_pitch + trauma_jitter_p, current_yaw + _fp_head_yaw, _fp_head_roll + trauma_jitter_r)
+		else:
+			_fp_dead_t = 0.0
+			_fp_dead_thud_done = false
+			var drop_spd := 7.5
+			_fp_cam_drop = lerpf(_fp_cam_drop, exhale_drop, 1.0 - exp(-dt * drop_spd))
+			_fp_cam_side = lerpf(_fp_cam_side, 0.0, 1.0 - exp(-dt * drop_spd))
+			_fp_cam_fwd = lerpf(_fp_cam_fwd, _fp_social_fwd, 1.0 - exp(-dt * drop_spd))
+
+			desired_pos = cam_base_pos + Vector3(_fp_cam_side, breath_y + _fp_cam_drop, _fp_cam_fwd)
+			if screen_shake > 0.002:
+				desired_pos += Vector3(randf_range(-1, 1), randf_range(-1, 1), 0.0) * screen_shake
+				screen_shake *= exp(-dt * 10.0)
+
+			current_cam_pos = current_cam_pos.lerp(desired_pos, cam_smooth)
+			camera.position = current_cam_pos
+
+			# Subtle dread head tilt during FP temple aim
+			if _revolver_in_fp and _fp_stage == "temple":
+				desired_roll = -0.085
+				desired_extra_pitch = 0.03
+			_fp_head_roll = lerpf(_fp_head_roll, desired_roll, 1.0 - exp(-dt * 7.2))
+			_fp_head_pitch = lerpf(_fp_head_pitch, desired_extra_pitch, 1.0 - exp(-dt * 7.2))
+			_fp_head_yaw = lerpf(_fp_head_yaw, desired_extra_yaw, 1.0 - exp(-dt * 9.0))
+			camera.rotation = Vector3(current_pitch + _fp_head_pitch + trauma_jitter_p, current_yaw + _fp_head_yaw, _fp_head_roll + trauma_jitter_r)
 
 		# Smooth dramatic FOV tighten: 46 ready -> 44 cock -> 40 temple -> 54 normal (smooth exhale release on blank click!)
 		var target_fov := 54.0
@@ -7485,13 +7549,17 @@ func _tick_character_expressions(pid: String, r: Dictionary, dt: float) -> void:
 
 	if is_dead:
 		var d_delay := float(r.get("dead_delay", 0.0))
+		var d_t := float(r.get("dead_t", 0.0))
 		if d_delay > 0.0:
-			# Single clean shock morph (NEVER double-stack jaw_open on top of shock!)
-			tgt["shock"] = 0.62 if is_shiba else 0.78
+			# Phase 1: sharp gunshot shock expression (NEVER double-stack jaw_open on top of shock!)
+			tgt["shock"] = 0.68 if is_shiba else 0.85
 			tgt["jaw_open"] = 0.0
 		else:
-			tgt["dead"] = 1.0
-			tgt["jaw_open"] = 0.22 if is_shiba else 0.34
+			# Phase 2 -> 3: shock drains rapidly into lifeless X-eyes & slack jaw as body slumps onto felt
+			var fade_shock := clampf(1.0 - d_t / 0.35, 0.0, 1.0)
+			tgt["shock"] = (0.52 if is_shiba else 0.65) * fade_shock
+			tgt["dead"] = clampf(0.35 + d_t * 1.15, 0.0, 1.0)
+			tgt["jaw_open"] = (0.20 if is_shiba else 0.30) * clampf(d_t * 1.6, 0.0, 1.0)
 	else:
 		# 1. Grounded Character Personality Baselines (calm, composed, unmistakable character!)
 		match cid:
@@ -7970,139 +8038,279 @@ func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 			_cancel_ai_social(pid)
 		var char_fwd_d := root.global_transform.basis.z.normalized()
 		var char_left_d := root.global_transform.basis.x.normalized()
-		var palm_down_d := Basis(char_left_d, Vector3.UP, char_fwd_d).orthonormalized()
+		var side_sign: float = float(r.get("dead_side_sign", -1.0))
+		var ci: Node3D = r.get("char_inst", null)
+
+		# Shared Phase 1 recoil apex pose so Phase 1 -> Phase 2 transition is 100% continuous (ZERO 1-frame bone snaps!)
+		var snap := float(r.get("shot_snap", 1.0))
+		var rec_spine_x := -0.10 * snap
+		var rec_chest_x := -0.15 * snap
+		var rec_spine_z := 0.08 * snap
+		var rec_chest_z := 0.10 * snap
+		var rec_neck := Vector3(-0.16 * snap, 0.18 * snap, 0.12 * snap)
+		var rec_head := Vector3(-0.30 * snap, 0.32 * snap, 0.22 * snap)
+		var rec_jaw := 0.15 * snap
+		var rec_sh_r := Vector3(-0.08 * snap, 0.0, 0.14 * snap)
+		var rec_sh_l := Vector3(-0.04 * snap, 0.0, -0.08 * snap)
+		var rest_r_d := _get_seated_rest_wrist(r, "R")
+		var rest_l_d := _get_seated_rest_wrist(r, "L")
+		var start_r_d: Vector3 = r.get("dead_start_rw_skel", r.get("last_rw_skel", rest_r_d))
+		var start_l_d: Vector3 = r.get("dead_start_lw_skel", rest_l_d)
+		var recoil_rw_apex := start_r_d + Vector3(-0.065 * snap, 0.075 * snap, 0.025 * snap)
+		recoil_rw_apex.y = maxf(recoil_rw_apex.y, _get_rim_min_skel_y(r, 0.935))
+		var recoil_lw_apex := start_l_d + Vector3(0.045 * snap, 0.070 * snap, 0.015 * snap)
+		recoil_lw_apex.y = maxf(recoil_lw_apex.y, _get_rim_min_skel_y(r, 0.935))
+
 		var d_delay: float = float(r.get("dead_delay", 0.0))
 		if d_delay > 0.0:
+			var d_dur := maxf(0.01, float(r.get("dead_delay_dur", 0.22)))
 			r["dead_delay"] = maxf(0.0, d_delay - dt)
+			var p1_u := clampf(1.0 - float(r["dead_delay"]) / d_dur, 0.0, 1.0)
+			# Explosive kick-back in first 0.09s, then brief stunned hang at apex losing muscle tone
+			var kick_env := (1.0 - pow(1.0 - p1_u / 0.42, 3.0)) if p1_u < 0.42 else lerpf(1.0, 0.92, (p1_u - 0.42) / 0.58)
+			if ci != null:
+				ci.position = seat_base_pos + Vector3(0.018 * kick_env, 0.012 * kick_env, -0.028 * kick_env)
 			if has_legs:
 				_apply_seated_legs(skel, bones, cid, 0.0)
-			var snap := float(r.get("shot_snap", 1.0))
 			if has_chest:
-				_set_bone_euler(skel, bones, "Spine", Vector3(-0.10 * snap, 0.0, -0.07 * snap))
-				_set_bone_euler(skel, bones, "Chest", Vector3(-0.14 * snap, 0.0, -0.09 * snap))
+				_set_bone_euler(skel, bones, "Hips", Vector3(0.0, 0.0, 0.02 * kick_env))
+				_set_bone_euler(skel, bones, "Spine", Vector3(rec_spine_x * kick_env, 0.0, rec_spine_z * kick_env))
+				_set_bone_euler(skel, bones, "Chest", Vector3(rec_chest_x * kick_env, 0.0, rec_chest_z * kick_env))
 			else:
-				_set_bone_euler(skel, bones, "Spine", Vector3(-0.20 * snap, 0.0, -0.14 * snap))
-			_set_bone_euler(skel, bones, "Neck", Vector3(-0.18 * snap, 0.10 * snap, -0.12 * snap))
-			_set_bone_euler(skel, bones, "Head", Vector3(-0.36 * snap, 0.22 * snap, -0.28 * snap))
-			_set_bone_euler(skel, bones, "Jaw", Vector3(0.14 * snap, 0.0, 0.0))
-			_set_bone_skeleton_euler(skel, bones, "Shoulder_R", Vector3(-0.08 * snap, 0.0, 0.12 * snap))
+				_set_bone_euler(skel, bones, "Spine", Vector3((rec_spine_x + rec_chest_x) * kick_env, 0.0, (rec_spine_z + rec_chest_z) * kick_env))
+			_set_bone_euler(skel, bones, "Neck", rec_neck * kick_env)
+			_set_bone_euler(skel, bones, "Head", rec_head * kick_env)
+			_set_bone_euler(skel, bones, "Jaw", Vector3(rec_jaw * kick_env, 0.0, 0.0))
+			_set_bone_skeleton_euler(skel, bones, "Ear_L", Vector3(-0.22 * kick_env, 0.0, -0.26 * kick_env))
+			_set_bone_skeleton_euler(skel, bones, "Ear_R", Vector3(-0.22 * kick_env, 0.0, 0.26 * kick_env))
+			_set_bone_skeleton_euler(skel, bones, "Comb", Vector3(-0.28 * kick_env, 0.0, 0.24 * kick_env))
+			_set_bone_skeleton_euler(skel, bones, "Shoulder_R", rec_sh_r * kick_env)
+			_set_bone_skeleton_euler(skel, bones, "Shoulder_L", rec_sh_l * kick_env)
 			if has_legs:
-				# IK-continuous recoil during dead_delay (zero 1-frame Euler arm snap from aim_temple!)
-				var last_rw: Vector3 = r.get("last_rw_skel", _get_seated_rest_wrist(r, "R"))
-				var recoil_rw := last_rw + Vector3(-0.055 * snap, 0.065 * snap, 0.03 * snap)
-				recoil_rw.y = maxf(recoil_rw.y, _get_rim_min_skel_y(r, 0.920))
-				_solve_arm_ik(skel, bones, "R", recoil_rw, 1.0, Vector3(-0.80, -0.48, 0.24))
-				var lw_hold := _get_seated_rest_wrist(r, "L") + Vector3(0.04 * snap, 0.08 * snap, 0.0)
-				_solve_arm_ik(skel, bones, "L", lw_hold, 1.0, Vector3(0.80, -0.48, 0.24))
+				var cur_rw := start_r_d.lerp(recoil_rw_apex, kick_env)
+				var cur_lw := start_l_d.lerp(recoil_lw_apex, kick_env)
+				_solve_arm_ik(skel, bones, "R", cur_rw, 1.0, Vector3(-0.80, -0.46, 0.24))
+				_solve_arm_ik(skel, bones, "L", cur_lw, 1.0, Vector3(0.80, -0.46, 0.24))
 			else:
-				_set_bone_skeleton_euler(skel, bones, "UpperArm_R", Vector3(-0.22 * snap, 0.0, -0.14 * snap))
+				_set_bone_skeleton_euler(skel, bones, "UpperArm_R", Vector3(-0.22 * kick_env, 0.0, -0.14 * kick_env))
 				_set_bone_euler(skel, bones, "ForeArm_R", Vector3.ZERO)
-			rim.light_energy = 2.4
+			rim.light_energy = lerpf(2.5, 1.9, p1_u)
 			return
 
-		r["dead_t"] = minf(1.0, float(r["dead_t"]) + dt * 1.45)
+		# Phase 2 (0.22-0.78s): Gravity takes over -> accelerating collapse onto the green felt!
+		# Phase 3 (0.78-0.98s): Damped upward-only thud bounce -> completely limp resting dead pose on TABLE_Y=0.90!
+		r["dead_t"] = minf(1.0, float(r["dead_t"]) + dt * 1.32)
 		var raw: float = float(r["dead_t"])
-		var fall_u := clampf(raw / 0.82, 0.0, 1.0)
-		var g := pow(fall_u, 2.15)
-		var side_sign: float = float(r.get("dead_side_sign", -1.0))
+		var fall_u := clampf(raw / 0.74, 0.0, 1.0)
+		var g := pow(fall_u, 2.35)
+		var head_g := pow(fall_u, 1.90) # Slight limp head-turn lead/drag for organic weight
+		var arm_g := pow(fall_u, 1.75)
 
-		# Early revolver drop onto felt mid-collapse so gun clatters onto baize instead of staying glued to dead fist!
-		if raw >= 0.42 and _revolver_attached_pid == pid and not bool(r.get("dead_gun_dropped", false)):
+		# Revolver slips from limp hand early during Phase 2 and clatters cleanly onto the felt beside right hand!
+		if raw >= 0.22 and _revolver_attached_pid == pid and not bool(r.get("dead_gun_dropped", false)):
 			r["dead_gun_dropped"] = true
-			var drop_pos := root.to_global(Vector3(-0.34, TABLE_Y + 0.026 - root.position.y, 0.64))
+			var drop_local := Vector3(-0.38 if side_sign > 0.0 else -0.46, TABLE_Y + 0.026 - root.position.y, 0.68)
+			var drop_pos := root.to_global(drop_local)
 			drop_pos.y = TABLE_Y + 0.026
+			var drop_r := Vector2(drop_pos.x, drop_pos.z).length()
+			if drop_r > 1.04:
+				var scl := 1.04 / drop_r
+				drop_pos.x *= scl
+				drop_pos.z *= scl
 			_detach_revolver_to_world()
 			revolver.visible = true
 			revolver.position = drop_pos
-			revolver.rotation = Vector3(0.0, root.rotation.y + side_sign * 0.55, PI * 0.5)
+			revolver.rotation = Vector3(0.0, root.rotation.y + side_sign * 0.55 + 0.35, PI * 0.5)
 			if revolver.has_method("set_table_rest"):
 				revolver.call("set_table_rest", true)
 			trigger_table_jolt(0.28)
 
-		var bounce := 0.0
-		if raw >= 0.82:
-			if not bool(r.get("dead_thud_done", false)):
-				r["dead_thud_done"] = true
-				screen_shake = maxf(screen_shake, 0.048)
-				trigger_table_jolt(0.72)
-				_impulse_lamp_sway(0.22 * side_sign, 0.12)
-				add_camera_trauma(0.32, -0.018, 0.014 * side_sign)
-				spawn_table_dust_puff(root.to_global(Vector3(0.0, TABLE_Y + 0.015 - root.position.y, 0.58)), 0.95)
-			var bu := (raw - 0.82) / 0.18
-			bounce = -sin(bu * PI) * 0.040 * (1.0 - bu)
+		# Per-character anatomically calibrated slump onto TABLE_Y=0.900 green felt!
+		# Every character's cheek/side of head lands squarely inside TABLE_FELT_R (1.138m) at head_min_y ~ 0.90-0.93m,
+		# with ZERO torso/belly rim clipping and ZERO skull-through-table clipping!
+		var dead_z_slide := 0.18
+		var dead_y_lift := 0.035
+		var dead_x_shift := 0.028
+		var hips_pitch_t := 0.10
+		var spine_pitch_t := 0.38
+		var chest_pitch_t := 0.58
+		var dead_side_roll := 0.07
+		var neck_pitch_t := 0.12
+		var head_pitch_t := 0.04
+		var head_yaw_t := 1.12
+		var head_roll_t := -0.22
+		var wr_world_y := TABLE_Y + 0.052
+		var wr_face_x := 0.42
+		var wr_face_z := 0.64
+		var wr_back_x := 0.34
+		var wr_back_z := 0.62
 
-		# Per-character anatomically calibrated slump angles so cheek/head/hat rests ON TOP of TABLE_Y=0.90m (0 skull-through-table clipping!)
-		var target_slump_pitch := 0.62
-		var dead_y_lift := 0.02
-		var dead_z_slide := 0.055
-		var dead_side_roll := 0.08
 		match cid:
 			"don-porky":
-				target_slump_pitch = 0.78
-				dead_y_lift = 0.008
-				dead_z_slide = 0.045
-				dead_side_roll = 0.06
+				# Chunky mob boss: belly stays cleanly outside mahogany rim while broad upper chest & heavy head fold OVER rim onto felt!
+				dead_z_slide = -0.010
+				dead_y_lift = 0.062
+				dead_x_shift = 0.016
+				hips_pitch_t = 0.00
+				spine_pitch_t = 0.18
+				chest_pitch_t = 0.83
+				dead_side_roll = 0.025
+				neck_pitch_t = 0.14
+				head_pitch_t = 0.01
+				head_yaw_t = 1.12
+				head_roll_t = -0.12
+				wr_world_y = TABLE_Y + 0.095
+				wr_face_x = 0.48
+				wr_face_z = 0.54
+				wr_back_x = 0.42
+				wr_back_z = 0.52
 			"clucky":
-				target_slump_pitch = 0.54
-				dead_y_lift = 0.015
-				dead_z_slide = 0.050
-				dead_side_roll = 0.10
+				# Tall slender rooster (rest Hips sit 8cm back): slides forward off backrest and folds cleanly onto the green felt!
+				dead_z_slide = 0.112
+				dead_y_lift = 0.072
+				dead_x_shift = 0.018
+				hips_pitch_t = 0.02
+				spine_pitch_t = 0.27
+				chest_pitch_t = 0.53
+				dead_side_roll = 0.05
+				neck_pitch_t = 0.12
+				head_pitch_t = -0.01
+				head_yaw_t = 1.14
+				head_roll_t = -0.16
+				wr_world_y = TABLE_Y + 0.080
+				wr_face_x = 0.38
+				wr_face_z = 0.60
+				wr_back_x = 0.30
+				wr_back_z = 0.58
 			"madame-foxy":
-				target_slump_pitch = 0.62
-				dead_y_lift = 0.010
-				dead_z_slide = 0.055
-				dead_side_roll = 0.10
+				# Graceful slender fox: slides smoothly forward so chest clears mahogany rim and cheek/snout rests squarely on felt!
+				dead_z_slide = 0.062
+				dead_y_lift = 0.062
+				dead_x_shift = 0.018
+				hips_pitch_t = 0.02
+				spine_pitch_t = 0.27
+				chest_pitch_t = 0.69
+				dead_side_roll = 0.05
+				neck_pitch_t = 0.15
+				head_pitch_t = 0.03
+				head_yaw_t = 1.12
+				head_roll_t = -0.16
+				wr_world_y = TABLE_Y + 0.068
+				wr_face_x = 0.36
+				wr_face_z = 0.58
+				wr_back_x = 0.28
+				wr_back_z = 0.56
 			"deadpan-shiba":
-				target_slump_pitch = 0.38
-				dead_y_lift = 0.055
-				dead_z_slide = 0.065
-				dead_side_roll = 0.22
+				# Compact boxy detective with big head: pitches forward cleanly over rim so cheek/ear flops squarely onto the green felt!
+				dead_z_slide = 0.100
+				dead_y_lift = 0.174
+				dead_x_shift = 0.018
+				hips_pitch_t = 0.03
+				spine_pitch_t = 0.25
+				chest_pitch_t = 0.69
+				dead_side_roll = 0.05
+				neck_pitch_t = 0.20
+				head_pitch_t = 0.06
+				head_yaw_t = 1.16
+				head_roll_t = -0.16
+				wr_world_y = TABLE_Y + 0.066
+				wr_face_x = 0.40
+				wr_face_z = 0.60
+				wr_back_x = 0.32
+				wr_back_z = 0.58
 
-		var ci: Node3D = r.get("char_inst", null)
+		var bounce_up := 0.0
+		var arm_bounce_y := 0.0
+		if raw >= 0.74:
+			if not bool(r.get("dead_thud_done", false)):
+				r["dead_thud_done"] = true
+				screen_shake = maxf(screen_shake, 0.052)
+				trigger_table_jolt(0.82)
+				_impulse_lamp_sway(0.26 * side_sign, 0.14)
+				add_camera_trauma(0.36, -0.022, 0.016 * side_sign)
+				spawn_table_dust_puff(root.to_global(Vector3(side_sign * 0.04, TABLE_Y + 0.015 - root.position.y, 0.56)), 1.08)
+			var bu := clampf((raw - 0.74) / 0.26, 0.0, 1.0)
+			# Strictly upward damped rebound off the table surface (NEVER pushes head below felt!)
+			bounce_up = sin(bu * PI) * pow(1.0 - bu, 1.45) * 0.072
+			arm_bounce_y = sin(bu * PI) * pow(1.0 - bu, 1.50) * 0.016
+
+		# Continuous position slide from Phase 1 recoil apex (0.92) -> Phase 3 slumped on table
+		var apex_pos_off := Vector3(0.018 * 0.92, 0.012 * 0.92, -0.028 * 0.92)
+		var goal_pos_off := Vector3(side_sign * dead_x_shift, dead_y_lift, dead_z_slide)
+		var cur_pos_off := apex_pos_off.lerp(goal_pos_off, g)
 		if ci != null:
-			ci.position = seat_base_pos + Vector3(side_sign * 0.032 * g, dead_y_lift * g, dead_z_slide * g)
+			ci.position = seat_base_pos + cur_pos_off
 		if has_legs:
 			_apply_seated_legs(skel, bones, cid, g)
 
-		var spine_pitch := lerpf(-0.14, target_slump_pitch, g) + bounce
+		var eff_hips_p := lerpf(0.0, hips_pitch_t, g)
+		var eff_spine_p := lerpf(rec_spine_x * 0.92, spine_pitch_t, g) - bounce_up * 0.45
+		var eff_chest_p := lerpf(rec_chest_x * 0.92, chest_pitch_t, g) - bounce_up * 0.55
+		var eff_hips_z := lerpf(0.02 * 0.92, side_sign * dead_side_roll * 0.35, g)
+		var eff_spine_z := lerpf(rec_spine_z * 0.92, side_sign * dead_side_roll * 0.65, g)
+		var eff_chest_z := lerpf(rec_chest_z * 0.92, side_sign * dead_side_roll * 0.70, g)
+
 		if has_chest:
-			_set_bone_euler(skel, bones, "Hips", Vector3(0.03 * g, 0.0, side_sign * dead_side_roll * 0.35 * g))
-			_set_bone_euler(skel, bones, "Spine", Vector3(spine_pitch * 0.50, side_sign * 0.04 * g, side_sign * dead_side_roll * 0.65 * g))
-			_set_bone_euler(skel, bones, "Chest", Vector3(spine_pitch * 0.50, side_sign * 0.04 * g, side_sign * dead_side_roll * 0.65 * g))
+			_set_bone_euler(skel, bones, "Hips", Vector3(eff_hips_p, 0.0, eff_hips_z))
+			_set_bone_euler(skel, bones, "Spine", Vector3(eff_spine_p, side_sign * 0.04 * g, eff_spine_z))
+			_set_bone_euler(skel, bones, "Chest", Vector3(eff_chest_p, side_sign * 0.05 * g, eff_chest_z))
 		else:
-			_set_bone_euler(skel, bones, "Spine", Vector3(spine_pitch, side_sign * 0.05 * g, side_sign * dead_side_roll * g))
+			_set_bone_euler(skel, bones, "Spine", Vector3(eff_spine_p + eff_chest_p, side_sign * 0.06 * g, eff_spine_z + eff_chest_z))
 
-		_set_bone_euler(skel, bones, "Neck", Vector3(lerpf(-0.10, 0.06, g), side_sign * 0.36 * g, -side_sign * 0.16 * g))
-		_set_bone_euler(skel, bones, "Head", Vector3(lerpf(-0.22, -0.18, g), side_sign * 0.76 * g, -side_sign * 0.52 * g))
-		_set_bone_euler(skel, bones, "Jaw", Vector3(0.18 * g, 0.0, side_sign * 0.05 * g))
+		var eff_neck := (rec_neck * 0.92).lerp(Vector3(neck_pitch_t, side_sign * 0.36, side_sign * -0.10), head_g)
+		eff_neck.x -= bounce_up * 0.25
+		var eff_head := (rec_head * 0.92).lerp(Vector3(head_pitch_t, side_sign * head_yaw_t, side_sign * head_roll_t), head_g)
+		eff_head.x -= bounce_up * 0.30
+		_set_bone_euler(skel, bones, "Neck", eff_neck)
+		_set_bone_euler(skel, bones, "Head", eff_head)
+		_set_bone_euler(skel, bones, "Jaw", Vector3(lerpf(rec_jaw * 0.92, 0.16, head_g), 0.0, side_sign * 0.04 * g))
 
-		_set_bone_skeleton_euler(skel, bones, "Ear_L", Vector3(0.28 * g, 0.0, 0.36 * g))
-		_set_bone_skeleton_euler(skel, bones, "Ear_R", Vector3(0.28 * g, 0.0, -0.36 * g))
-		_set_bone_skeleton_euler(skel, bones, "Comb", Vector3(0.24 * g, 0.0, side_sign * 0.38 * g))
+		# Limp drooping ears & comb settle onto the tabletop with secondary bounce
+		var ear_flop := head_g
+		_set_bone_skeleton_euler(skel, bones, "Ear_L", Vector3(lerpf(-0.22 * 0.92, 0.34, ear_flop) - bounce_up * 0.8, 0.0, lerpf(-0.26 * 0.92, 0.42, ear_flop)))
+		_set_bone_skeleton_euler(skel, bones, "Ear_R", Vector3(lerpf(-0.22 * 0.92, 0.34, ear_flop) - bounce_up * 0.8, 0.0, lerpf(0.26 * 0.92, -0.42, ear_flop)))
+		_set_bone_skeleton_euler(skel, bones, "Comb", Vector3(lerpf(-0.28 * 0.92, 0.30, ear_flop) - bounce_up * 1.1, 0.0, lerpf(0.24 * 0.92, side_sign * 0.44, ear_flop)))
+
+		# Shoulders droop forward & limply downward as muscle tone leaves the torso
+		_set_bone_skeleton_euler(skel, bones, "Shoulder_R", (rec_sh_r * 0.92).lerp(Vector3(0.16, 0.0, -0.10), g))
+		_set_bone_skeleton_euler(skel, bones, "Shoulder_L", (rec_sh_l * 0.92).lerp(Vector3(0.16, 0.0, 0.10), g))
 
 		if has_legs:
-			var rim_dead_y := _get_rim_min_skel_y(r, 0.985)
-			var rest_r_d := _get_seated_rest_wrist(r, "R")
-			var rest_l_d := _get_seated_rest_wrist(r, "L")
-			var start_r_d: Vector3 = r.get("last_rw_skel", rest_r_d)
-			var goal_r_d := rest_r_d + Vector3(-0.08, rim_dead_y - rest_r_d.y, 0.10)
-			var rw_dead := start_r_d.lerp(goal_r_d, g)
-			var lw_dead := rest_l_d + Vector3(0.08 * g, (rim_dead_y - rest_l_d.y) * g, 0.09 * g)
-			_solve_arm_ik(skel, bones, "R", rw_dead, 1.0, Vector3(-0.96, -0.10, 0.14))
-			_solve_arm_ik(skel, bones, "L", lw_dead, 1.0, Vector3(0.96, -0.10, 0.14))
-			_aim_hand_bone_side(skel, bones, "R", _palm_down_hand_local_basis(), palm_down_d, 1.0)
-			_aim_hand_bone_side(skel, bones, "L", _palm_down_hand_l_local_basis(), palm_down_d, 1.0)
+			# World-space calibrated limp arm placement ON the green felt (invariant to ci.position slide/lift!)
+			# Asymmetrical natural sprawl: the arm on the face-facing side sprawls slightly wider so snout has clean space!
+			var cur_ci_pos := seat_base_pos + cur_pos_off
+			var r_is_face_side := (side_sign < 0.0)
+			var rx_root := -(wr_face_x if r_is_face_side else wr_back_x)
+			var rz_root := (wr_face_z if r_is_face_side else wr_back_z)
+			var lx_root := (wr_back_x if r_is_face_side else wr_face_x)
+			var lz_root := (wr_back_z if r_is_face_side else wr_face_z)
+			var goal_r_skel := Vector3(rx_root - cur_ci_pos.x, (wr_world_y + arm_bounce_y) - root.position.y - cur_ci_pos.y, rz_root - cur_ci_pos.z)
+			var goal_l_skel := Vector3(lx_root - cur_ci_pos.x, (wr_world_y + arm_bounce_y) - root.position.y - cur_ci_pos.y, lz_root - cur_ci_pos.z)
+			var rw_dead := recoil_rw_apex.lerp(goal_r_skel, arm_g)
+			var lw_dead := recoil_lw_apex.lerp(goal_l_skel, arm_g)
+			_solve_arm_ik(skel, bones, "R", rw_dead, 1.0, Vector3(-0.94, 0.24, 0.10))
+			_solve_arm_ik(skel, bones, "L", lw_dead, 1.0, Vector3(0.94, 0.24, 0.10))
+
+			# Relaxed, slightly splayed palm-down limp hand bases (NOT robotic parallel flippers!)
+			var r_yaw := 0.34 if r_is_face_side else -0.22
+			var l_yaw := 0.22 if r_is_face_side else -0.34
+			var r_fwd_w := char_fwd_d.rotated(Vector3.UP, r_yaw).normalized()
+			var r_left_w := Vector3.UP.cross(r_fwd_w).normalized()
+			var palm_r_w := Basis(r_left_w, Vector3.UP, r_fwd_w).orthonormalized()
+			var l_fwd_w := char_fwd_d.rotated(Vector3.UP, l_yaw).normalized()
+			var l_left_w := Vector3.UP.cross(l_fwd_w).normalized()
+			var palm_l_w := Basis(l_left_w, Vector3.UP, l_fwd_w).orthonormalized()
+			_aim_hand_bone_side(skel, bones, "R", _palm_down_hand_local_basis(), palm_r_w, 1.0)
+			_aim_hand_bone_side(skel, bones, "L", _palm_down_hand_l_local_basis(), palm_l_w, 1.0)
 		else:
 			var dead_arm_pitch := -0.26 if has_chest else -0.88
-			_set_bone_skeleton_euler(skel, bones, "Shoulder_R", Vector3(0.10 * g, 0.0, -0.06 * g))
 			_set_bone_skeleton_euler(skel, bones, "UpperArm_R", Vector3(dead_arm_pitch * g, 0.14 * g, -0.22 * g))
 			_set_bone_euler(skel, bones, "ForeArm_R", Vector3(-0.16 * g, 0.06 * g, 0.14 * g))
 			_set_bone_euler(skel, bones, "Hand_R", Vector3(0.12 * g, 0.0, 0.0))
-			_set_bone_skeleton_euler(skel, bones, "Shoulder_L", Vector3(0.10 * g, 0.0, 0.06 * g))
 			_set_bone_skeleton_euler(skel, bones, "UpperArm_L", Vector3(dead_arm_pitch * g, -0.14 * g, 0.22 * g))
 			_set_bone_euler(skel, bones, "ForeArm_L", Vector3(-0.16 * g, -0.06 * g, -0.14 * g))
 			_set_bone_euler(skel, bones, "Hand_L", Vector3(0.12 * g, 0.0, 0.0))
-		rim.light_energy = lerpf(1.75, 0.22, g)
+		rim.light_energy = lerpf(1.9, 0.24, g)
 		return
 
 	if has_legs:

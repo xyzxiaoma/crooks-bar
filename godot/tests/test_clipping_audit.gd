@@ -262,32 +262,48 @@ func _audit_seated_skinned(world: TavernWorld, label: String) -> void:
 				_fail("%s@Seat%d MOOD %s clips table (%d verts)" % [cid, seat_i, mname, m_tbl_pen])
 		world.set_mood(pid, "idle", 0.0)
 
-		# Check DEAD SLUMP skinned head & arm penetration below TABLE_Y=0.900!
-		r["mood"] = "dead"
-		r["dead_delay"] = 0.0
-		r["dead_t"] = 1.0
-		r["dead_side_sign"] = -1.0
-		world._tick_character(pid, r, 0.016)
-		await process_frame
-		var dverts := _sample_skinned_verts(ci, skel, 24)
-		var dead_head_min_y := 99.0
-		var dead_head_below := 0
-		var dead_arm_below := 0
-		for dv in dverts:
-			var wp: Vector3 = dv["pos"]
-			var rt := Vector2(wp.x, wp.z).length()
-			if rt < 1.26:
+		# Check DEAD SLUMP skinned head & arm contact ON TABLE_Y=0.900 (both left & right slump sides):
+		# Must genuinely rest ON the green felt (no floating > 5.5cm above table, no hanging outside felt, AND zero clipping below!)
+		for dside in [-1.0, 1.0]:
+			r["mood"] = "dead"
+			r["dead_delay"] = 0.0
+			r["dead_t"] = 1.0
+			r["dead_side_sign"] = dside
+			world._tick_character(pid, r, 0.016)
+			await process_frame
+			var dverts := _sample_skinned_verts(ci, skel, 24)
+			var dead_head_min_y := 99.0
+			var dead_head_below := 0
+			var dead_arm_below := 0
+			var dead_torso_pen := 0
+			var dead_head_r_sum := 0.0
+			var dead_head_cnt := 0
+			for dv in dverts:
+				var wp: Vector3 = dv["pos"]
+				var rt := Vector2(wp.x, wp.z).length()
 				if dv["tag"] == "head":
-					dead_head_min_y = minf(dead_head_min_y, wp.y)
-					if wp.y < TABLE_Y - 0.015:
-						dead_head_below += 1
-				elif dv["tag"] == "forearm_hand" and wp.y < TABLE_Y - 0.015:
+					dead_head_r_sum += rt
+					dead_head_cnt += 1
+					if rt < TABLE_OUTER_R:
+						dead_head_min_y = minf(dead_head_min_y, wp.y)
+						if wp.y < TABLE_Y - 0.015:
+							dead_head_below += 1
+				elif dv["tag"] == "forearm_hand" and rt < TABLE_OUTER_R and wp.y < TABLE_Y - 0.015:
 					dead_arm_below += 1
-		print("    DEAD SLUMP: head_min_y=%.3f (table=%.3f) head_below=%d forearm_hand_below=%d" % [
-			dead_head_min_y, TABLE_Y, dead_head_below, dead_arm_below
-		])
-		if dead_head_below > 0 or dead_arm_below > 0:
-			_fail("%s@Seat%d DEAD SLUMP clips table (head_min_y=%.3f head_below=%d arm_below=%d)" % [cid, seat_i, dead_head_min_y, dead_head_below, dead_arm_below])
+				elif dv["tag"] == "torso" and rt < 1.255 and wp.y > 0.788 and wp.y < 0.900:
+					var tpen := minf(1.255 - rt, minf(0.900 - wp.y, wp.y - 0.788))
+					if tpen > 0.015:
+						dead_torso_pen += 1
+			var dead_head_mean_r := dead_head_r_sum / maxf(1.0, float(dead_head_cnt))
+			print("    DEAD SLUMP (side=%.0f): head_min_y=%.3f (table=%.3f) head_mean_r=%.3f (felt=%.3f) head_below=%d forearm_hand_below=%d torso_pen=%d" % [
+				dside, dead_head_min_y, TABLE_Y, dead_head_mean_r, TABLE_FELT_R, dead_head_below, dead_arm_below, dead_torso_pen
+			])
+			if dead_head_below > 0 or dead_arm_below > 0 or dead_torso_pen > 0:
+				_fail("%s@Seat%d DEAD SLUMP(side=%.0f) clips table (head_min_y=%.3f head_below=%d arm_below=%d torso_pen=%d)" % [cid, seat_i, dside, dead_head_min_y, dead_head_below, dead_arm_below, dead_torso_pen])
+			if dead_head_min_y > TABLE_Y + 0.055:
+				_fail("%s@Seat%d DEAD SLUMP(side=%.0f) head hovers too high above table (head_min_y=%.3f > %.3f)" % [cid, seat_i, dside, dead_head_min_y, TABLE_Y + 0.055])
+			if dead_head_mean_r > TABLE_FELT_R:
+				_fail("%s@Seat%d DEAD SLUMP(side=%.0f) head does not reach onto green felt (head_mean_r=%.3f > %.3f)" % [cid, seat_i, dside, dead_head_mean_r, TABLE_FELT_R])
 
 func _audit_standing_skinned(world: TavernWorld) -> void:
 	print("\n--- [3] SKINNED STANDING LINEUP AUDIT ---")
