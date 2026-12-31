@@ -342,6 +342,10 @@ func _connect_world_signals() -> void:
 	world.deal_card_landed.connect(func(card_idx: int) -> void:
 		sfx.play("card_deal", -1.0, 1.0 + float(card_idx) * 0.04)
 	)
+	world.lineup_prop_sfx.connect(func(_cid: String, sfx_key: String) -> void:
+		if _is_in_home() and not _is_any_modal_open():
+			sfx.play_varied(sfx_key, -8.5, 0.03)
+	)
 
 func _connect_net_and_voice_signals() -> void:
 	net.lobby_updated.connect(_on_net_lobby_updated)

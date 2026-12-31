@@ -22,7 +22,7 @@ func _run() -> void:
 	root.add_child(sfx)
 	await process_frame
 
-	# 1. Verify all expected procedural SFX & character bark streams exist and have audible PCM data
+	# 1. Verify all 53 studio-mastered OGG & fallback streams load with valid non-zero duration
 	var required_keys := [
 		"slam", "slide", "box_slide", "box_latch", "box_open",
 		"gold", "bomb", "snipe", "robin", "cock", "spin", "click", "bang", "bell",
@@ -35,25 +35,18 @@ func _run() -> void:
 		"bark_clucky_laugh", "bark_clucky_cluck", "bark_clucky_shock",
 		"bark_foxy_laugh", "bark_foxy_purr", "bark_foxy_shock",
 		"bark_shiba_laugh", "bark_shiba_sigh", "bark_shiba_shock",
+		"prop_lighter", "prop_card_hide", "prop_glass_clink", "prop_revolver_check",
 	]
 	for key in required_keys:
-		var wav := sfx.get_stream(key)
-		_check(wav != null, "SfxSynth stream missing: %s" % key)
-		if wav != null:
-			var bytes: PackedByteArray = wav.data
-			_check(bytes.size() >= 400 and (bytes.size() % 2 == 0), "Stream '%s' invalid PCM byte len=%d" % [key, bytes.size()])
-			var peak := 0
-			var step := maxi(1, int(bytes.size() / 4000))
-			var sample_count := int(bytes.size() / 2)
-			for i in range(0, sample_count, step):
-				var v := absi(bytes.decode_s16(i * 2))
-				if v > peak:
-					peak = v
-			_check(peak >= 200, "Stream '%s' appears silent (peak=%d)" % [key, peak])
+		var stream := sfx.get_stream(key)
+		_check(stream != null, "SfxSynth stream missing: %s" % key)
+		if stream != null:
+			var dur := stream.get_length()
+			_check(dur >= 0.02, "Stream '%s' has invalid duration=%.4f" % [key, dur])
 
-	# 2. Verify seamless looping Speakeasy Noir Ambience & dynamic mode ducking
+	# 2. Verify seamless looping 30s Speakeasy Noir Jazz BGM & dynamic mode ducking
 	var amb := sfx.get_stream("tavern_ambience")
-	_check(amb != null and amb.loop_mode == AudioStreamWAV.LOOP_FORWARD and amb.loop_end > 0, "tavern_ambience must be LOOP_FORWARD")
+	_check(amb is AudioStreamOggVorbis and (amb as AudioStreamOggVorbis).loop and amb.get_length() >= 25.0, "tavern_ambience must be looping >=25s OggVorbis jazz loop")
 	for mode in ["menu", "match", "tension", "rent", "gameover"]:
 		sfx.set_ambient_mode(mode)
 		_check(sfx.get_ambient_mode() == mode, "ambient mode did not update to %s" % mode)

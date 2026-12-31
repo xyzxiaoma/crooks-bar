@@ -3,6 +3,7 @@ extends Node3D
 
 signal deal_card_launched(card_index: int)
 signal deal_card_landed(card_index: int)
+signal lineup_prop_sfx(char_id: String, sfx_key: String)
 
 ## Native Godot 4 Forward+ Speakeasy World for Crook's Bar:
 ## - Pure FPS mouse head-look (zero camera tug-of-war!)
@@ -2550,6 +2551,19 @@ func _tick_lineup_stage(dt: float) -> void:
 			else:
 				sb_u = clampf(sb_t / sb_dur, 0.0, 1.0)
 				sb_env = _trapezoid_beat(sb_t, sb_dur * 0.22, sb_dur * 0.50, sb_dur * 0.28)
+				if is_home_hero and not bool(lr.get("stand_beat_sfx_fired", false)):
+					if sb_name == "porky_swagger" and sb_u >= 0.06:
+						lr["stand_beat_sfx_fired"] = true
+						lineup_prop_sfx.emit(cid, "prop_lighter")
+					elif sb_name == "clucky_paranoia" and sb_u >= 0.45:
+						lr["stand_beat_sfx_fired"] = true
+						lineup_prop_sfx.emit(cid, "prop_card_hide")
+					elif sb_name == "foxy_claw_admire" and sb_u >= 0.16:
+						lr["stand_beat_sfx_fired"] = true
+						lineup_prop_sfx.emit(cid, "prop_glass_clink")
+					elif sb_name == "shiba_scan" and sb_u >= 0.14:
+						lr["stand_beat_sfx_fired"] = true
+						lineup_prop_sfx.emit(cid, "prop_revolver_check")
 		else:
 			var sb_cd := float(lr.get("stand_beat_cd", 1.3)) - dt
 			if sb_cd <= 0.0 and (is_home_hero or lobby_is_human):
@@ -2571,6 +2585,7 @@ func _tick_lineup_stage(dt: float) -> void:
 				lr["stand_beat"] = sb_name
 				lr["stand_beat_t"] = 0.0
 				lr["stand_beat_dur"] = sb_dur
+				lr["stand_beat_sfx_fired"] = false
 			else:
 				lr["stand_beat_cd"] = sb_cd
 
@@ -2821,10 +2836,10 @@ func _tick_lineup_stage(dt: float) -> void:
 				foot_r_rot = Vector3(-0.03, -0.09, 0.0)
 
 				# Right paw grips the brass revolver low at his side; raises smoothly to chest level to inspect cylinder on shiba_scan / pick!
-				ua_l_rot = Vector3(-0.03, 0.0, 0.03)
+				ua_l_rot = Vector3(-0.03, 0.0, 0.09)
 				fa_l_rot = Vector3(-0.10, 0.0, 0.0)
 				ha_l_rot = Vector3(0.04, 0.0, 0.0)
-				ua_r_rot = Vector3(-0.03 - 0.22 * gun_check, 0.0, -0.05 - 0.12 * gun_check)
+				ua_r_rot = Vector3(-0.03 - 0.22 * gun_check, 0.0, -0.10 - 0.12 * gun_check)
 				fa_r_rot = Vector3(-0.10 - 0.68 * gun_check, 0.0, 0.0)
 				ha_r_rot = Vector3(0.04 + 0.08 * gun_check, 0.0, -0.14 * gun_check)
 
