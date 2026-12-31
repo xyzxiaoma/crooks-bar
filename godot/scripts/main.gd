@@ -345,12 +345,9 @@ func _connect_world_signals() -> void:
 	)
 	world.lineup_prop_sfx.connect(func(_cid: String, sfx_key: String) -> void:
 		if _is_in_home() and not _is_any_modal_open():
-			sfx.play_varied(sfx_key, -8.5, 0.03)
+			sfx.play_varied(sfx_key, -10.5, 0.03)
 	)
-	world.lineup_vocal_cue.connect(func(cid: String, mood_key: String) -> void:
-		if _is_in_home() and not _is_any_modal_open():
-			sfx.play_char_bark(cid, mood_key, -5.5)
-	)
+	# Keep Home idle animations quiet & classy (prop Foley only); animal calls play on active character pick!
 
 func _connect_net_and_voice_signals() -> void:
 	net.lobby_updated.connect(_on_net_lobby_updated)
@@ -1780,25 +1777,19 @@ func _play_emote_sfx(emote_id: String, vol_db := 0.0, char_id: String = "") -> v
 	match emote_id:
 		"drink":
 			sfx.play_varied("drink", vol_db, 0.04)
-			if not char_id.is_empty():
-				sfx.play_char_bark_delayed(char_id, "drink", 0.34, vol_db - 2.5)
 		"smoke":
 			sfx.play_varied("smoke", vol_db, 0.04)
-			if not char_id.is_empty():
-				sfx.play_char_bark_delayed(char_id, "smoke", 0.30, vol_db - 2.5)
 		"slam_point":
 			sfx.play_varied("table_slam", vol_db, 0.05)
 			if not char_id.is_empty():
-				sfx.play_char_bark_delayed(char_id, "angry", 0.06, vol_db - 1.0)
+				sfx.play_char_bark_delayed(char_id, "angry", 0.08, vol_db - 5.5)
 		"laugh":
 			if not char_id.is_empty():
-				sfx.play_char_bark(char_id, "laugh", vol_db)
+				sfx.play_char_bark(char_id, "laugh", vol_db - 3.5)
 			else:
 				sfx.play_varied("emote_laugh", vol_db, 0.05)
 		"coin_flip":
 			sfx.play_varied("coin_flip", vol_db, 0.04)
-			if not char_id.is_empty():
-				sfx.play_char_bark_delayed(char_id, "coin", 0.24, vol_db - 3.0)
 
 func _queue_reactive_ai_emote(pid: String, emote_id: String, delay_sec := 0.85) -> void:
 	if is_online_match and not net.is_room_host():
@@ -1832,12 +1823,10 @@ func _sync_all() -> void:
 				sfx.play("box_slide", -2.0)
 				world.trigger_slam()
 				world.set_mood(w_actor, "slam", 1.0)
-			sfx.play_char_bark(_get_player_char_id(actor_id), "smug", -8.0 if actor_id == local_pid else -5.5)
 		elif t == "BUYER_PASSED":
 			if is_remote_or_client_ai:
 				sfx.play("box_slide", -2.5)
 				world.set_mood(w_actor, "pass", 1.35)
-			sfx.play_char_bark(_get_player_char_id(actor_id), "pass", -8.5 if actor_id == local_pid else -6.5)
 		elif t == "CHEAT_PEEK":
 			# Stealth rule: cheat card usage is strictly private to the actor — zero VFX/SFX leak to other players!
 			pass
@@ -1847,22 +1836,20 @@ func _sync_all() -> void:
 			_play_item_reveal_sfx(it)
 			if it == "BOMB":
 				cinema_banner.show_impact("定时炸弹！", ev["text"], CrooksTheme.BLOOD_DANGER, 2.7)
-				sfx.play_char_bark(_get_player_char_id(actor_id), "shock", -2.5)
+				sfx.play_char_bark(_get_player_char_id(actor_id), "shock", -4.5)
 				if core.merchant_id != actor_id and not core.merchant_id.is_empty():
-					sfx.play_char_bark(_get_player_char_id(core.merchant_id), "laugh", -4.5)
+					sfx.play_char_bark_delayed(_get_player_char_id(core.merchant_id), "laugh", 0.35, -6.5)
 					reveal_mood_override[w_merch] = {"mood": "smug", "dur": 2.4}
 					_queue_reactive_ai_emote(core.merchant_id, "laugh" if randf() < 0.72 else "smoke", 0.75)
 			elif it == "SNIPE":
 				cinema_banner.show_impact("借刀杀人！", ev["text"], CrooksTheme.BLOOD_DANGER, 2.5)
-				sfx.play_char_bark(_get_player_char_id(actor_id), "smug", -3.0)
 			elif it == "ROBIN_HOOD":
 				cinema_banner.show_banner(ev["text"], CrooksTheme.FELT_SAFE, 2.9)
-				sfx.play_char_bark(_get_player_char_id(actor_id), "laugh", -4.0)
+				sfx.play_char_bark(_get_player_char_id(actor_id), "laugh", -6.0)
 				reveal_mood_override[w_actor] = {"mood": "smug", "dur": 2.5}
 				_queue_reactive_ai_emote(actor_id, "coin_flip", 0.85)
 			else:
 				cinema_banner.show_banner(ev["text"], CrooksTheme.BRASS_HOT, 2.9)
-				sfx.play_char_bark(_get_player_char_id(actor_id), "smug", -3.5)
 				reveal_mood_override[w_actor] = {"mood": "smug", "dur": 2.5}
 				_queue_reactive_ai_emote(actor_id, "coin_flip" if randf() < 0.65 else "drink", 0.80)
 				if core.merchant_id != actor_id:
@@ -1872,7 +1859,7 @@ func _sync_all() -> void:
 			_play_item_reveal_sfx(it)
 			if it == "BOMB":
 				cinema_banner.show_impact("自作自受！", ev["text"], CrooksTheme.BLOOD_DANGER, 2.7)
-				sfx.play_char_bark(_get_player_char_id(core.merchant_id), "shock", -2.5)
+				sfx.play_char_bark(_get_player_char_id(core.merchant_id), "shock", -4.5)
 			else:
 				cinema_banner.show_banner(ev["text"], CrooksTheme.BRASS_HOT, 2.8)
 				if it != "SNIPE":
@@ -1913,7 +1900,7 @@ func _sync_all() -> void:
 					post_shot_hold = 2.2
 					sfx.play("click")
 					sfx.play("relief", -3.0)
-					sfx.play_char_bark_delayed(_get_player_char_id(local_pid), "relief", 0.22, -3.5)
+					sfx.play_char_bark_delayed(_get_player_char_id(local_pid), "relief", 0.28, -6.5)
 					world.trigger_fp_shot(false)
 					world.trigger_blank_relief("p0")
 					tension_vignette.trigger_spike(0.32)
@@ -1926,7 +1913,7 @@ func _sync_all() -> void:
 					post_shot_hold = 2.2
 					sfx.play("click")
 					sfx.play("relief", -4.0)
-					sfx.play_char_bark_delayed(_get_player_char_id(actor_id), "relief", 0.22, -3.5)
+					sfx.play_char_bark_delayed(_get_player_char_id(actor_id), "relief", 0.28, -6.5)
 					world.trigger_ai_shot(w_actor, false)
 					world.trigger_blank_relief(w_actor)
 		elif t == "SNIPE_CHOSEN":
@@ -2320,7 +2307,7 @@ func _finish_human_pull() -> void:
 		else:
 			sfx.play("click")
 			sfx.play("relief", -3.0)
-			sfx.play_char_bark_delayed(_get_player_char_id(local_pid), "relief", 0.22, -3.5)
+			sfx.play_char_bark_delayed(_get_player_char_id(local_pid), "relief", 0.28, -6.5)
 			world.trigger_fp_shot(false)
 			world.trigger_blank_relief("p0")
 			tension_vignette.trigger_spike(0.32)
@@ -2833,7 +2820,7 @@ func _execute_ai_step() -> void:
 			else:
 				sfx.play("click")
 				sfx.play("relief", -4.0)
-				sfx.play_char_bark_delayed(_get_player_char_id(shooter_id), "relief", 0.22, -3.5)
+				sfx.play_char_bark_delayed(_get_player_char_id(shooter_id), "relief", 0.28, -6.5)
 				world.trigger_ai_shot(w_shooter, false)
 				world.trigger_blank_relief(w_shooter)
 				post_shot_hold = 2.35 if not is_online_match else 1.95

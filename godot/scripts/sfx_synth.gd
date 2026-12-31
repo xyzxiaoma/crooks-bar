@@ -40,6 +40,7 @@ var _ambient_mode: String = "menu"
 var _ambient_gain_cur_db: float = -18.0
 var _ambient_pitch_cur: float = 1.0
 var _delayed_cues: Array[Dictionary] = []
+var _last_bark_ms: Dictionary = {}
 var _rng := RandomNumberGenerator.new()
 
 func _ready() -> void:
@@ -254,9 +255,17 @@ func get_char_bark_key(char_id: String, kind: String) -> String:
 		_:
 			return "emote_laugh" if k == "laugh" else "bark_porky_grunt"
 
-func play_char_bark(char_id: String, kind: String, vol_offset_db: float = -3.0) -> void:
+func play_char_bark(char_id: String, kind: String, vol_offset_db: float = -4.5) -> void:
+	var cid := char_id.strip_edges().to_lower()
+	var now_ms := Time.get_ticks_msec()
+	if not cid.is_empty() and kind != "pick":
+		var prev_ms := int(_last_bark_ms.get(cid, -99999))
+		if (now_ms - prev_ms) < 950:
+			return
+	if not cid.is_empty():
+		_last_bark_ms[cid] = now_ms
 	var key := get_char_bark_key(char_id, kind)
-	play_varied(key, vol_offset_db, 0.015)
+	play_varied(key, vol_offset_db, 0.03)
 
 func play_char_bark_delayed(char_id: String, kind: String, delay_sec: float, vol_offset_db: float = -3.0) -> void:
 	if char_id.strip_edges().is_empty():
