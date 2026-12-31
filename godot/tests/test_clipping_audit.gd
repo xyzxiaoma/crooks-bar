@@ -240,6 +240,26 @@ func _audit_seated_skinned(world: TavernWorld, label: String) -> void:
 		if min_foot_y < -0.015:
 			_fail("%s@Seat%d seated foot sinks below floor (min_foot_y=%.3f)" % [cid, seat_i, min_foot_y])
 
+		# Check active gameplay moods (peek, consider, pass, buy, smug, shock) for ZERO table clipping!
+		for mname in ["peek", "consider", "pass", "buy", "smug", "shock"]:
+			world.set_mood(pid, mname, 3.0)
+			for _m in range(18):
+				world.elapsed += 0.033
+				world._tick_character(pid, r, 0.033)
+			await process_frame
+			var mverts := _sample_skinned_verts(ci, skel, 36)
+			var m_tbl_pen := 0
+			for mv in mverts:
+				var mwp: Vector3 = mv["pos"]
+				var mrt := Vector2(mwp.x, mwp.z).length()
+				if mrt < 1.252 and mwp.y > 0.790 and mwp.y < 0.902:
+					var mpen := minf(1.252 - mrt, minf(0.902 - mwp.y, mwp.y - 0.790))
+					if mpen > 0.015:
+						m_tbl_pen += 1
+			if m_tbl_pen > 0:
+				_fail("%s@Seat%d MOOD %s clips table (%d verts)" % [cid, seat_i, mname, m_tbl_pen])
+		world.set_mood(pid, "idle", 0.0)
+
 		# Check DEAD SLUMP skinned head & arm penetration below TABLE_Y=0.900!
 		r["mood"] = "dead"
 		r["dead_delay"] = 0.0
@@ -307,6 +327,37 @@ func _audit_standing_skinned(world: TavernWorld) -> void:
 			_fail("%s STANDING foot grounding off (min_foot_y=%.3f)" % [cid, min_y])
 		if forearm_in_torso > 0:
 			_fail("%s STANDING forearm/hand clips torso (verts=%d, min_clear=%.3fm)" % [cid, forearm_in_torso, min_fa_clearance])
+
+		# Also verify standing flourish plays cleanly with real movement AND zero torso/floor clipping!
+		var beat_map := {
+			"don-porky": "porky_swagger",
+			"clucky": "clucky_paranoia",
+			"madame-foxy": "foxy_claw_admire",
+			"deadpan-shiba": "shiba_sigh",
+		}
+		lr["stand_beat"] = beat_map[cid]
+		lr["stand_beat_t"] = 0.0
+		lr["stand_beat_dur"] = 2.8
+		for _f in range(36):
+			world.elapsed += 0.033
+			world._tick_lineup_stage(0.033)
+		await process_frame
+		var fverts := _sample_skinned_verts(ci, skel, 32)
+		var f_min_y := 99.0
+		var f_in_torso := 0
+		for entry in fverts:
+			f_min_y = minf(f_min_y, (entry["pos"] as Vector3).y)
+			if entry["tag"] == "forearm_hand":
+				var lp: Vector3 = inv_r * (entry["pos"] as Vector3)
+				var bin := int(floor(lp.y * 25.0))
+				var thw := float(torso_hw_by_bin.get(bin, 0.0))
+				if thw > 0.05 and absf(lp.z) < 0.22 and absf(lp.x) < thw - 0.022:
+					f_in_torso += 1
+		print("    FLOURISH [%s]: min_foot_y=%.3f forearm_hand_in_torso=%d" % [beat_map[cid], f_min_y, f_in_torso])
+		if f_min_y < -0.015 or f_min_y > 0.030:
+			_fail("%s FLOURISH foot grounding off (min_foot_y=%.3f)" % [cid, f_min_y])
+		if f_in_torso > 0:
+			_fail("%s FLOURISH forearm/hand clips torso (verts=%d)" % [cid, f_in_torso])
 
 func _audit_landlord_skinned(world: TavernWorld) -> void:
 	print("\n--- [4] SKINNED LANDLORD OWL AUDIT ---")

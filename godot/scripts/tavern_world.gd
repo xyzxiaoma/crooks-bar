@@ -1660,11 +1660,29 @@ func rebuild_lineup_stage() -> void:
 			"ear_twitch_timer": randf_range(2.2, 5.2),
 			"ear_twitch_t": 0.0,
 			"ear_twitch_side": 1.0,
-			"clucky_saccade_timer": randf_range(1.6, 2.8),
+			"clucky_saccade_timer": randf_range(1.4, 2.4),
 			"clucky_saccade_yaw": 0.0,
 			"clucky_saccade_roll": 0.0,
 			"clucky_cur_yaw": 0.0,
 			"clucky_cur_roll": 0.0,
+			"stand_beat": "none",
+			"stand_beat_t": 0.0,
+			"stand_beat_dur": 2.6,
+			"stand_beat_cd": randf_range(1.6, 3.0),
+			"stand_beat_idx": 0,
+			"stand_hd_y": 0.0,
+			"stand_hd_vy": 0.0,
+			"stand_hd_p": 0.0,
+			"stand_hd_vp": 0.0,
+			"stand_hd_r": 0.0,
+			"stand_hd_vr": 0.0,
+			"stand_comb_p": 0.0,
+			"stand_comb_v": 0.0,
+			"stand_ear_p": 0.0,
+			"stand_ear_v": 0.0,
+			"cur_wr_l": Vector3.ZERO,
+			"cur_wr_r": Vector3.ZERO,
+			"wr_init": false,
 			"phase_off": float(i) * 1.65,
 			"height": float(CHAR_STANDING_HEIGHTS.get(cid, 1.65)),
 		}
@@ -2399,12 +2417,59 @@ func _tick_lineup_stage(dt: float) -> void:
 		if skel == null:
 			continue
 
-		# --- PERSONALITY STANDING STANCES (Contrapposto Legs + Clavicles + Analytical 2-Bone Arm IK + Ear/Comb Twitches) ---
-		var idle_scale := 0.62 if (is_room_stage and not lobby_is_human) else 1.0
+		# --- LIVING PERSONALITY STANDING PERFORMANCES (Weight Shift + Bespoke Flourishes + Spring Follow-Through + 2-Bone IK) ---
+		var idle_scale := 0.65 if (is_room_stage and not lobby_is_human) else 1.0
 		var has_chest := bones.has("Chest")
-		var b_hz := 0.52 if cid == "clucky" else (0.28 if cid == "don-porky" else (0.22 if cid == "deadpan-shiba" else 0.26))
-		var breath := sin(elapsed * b_hz * TAU + off)
-		var sway := sin(elapsed * 0.16 * TAU + off) * idle_scale
+		var b_hz := 0.48 if cid == "clucky" else (0.28 if cid == "don-porky" else (0.22 if cid == "deadpan-shiba" else 0.26))
+		# Multi-harmonic organic breathing & asymmetric weight transfer (kills sterile single-sine robot loop!)
+		var breath := (sin(elapsed * b_hz * TAU + off) * 0.72 + sin(elapsed * b_hz * 1.618 * TAU + off + 0.9) * 0.28)
+		var breath_lag := (sin(elapsed * b_hz * TAU + off - 0.55) * 0.72 + sin(elapsed * b_hz * 1.618 * TAU + off + 0.35) * 0.28)
+		var sway := (sin(elapsed * 0.17 * TAU + off) * 0.75 + sin(elapsed * 0.093 * TAU + off * 1.7) * 0.25) * idle_scale
+		var wshift := sin(elapsed * 0.115 * TAU + off * 0.8) * idle_scale
+
+		# Periodic per-character standing flourish state machine (keeps Main Menu & Room Stage genuinely alive!)
+		var sb_name := str(lr.get("stand_beat", "none"))
+		var sb_t := float(lr.get("stand_beat_t", 0.0))
+		var sb_dur := maxf(0.5, float(lr.get("stand_beat_dur", 2.8)))
+		var sb_u := 0.0
+		var sb_env := 0.0
+		if react_t > 0.0:
+			sb_name = "none"
+			lr["stand_beat"] = "none"
+			lr["stand_beat_cd"] = randf_range(2.2, 3.6)
+		elif sb_name != "none":
+			sb_t += dt
+			lr["stand_beat_t"] = sb_t
+			if sb_t >= sb_dur:
+				sb_name = "none"
+				lr["stand_beat"] = "none"
+				lr["stand_beat_cd"] = randf_range(2.2, 3.8) if is_home_hero else randf_range(3.0, 5.2)
+			else:
+				sb_u = clampf(sb_t / sb_dur, 0.0, 1.0)
+				sb_env = _trapezoid_beat(sb_t, sb_dur * 0.22, sb_dur * 0.48, sb_dur * 0.30)
+		else:
+			var sb_cd := float(lr.get("stand_beat_cd", 2.4)) - dt
+			if sb_cd <= 0.0 and (is_home_hero or lobby_is_human):
+				var b_idx := (int(lr.get("stand_beat_idx", 0)) + 1) % 2
+				lr["stand_beat_idx"] = b_idx
+				match cid:
+					"don-porky":
+						sb_name = "porky_swagger" if b_idx == 0 else "porky_chuckle"
+						sb_dur = 3.1 if b_idx == 0 else 2.6
+					"clucky":
+						sb_name = "clucky_paranoia" if b_idx == 0 else "clucky_ruffle"
+						sb_dur = 2.7 if b_idx == 0 else 2.4
+					"madame-foxy":
+						sb_name = "foxy_claw_admire" if b_idx == 0 else "foxy_shoulder_turn"
+						sb_dur = 3.3 if b_idx == 0 else 2.9
+					_:
+						sb_name = "shiba_sigh" if b_idx == 0 else "shiba_scan"
+						sb_dur = 3.4 if b_idx == 0 else 3.0
+				lr["stand_beat"] = sb_name
+				lr["stand_beat_t"] = 0.0
+				lr["stand_beat_dur"] = sb_dur
+			else:
+				lr["stand_beat_cd"] = sb_cd
 
 		# Periodic natural ear/comb twitch timer
 		var et_t := float(lr.get("ear_twitch_t", 0.0))
@@ -2419,31 +2484,31 @@ func _tick_lineup_stage(dt: float) -> void:
 			if et_cd <= 0.0:
 				lr["ear_twitch_t"] = 0.24
 				lr["ear_twitch_side"] = -1.0 if randf() < 0.5 else 1.0
-				lr["ear_twitch_timer"] = randf_range(4.8, 8.2) if cid == "deadpan-shiba" else randf_range(2.2, 4.8)
+				lr["ear_twitch_timer"] = randf_range(4.2, 7.2) if cid == "deadpan-shiba" else randf_range(1.8, 4.0)
 			else:
 				lr["ear_twitch_timer"] = et_cd
 
-		# Clucky snappy bird head-cock saccades every 1.8-3.0s
+		# Clucky snappy bird head-cock saccades every 1.4-2.5s
 		if cid == "clucky":
-			var sac_cd := float(lr.get("clucky_saccade_timer", 2.0)) - dt
+			var sac_cd := float(lr.get("clucky_saccade_timer", 1.8)) - dt
 			if sac_cd <= 0.0:
-				lr["clucky_saccade_timer"] = randf_range(1.7, 3.0)
+				lr["clucky_saccade_timer"] = randf_range(1.4, 2.5)
 				if absf(float(lr.get("clucky_saccade_yaw", 0.0))) > 0.10:
 					lr["clucky_saccade_yaw"] = 0.0
 					lr["clucky_saccade_roll"] = 0.0
 				else:
 					var sgn := -1.0 if randf() < 0.5 else 1.0
-					lr["clucky_saccade_yaw"] = sgn * randf_range(0.24, 0.40) * idle_scale
-					lr["clucky_saccade_roll"] = -sgn * randf_range(0.12, 0.20) * idle_scale
+					lr["clucky_saccade_yaw"] = sgn * randf_range(0.26, 0.44) * idle_scale
+					lr["clucky_saccade_roll"] = -sgn * randf_range(0.14, 0.24) * idle_scale
 			else:
 				lr["clucky_saccade_timer"] = sac_cd
-			var sac_k := 1.0 - exp(-dt * 18.0)
+			var sac_k := 1.0 - exp(-dt * 20.0)
 			lr["clucky_cur_yaw"] = lerpf(float(lr.get("clucky_cur_yaw", 0.0)), float(lr.get("clucky_saccade_yaw", 0.0)), sac_k)
 			lr["clucky_cur_roll"] = lerpf(float(lr.get("clucky_cur_roll", 0.0)), float(lr.get("clucky_saccade_roll", 0.0)), sac_k)
 
 		var hips_rot := Vector3.ZERO
-		var spine_rot := Vector3(breath * 0.016, 0.0, sway * 0.012)
-		var chest_rot := Vector3(breath * 0.018, 0.0, -sway * 0.010)
+		var spine_rot := Vector3(breath * 0.020, 0.0, sway * 0.018)
+		var chest_rot := Vector3(breath_lag * 0.022, 0.0, -sway * 0.015)
 		var neck_rot := Vector3.ZERO
 		var head_rot := Vector3.ZERO
 		var neck_stretch := 1.0
@@ -2461,7 +2526,6 @@ func _tick_lineup_stage(dt: float) -> void:
 		# Skeleton anatomical anchors for proportional 2-bone IK standing stances
 		var hips_gpos: Vector3 = bones["Hips"]["grest_pos"] if bones.has("Hips") else Vector3(0.0, 0.78, 0.0)
 		var chest_gpos: Vector3 = bones["Chest"]["grest_pos"] if bones.has("Chest") else Vector3(0.0, 1.15, 0.0)
-		var head_gpos: Vector3 = bones["Head"]["grest_pos"] if bones.has("Head") else Vector3(0.0, 1.42, 0.0)
 		var sh_l_gpos: Vector3 = bones["UpperArm_L"]["grest_pos"] if bones.has("UpperArm_L") else Vector3(0.24, 1.24, 0.0)
 		var sh_w: float = maxf(0.16, absf(sh_l_gpos.x))
 		var wrist_l_tgt := hips_gpos + Vector3(sh_w * 0.96, 0.04, 0.06)
@@ -2474,126 +2538,155 @@ func _tick_lineup_stage(dt: float) -> void:
 			tgt[k] = 0.0
 
 		var active_step := clampf(step_f, 0.0, 1.0)
+		var stand_blink_extra := 0.0
 		match cid:
 			"don-porky":
-				# Wide grounded mob-boss stance: ZERO mid-air belly/tie claw!
-				# Both arms hang cleanly outside his wide jacket/belly; L hand rests on outer hip, R arm hangs heavy & confident.
-				# Ready/Pick = proud chest-out boss nod + triumphant R-fist pump cleanly outside jacket clearance!
+				# Living Mob-Boss Swagger: real hip weight-shift, broad breathing shoulders, boss gesture flourishes outside wide jacket!
 				var boss_flex := react_env * (1.0 if react_kind in ["ready", "pick", "enter"] else 0.75) + ready_f * 0.35
-				hips_rot = Vector3(-0.02, sway * 0.045 + 0.05, sway * 0.024)
-				spine_rot = Vector3(-0.05 + breath * 0.022 - 0.07 * react_env - 0.03 * ready_f, -0.04 + sway * 0.03, -sway * 0.018)
-				chest_rot = Vector3(-0.04 + breath * 0.024 - 0.06 * react_env, 0.0, 0.0)
-				head_rot = Vector3(-0.06 - 0.03 * hov_f + sin(react_u * TAU * 1.2) * 0.09 * react_env, -sway * 0.06 - 0.04 * active_step, 0.04 * active_step)
-				sh_l_rot = Vector3(0.0, 0.0, -0.04 + 0.04 * react_env)
-				sh_r_rot = Vector3(-0.03 * boss_flex, 0.0, 0.04 - 0.05 * boss_flex)
-				thigh_l_rot = Vector3(-0.06, 0.07, 0.10)
-				thigh_r_rot = Vector3(0.05, -0.07, -0.09)
-				shin_l_rot = Vector3(0.08, 0.0, -0.04)
-				shin_r_rot = Vector3(0.04, 0.0, 0.04)
+				var sw_e := sb_env if sb_name == "porky_swagger" else 0.0
+				var ch_e := sb_env if sb_name == "porky_chuckle" else 0.0
+				var ch_bob := sin(sb_u * TAU * 3.0) * ch_e
+				hips_rot = Vector3(-0.02, sway * 0.065 + 0.05 + sw_e * 0.08, wshift * 0.045)
+				spine_rot = Vector3(-0.05 + breath * 0.028 - 0.08 * react_env - 0.03 * ready_f - 0.06 * sw_e - 0.05 * ch_e, -0.04 + sway * 0.04 - sw_e * 0.12, -wshift * 0.035)
+				chest_rot = Vector3(-0.04 + breath_lag * 0.030 - 0.07 * react_env - 0.04 * sw_e + ch_bob * 0.035, -sw_e * 0.08, ch_bob * 0.02)
+				head_rot = Vector3(-0.06 - 0.04 * hov_f - 0.09 * sw_e + ch_bob * 0.07 + sin(react_u * TAU * 1.2) * 0.10 * react_env, -sway * 0.08 - 0.04 * active_step + sw_e * 0.16, 0.05 * active_step + sw_e * 0.08)
+				sh_l_rot = Vector3(0.0, 0.0, -0.04 + 0.05 * react_env + maxf(0.0, ch_bob) * 0.07 + breath * 0.025)
+				sh_r_rot = Vector3(-0.04 * maxf(boss_flex, sw_e), 0.0, 0.04 - 0.06 * maxf(boss_flex, sw_e) - maxf(0.0, ch_bob) * 0.07 - breath * 0.025)
+				var kw := wshift * 0.045
+				thigh_l_rot = Vector3(-0.06 - kw, 0.07, 0.10)
+				thigh_r_rot = Vector3(0.05 + kw, -0.07, -0.09)
+				shin_l_rot = Vector3(0.08 + kw * 1.4, 0.0, -0.04)
+				shin_r_rot = Vector3(0.04 - kw * 1.2, 0.0, 0.04)
 				foot_l_rot = Vector3(-0.02, 0.13, 0.0)
 				foot_r_rot = Vector3(-0.05, -0.13, 0.0)
-				# Natural relaxed downward-hanging boss arms cleanly outside his wide pinstripe jacket (zero inward wrist-in-coat clipping!)
-				wrist_l_tgt = Vector3(maxf(sh_w * 1.90, 0.585), hips_gpos.y + 0.04 + 0.02 * ready_f, 0.08)
+				# Natural relaxed boss arms cleanly outside his wide pinstripe jacket + living swagger & chuckle arcs!
+				wrist_l_tgt = Vector3(maxf(sh_w * 1.90, 0.585) + wshift * 0.018, hips_gpos.y + 0.04 + breath_lag * 0.014 + 0.02 * ready_f + ch_bob * 0.018, 0.08 + sw_e * 0.04)
 				pole_l = Vector3(0.68, -0.72, -0.14)
-				var porky_r_hang := Vector3(-maxf(sh_w * 1.94, 0.595), hips_gpos.y + 0.01 + breath * 0.010, 0.09)
-				var porky_r_pump := Vector3(-maxf(sh_w * 1.72, 0.530), chest_gpos.y + 0.02, 0.18)
-				wrist_r_tgt = porky_r_hang.lerp(porky_r_pump, clampf(boss_flex, 0.0, 1.0))
+				var porky_r_hang := Vector3(-maxf(sh_w * 1.94, 0.595) + wshift * 0.018, hips_gpos.y + 0.01 + breath_lag * 0.016, 0.09)
+				var porky_r_swagger := Vector3(-maxf(sh_w * 1.84, 0.565), chest_gpos.y - 0.06 + sin(sb_u * TAU * 1.5) * 0.022, 0.25)
+				var porky_r_pump := Vector3(-maxf(sh_w * 1.74, 0.535), chest_gpos.y + 0.03, 0.20)
+				var r_base_p := porky_r_hang.lerp(porky_r_swagger, sw_e)
+				wrist_r_tgt = r_base_p.lerp(porky_r_pump, clampf(boss_flex, 0.0, 1.0)) + Vector3(0.0, ch_bob * 0.024, 0.0)
 				pole_r = Vector3(-0.68, -0.72, -0.14)
-				hand_l_rot = Vector3(0.06, 0.0, 0.04)
-				hand_r_rot = Vector3(0.08 + 0.10 * boss_flex, 0.0, -0.04)
-				tgt["grip_r"] = lerpf(0.24, 0.72, clampf(boss_flex, 0.0, 1.0))
-				tgt["smirk"] = 0.48 + 0.42 * react_env + 0.14 * active_step + 0.12 * hov_f + 0.10 * ready_f
-				tgt["jaw_open"] = 0.12 * react_env
+				hand_l_rot = Vector3(0.06 + breath * 0.04, 0.0, 0.04)
+				hand_r_rot = Vector3(0.08 + 0.14 * maxf(boss_flex, sw_e), 0.18 * sw_e, -0.04 - 0.12 * sw_e)
+				tgt["grip_r"] = lerpf(0.24, 0.78, clampf(maxf(boss_flex, sw_e * 0.65), 0.0, 1.0))
+				tgt["smirk"] = 0.48 + 0.42 * react_env + 0.14 * active_step + 0.12 * hov_f + 0.10 * ready_f + 0.32 * sw_e + 0.38 * ch_e
+				tgt["jaw_open"] = 0.14 * react_env + maxf(0.0, ch_bob) * 0.28
 			"clucky":
-				# Tall skinny nervous rooster (red bow tie + giant comb, NO tie/hat):
-				# Arms hang naturally down by his narrow waist (ZERO inward T-Rex claws!), snappy bird head-cocks + comb bob!
-				# Ready/Pick = comic mini-hop + quick excited wing-flap out to sides + neck crane!
+				# Living Paranoid Rooster: snappy bird double-saccades + spring comb-whip + paranoia shoulder-checks + wing flutters!
 				var sac_yaw := float(lr.get("clucky_cur_yaw", 0.0))
 				var sac_roll := float(lr.get("clucky_cur_roll", 0.0))
-				var jitter_x := sin(elapsed * 12.0 + off) * 0.004 * idle_scale
-				hips_rot = Vector3(0.05, 0.0, sway * 0.022)
-				spine_rot = Vector3(0.09 + breath * 0.020 - 0.10 * react_env + 0.03 * ready_f, sac_yaw * 0.14, 0.02 * sin(elapsed * 1.1 + off) * idle_scale)
-				chest_rot = Vector3(0.06 + breath * 0.018 - 0.09 * react_env, sac_yaw * 0.10, 0.0)
-				neck_rot = Vector3(0.07 - 0.14 * react_env, sac_yaw * 0.42, -sac_roll * 0.35)
-				head_rot = Vector3(-0.05 - 0.13 * react_env - 0.04 * hov_f, sac_yaw * 0.58 + sin(react_u * TAU * 2.0) * 0.22 * react_env, sac_roll + 0.07 * (1.0 - active_step) - 0.12 * react_env)
-				neck_stretch = 1.0 + 0.14 * react_env + 0.04 * absf(sac_yaw)
-				sh_l_rot = Vector3(0.02, 0.0, 0.08 + 0.09 * react_env)
-				sh_r_rot = Vector3(0.02, 0.0, -0.08 - 0.09 * react_env)
-				thigh_l_rot = Vector3(-0.11 - 0.03 * ready_f, 0.04, 0.04)
-				thigh_r_rot = Vector3(-0.11 - 0.03 * ready_f, -0.04, -0.04)
-				shin_l_rot = Vector3(0.22 + 0.06 * ready_f, 0.0, 0.0)
-				shin_r_rot = Vector3(0.22 + 0.06 * ready_f, 0.0, 0.0)
+				var par_e := sb_env if sb_name == "clucky_paranoia" else 0.0
+				var ruf_e := sb_env if sb_name == "clucky_ruffle" else 0.0
+				var par_look := sin(sb_u * TAU) * par_e
+				var ruf_shake := sin(sb_u * TAU * 4.5) * ruf_e
+				var jitter_x := sin(elapsed * 11.0 + off) * 0.005 * idle_scale
+				hips_rot = Vector3(0.05 + 0.03 * par_e, par_look * 0.12, sway * 0.034)
+				spine_rot = Vector3(0.09 + breath * 0.026 - 0.11 * react_env + 0.03 * ready_f + 0.08 * par_e - 0.06 * ruf_e, sac_yaw * 0.18 + par_look * 0.22, 0.028 * sin(elapsed * 1.15 + off) * idle_scale)
+				chest_rot = Vector3(0.06 + breath_lag * 0.024 - 0.09 * react_env + 0.06 * par_e, sac_yaw * 0.12 + par_look * 0.16, ruf_shake * 0.04)
+				neck_rot = Vector3(0.07 - 0.14 * react_env + 0.09 * par_e - 0.08 * ruf_e, sac_yaw * 0.44 + par_look * 0.36, -sac_roll * 0.35 + ruf_shake * 0.08)
+				head_rot = Vector3(-0.05 - 0.13 * react_env - 0.04 * hov_f - 0.06 * ruf_e, sac_yaw * 0.62 + par_look * 0.46 + sin(react_u * TAU * 2.0) * 0.24 * react_env + ruf_shake * 0.20, sac_roll + 0.08 * (1.0 - active_step) - 0.12 * react_env - par_look * 0.18 + ruf_shake * 0.14)
+				neck_stretch = 1.0 + 0.15 * react_env + 0.05 * absf(sac_yaw) + 0.13 * par_e + 0.10 * ruf_e
+				sh_l_rot = Vector3(0.02, 0.0, 0.08 + 0.10 * react_env + 0.10 * par_e + absf(ruf_shake) * 0.09)
+				sh_r_rot = Vector3(0.02, 0.0, -0.08 - 0.10 * react_env - 0.10 * par_e - absf(ruf_shake) * 0.09)
+				var c_shift := sin(elapsed * 0.34 * TAU + off) * 0.032 * idle_scale
+				thigh_l_rot = Vector3(-0.11 - 0.03 * ready_f - c_shift, 0.04, 0.04)
+				thigh_r_rot = Vector3(-0.11 - 0.03 * ready_f + c_shift, -0.04, -0.04)
+				shin_l_rot = Vector3(0.22 + 0.06 * ready_f + c_shift * 1.6, 0.0, 0.0)
+				shin_r_rot = Vector3(0.22 + 0.06 * ready_f - c_shift * 1.6, 0.0, 0.0)
 				foot_l_rot = Vector3(-0.10, 0.08, 0.0)
 				foot_r_rot = Vector3(-0.10, -0.08, 0.0)
-				# Natural low downward hang cleanly outside skinny waist (forearms point down, NEVER back into stomach!)
-				var flap := sin(react_u * TAU * 2.2) * react_env
-				var cluck_l_rest := Vector3(maxf(sh_w * 1.90, 0.275) + jitter_x, hips_gpos.y - 0.14 + breath * 0.012, 0.04)
-				var cluck_r_rest := Vector3(-maxf(sh_w * 1.90, 0.275) - jitter_x, hips_gpos.y - 0.14 + breath * 0.012, 0.04)
-				wrist_l_tgt = cluck_l_rest + Vector3(0.18 * react_env + 0.06 * flap, 0.24 * react_env + 0.06 * flap, 0.02 * react_env)
-				wrist_r_tgt = cluck_r_rest + Vector3(-0.18 * react_env - 0.06 * flap, 0.24 * react_env + 0.06 * flap, 0.02 * react_env)
+				# Natural low downward hang cleanly outside skinny waist + excited wing-flutters on paranoia/ruffle/pick!
+				var flap := sin(react_u * TAU * 2.2) * react_env + sin(sb_u * TAU * 3.5) * ruf_e * 0.55
+				var cluck_l_rest := Vector3(maxf(sh_w * 1.90, 0.275) + jitter_x + 0.09 * par_e, hips_gpos.y - 0.14 + breath_lag * 0.018 + 0.09 * par_e, 0.04 + 0.04 * par_e)
+				var cluck_r_rest := Vector3(-maxf(sh_w * 1.90, 0.275) - jitter_x - 0.09 * par_e, hips_gpos.y - 0.14 + breath_lag * 0.018 + 0.09 * par_e, 0.04 + 0.04 * par_e)
+				wrist_l_tgt = cluck_l_rest + Vector3(0.18 * react_env + 0.07 * flap + 0.06 * ruf_e, 0.24 * react_env + 0.07 * flap + 0.08 * ruf_e, 0.02 * react_env)
+				wrist_r_tgt = cluck_r_rest + Vector3(-0.18 * react_env - 0.07 * flap - 0.06 * ruf_e, 0.24 * react_env + 0.07 * flap + 0.08 * ruf_e, 0.02 * react_env)
 				pole_l = Vector3(0.58, -0.80, -0.18)
 				pole_r = Vector3(-0.58, -0.80, -0.18)
-				hand_l_rot = Vector3(0.06, 0.0, 0.08)
-				hand_r_rot = Vector3(0.06, 0.0, -0.08)
-				tgt["grip_r"] = 0.22 + 0.20 * ready_f
-				tgt["panic"] = 0.24 + 0.50 * react_env + 0.10 * ready_f
-				tgt["shock"] = 0.44 * react_env
+				hand_l_rot = Vector3(0.06 + 0.12 * par_e, 0.0, 0.08 + 0.14 * flap)
+				hand_r_rot = Vector3(0.06 + 0.12 * par_e, 0.0, -0.08 - 0.14 * flap)
+				tgt["grip_r"] = 0.22 + 0.20 * ready_f + 0.25 * par_e
+				tgt["panic"] = 0.24 + 0.50 * react_env + 0.10 * ready_f + 0.42 * par_e + 0.25 * ruf_e
+				tgt["shock"] = 0.44 * react_env + 0.22 * par_e
 			"madame-foxy":
-				# Sleek S-curve contrapposto fox in crimson blazer (NO tie/hat):
-				# L hand gracefully perched right outside her blazer hip contour; R arm hangs cleanly outside her flared coat/thigh!
-				# Ready/Pick = poised shoulder turn + sly chin-tilt wink + graceful low right-hand flourish!
-				hips_rot = Vector3(-0.02, -0.09 + sway * 0.036, 0.08 + sway * 0.022)
-				spine_rot = Vector3(-0.035 + breath * 0.015, 0.07 - 0.07 * react_env, -0.06 - sway * 0.018)
-				chest_rot = Vector3(-0.03 + breath * 0.016, 0.06 - 0.10 * react_env + 0.04 * ready_f, -0.035)
-				head_rot = Vector3(0.02 + 0.05 * react_env - 0.03 * hov_f, -0.09 + 0.14 * react_env, -0.11 - 0.07 * react_env)
-				sh_l_rot = Vector3(0.0, 0.0, -0.06)
-				sh_r_rot = Vector3(-0.02, 0.0, 0.04 + 0.04 * react_env)
-				thigh_r_rot = Vector3(0.03, -0.04, -0.05)
-				shin_r_rot = Vector3(0.02, 0.0, 0.02)
+				# Living Femme Fatale: silky S-curve hip sway, graceful claw-admire flourish + sly wink, sultry shoulder turns!
+				var claw_e := sb_env if sb_name == "foxy_claw_admire" else 0.0
+				var turn_e := sb_env if sb_name == "foxy_shoulder_turn" else 0.0
+				var hip_wave := sin(elapsed * 0.19 * TAU + off) * 0.036 * idle_scale
+				hips_rot = Vector3(-0.02, -0.09 + sway * 0.055 - 0.14 * turn_e, 0.08 + hip_wave + 0.04 * claw_e)
+				spine_rot = Vector3(-0.035 + breath * 0.020 - 0.03 * claw_e, 0.07 - 0.07 * react_env - 0.12 * turn_e, -0.06 - hip_wave * 0.85)
+				chest_rot = Vector3(-0.03 + breath_lag * 0.022, 0.06 - 0.10 * react_env + 0.04 * ready_f - 0.10 * turn_e + 0.08 * claw_e, -0.035 - 0.04 * claw_e)
+				head_rot = Vector3(0.02 + 0.05 * react_env - 0.03 * hov_f + 0.06 * claw_e, -0.09 + 0.14 * react_env + 0.28 * turn_e - 0.16 * claw_e, -0.11 - 0.07 * react_env - 0.14 * claw_e + 0.08 * turn_e)
+				sh_l_rot = Vector3(0.0, 0.0, -0.06 + breath * 0.022)
+				sh_r_rot = Vector3(-0.03 * maxf(react_env, claw_e), 0.0, 0.04 + 0.05 * react_env + 0.04 * claw_e - breath * 0.022)
+				var fw := hip_wave * 0.75
+				thigh_r_rot = Vector3(0.03 + fw, -0.04, -0.05)
+				shin_r_rot = Vector3(0.02 - fw, 0.0, 0.02)
 				foot_r_rot = Vector3(-0.03, -0.06, 0.0)
-				thigh_l_rot = Vector3(-0.15, 0.07, 0.07)
-				shin_l_rot = Vector3(0.19, 0.0, -0.04)
+				thigh_l_rot = Vector3(-0.15 - fw, 0.07, 0.07)
+				shin_l_rot = Vector3(0.19 + fw * 1.3, 0.0, -0.04)
 				foot_l_rot = Vector3(-0.04, 0.22, 0.0)
-				wrist_l_tgt = Vector3(maxf(sh_w * 1.72, 0.270), hips_gpos.y + 0.13, 0.06)
+				wrist_l_tgt = Vector3(maxf(sh_w * 1.72, 0.270) + hip_wave * 0.25, hips_gpos.y + 0.13 + breath_lag * 0.012, 0.06)
 				pole_l = Vector3(0.96, -0.20, -0.18)
-				var foxy_r_hang := Vector3(-maxf(sh_w * 1.76, 0.275), hips_gpos.y - 0.04 + breath * 0.008, 0.07)
-				var foxy_r_flourish := Vector3(-maxf(sh_w * 1.92, 0.300), hips_gpos.y + 0.18, 0.15)
+				var foxy_r_hang := Vector3(-maxf(sh_w * 1.76, 0.275), hips_gpos.y - 0.04 + breath_lag * 0.014, 0.07)
+				var foxy_r_claw := Vector3(-maxf(sh_w * 1.98, 0.315), chest_gpos.y - 0.05 + sin(sb_u * TAU) * 0.018, 0.24)
+				var foxy_r_flourish := Vector3(-maxf(sh_w * 1.92, 0.300), hips_gpos.y + 0.18, 0.16)
 				var r_lift := clampf(react_env + ready_f * 0.30, 0.0, 1.0)
-				wrist_r_tgt = foxy_r_hang.lerp(foxy_r_flourish, r_lift)
+				var foxy_r_base := foxy_r_hang.lerp(foxy_r_claw, claw_e)
+				wrist_r_tgt = foxy_r_base.lerp(foxy_r_flourish, r_lift)
 				pole_r = Vector3(-0.78, -0.60, -0.16)
 				hand_l_rot = Vector3(0.10, 0.0, -0.18)
-				hand_r_rot = Vector3(0.06 + 0.14 * r_lift, -0.08, 0.06)
+				hand_r_rot = Vector3(0.06 + 0.16 * r_lift + 0.22 * claw_e, -0.08 + sin(sb_u * TAU * 1.5) * 0.32 * claw_e, 0.06 + 0.24 * claw_e)
 				tgt["grip_r"] = 0.16
-				tgt["smirk"] = 0.56 + 0.36 * react_env + 0.14 * active_step + 0.12 * hov_f
+				tgt["smirk"] = 0.56 + 0.36 * react_env + 0.14 * active_step + 0.12 * hov_f + 0.30 * claw_e + 0.22 * turn_e
+				if claw_e > 0.25 and sb_u >= 0.35 and sb_u <= 0.65:
+					stand_blink_extra = sin(((sb_u - 0.35) / 0.30) * PI) * 0.62
 			"deadpan-shiba":
-				# Compact sturdy noir detective in trench coat & fedora (short arms, big round head):
-				# Both short arms hang naturally downward cleanly outside his boxy trench-coat sides (ZERO coat clipping!).
-				# Ready/Pick = crisp stoic slow nod + firm right-hand fist clench at coat side!
+				# Living Noir Detective: stoic timing -> slow heavy exhausted sigh & cool fedora side-to-side scan!
 				var side_eye := _smoothstep(0.68, 0.92, sin(elapsed * 0.24 + off)) * idle_scale
 				var nod_env := clampf(react_env + ready_f * 0.35, 0.0, 1.0)
-				hips_rot = Vector3(0.0, 0.15, -0.02)
-				spine_rot = Vector3(0.015 + breath * 0.009, -0.05, 0.012)
-				chest_rot = Vector3(0.01 + breath * 0.009, -0.05, 0.01)
-				head_rot = Vector3(0.03 + 0.14 * sin(clampf(react_u * 1.4, 0.0, 1.0) * PI) * react_env, -0.06 - 0.20 * side_eye * (1.0 - active_step) + 0.05 * hov_f, -0.03 * react_env)
-				sh_l_rot = Vector3(0.0, 0.0, -0.04)
-				sh_r_rot = Vector3(-0.02 * nod_env, 0.0, 0.04)
+				var sigh_in := 0.0
+				var sigh_slump := 0.0
+				if sb_name == "shiba_sigh":
+					if sb_u < 0.34:
+						sigh_in = _ease_in_out_cubic(sb_u / 0.34)
+					elif sb_u < 0.44:
+						sigh_in = 1.0
+					elif sb_u < 0.80:
+						var du := _ease_in_out_cubic((sb_u - 0.44) / 0.36)
+						sigh_in = 1.0 - du
+						sigh_slump = du
+					else:
+						sigh_slump = 1.0 - _ease_in_out_cubic((sb_u - 0.80) / 0.20)
+				var scan_e := sb_env if sb_name == "shiba_scan" else 0.0
+				var scan_yaw := sin(sb_u * TAU) * 0.34 * scan_e
+				hips_rot = Vector3(0.0, 0.15 + wshift * 0.03, -0.02 + wshift * 0.018)
+				spine_rot = Vector3(0.015 + breath * 0.014 - 0.055 * sigh_in + 0.065 * sigh_slump, -0.05 + scan_yaw * 0.20, 0.012 - wshift * 0.014)
+				chest_rot = Vector3(0.01 + breath_lag * 0.014 - 0.05 * sigh_in + 0.055 * sigh_slump, -0.05 + scan_yaw * 0.24, 0.01)
+				head_rot = Vector3(0.03 - 0.06 * sigh_in + 0.09 * sigh_slump + 0.14 * sin(clampf(react_u * 1.4, 0.0, 1.0) * PI) * react_env, -0.06 - 0.18 * side_eye * (1.0 - active_step) + scan_yaw + 0.05 * hov_f, -0.03 * react_env - scan_yaw * 0.14)
+				sh_l_rot = Vector3(0.0, 0.0, -0.04 + 0.09 * sigh_in - 0.04 * sigh_slump + breath * 0.016)
+				sh_r_rot = Vector3(-0.02 * nod_env, 0.0, 0.04 - 0.09 * sigh_in + 0.04 * sigh_slump - breath * 0.016)
 				thigh_l_rot = Vector3(-0.05, 0.06, 0.05)
 				thigh_r_rot = Vector3(0.05, -0.06, -0.05)
 				shin_l_rot = Vector3(0.06, 0.0, 0.0)
 				shin_r_rot = Vector3(0.03, 0.0, 0.0)
 				foot_l_rot = Vector3(-0.01, 0.11, 0.0)
 				foot_r_rot = Vector3(-0.04, -0.10, 0.0)
-				# Natural low downward hang cleanly outside boxy trench coat hem (torso_hip_max_x ~0.304m -> wrists at ±0.405m)
-				wrist_l_tgt = Vector3(maxf(sh_w * 1.66, 0.405), hips_gpos.y - 0.07, 0.07)
+				# Natural low downward hang cleanly outside boxy trench coat hem + subtle sigh & detective poise!
+				wrist_l_tgt = Vector3(maxf(sh_w * 1.66, 0.405), hips_gpos.y - 0.07 + 0.028 * sigh_in - 0.022 * sigh_slump + breath_lag * 0.010, 0.07 + 0.02 * sigh_slump)
 				pole_l = Vector3(0.64, -0.74, -0.16)
-				var shiba_r_rest := Vector3(-maxf(sh_w * 1.66, 0.405), hips_gpos.y - 0.07, 0.07)
-				var shiba_r_ready := Vector3(-maxf(sh_w * 1.58, 0.390), hips_gpos.y + 0.04, 0.13)
-				wrist_r_tgt = shiba_r_rest.lerp(shiba_r_ready, nod_env)
+				var shiba_r_rest := Vector3(-maxf(sh_w * 1.66, 0.405), hips_gpos.y - 0.07 + 0.028 * sigh_in - 0.022 * sigh_slump + breath_lag * 0.010, 0.07 + 0.06 * scan_e)
+				var shiba_r_ready := Vector3(-maxf(sh_w * 1.58, 0.390), hips_gpos.y + 0.05, 0.15)
+				wrist_r_tgt = shiba_r_rest.lerp(shiba_r_ready, maxf(nod_env, scan_e * 0.45))
 				pole_r = Vector3(-0.64, -0.74, -0.16)
 				hand_l_rot = Vector3(0.06, 0.0, 0.06)
-				hand_r_rot = Vector3(0.08, 0.0, -0.06)
+				hand_r_rot = Vector3(0.08 + 0.08 * scan_e, 0.0, -0.06)
 				tgt["grip_r"] = lerpf(0.26, 0.65, nod_env)
 				tgt["smirk"] = 0.14 * react_env + 0.08 * hov_f
+				if sigh_slump > 0.25:
+					stand_blink_extra = sigh_slump * 0.48
 
 		# Room Stage live voice speaking head-nod & jaw lip-sync feedback
 		if is_room_stage and lobby_rms > 0.04:
@@ -2601,6 +2694,17 @@ func _tick_lineup_stage(dt: float) -> void:
 			tgt["jaw_open"] = maxf(float(tgt.get("jaw_open", 0.0)), clampf(lobby_rms * 0.86 * talk_ripple, 0.0, 0.80))
 			head_rot.x += sin(elapsed * 10.5 + off) * 0.055 * lobby_rms
 			head_rot.z += cos(elapsed * 7.2 + off) * 0.035 * lobby_rms
+
+		# Expressive 2nd-order spring smoothing on standing Head (adds crisp comedic overshoot & inertia!)
+		var s_hd_freq := 11.5 if cid == "clucky" else (7.8 if cid == "madame-foxy" else 6.8)
+		var s_hd_damp := 0.64 if cid == "clucky" else (0.76 if cid == "madame-foxy" else (0.74 if cid == "don-porky" else 0.86))
+		var shy := _spring_step(float(lr.get("stand_hd_y", head_rot.y)), float(lr.get("stand_hd_vy", 0.0)), head_rot.y, s_hd_freq, s_hd_damp, dt)
+		var shp := _spring_step(float(lr.get("stand_hd_p", head_rot.x)), float(lr.get("stand_hd_vp", 0.0)), head_rot.x, s_hd_freq, s_hd_damp, dt)
+		var shr := _spring_step(float(lr.get("stand_hd_r", head_rot.z)), float(lr.get("stand_hd_vr", 0.0)), head_rot.z, s_hd_freq, s_hd_damp, dt)
+		lr["stand_hd_y"] = shy.x; lr["stand_hd_vy"] = shy.y
+		lr["stand_hd_p"] = shp.x; lr["stand_hd_vp"] = shp.y
+		lr["stand_hd_r"] = shr.x; lr["stand_hd_vr"] = shr.y
+		head_rot = Vector3(shp.x, shy.x, shr.x)
 
 		# Apply standing torso, clavicles, head & legs BEFORE solving 2-bone Arm IK so shoulders are posed accurately!
 		_set_bone_euler(skel, bones, "Hips", hips_rot)
@@ -2637,20 +2741,36 @@ func _tick_lineup_stage(dt: float) -> void:
 				var min_cur_ft_y := minf(cur_ft_l_y, cur_ft_r_y)
 				ci_stand.position.y = clampf(rest_ft_y - min_cur_ft_y, -0.06, 0.06)
 
-		# Solve both standing arms via analytical 2-bone IK (completely kills stiff A-pose!)
-		_solve_arm_ik(skel, bones, "L", wrist_l_tgt, 1.0, pole_l)
-		_solve_arm_ik(skel, bones, "R", wrist_r_tgt, 1.0, pole_r)
+		# Smooth wrist tracking so standing flourishes & ready reactions glide organically (never snap!)
+		if not bool(lr.get("wr_init", false)):
+			lr["cur_wr_l"] = wrist_l_tgt
+			lr["cur_wr_r"] = wrist_r_tgt
+			lr["wr_init"] = true
+		var wr_k := 1.0 - exp(-dt * 10.5)
+		var sm_wl: Vector3 = (lr["cur_wr_l"] as Vector3).lerp(wrist_l_tgt, wr_k)
+		var sm_wr: Vector3 = (lr["cur_wr_r"] as Vector3).lerp(wrist_r_tgt, wr_k)
+		lr["cur_wr_l"] = sm_wl
+		lr["cur_wr_r"] = sm_wr
+
+		# Solve both standing arms via analytical 2-bone IK
+		_solve_arm_ik(skel, bones, "L", sm_wl, 1.0, pole_l)
+		_solve_arm_ik(skel, bones, "R", sm_wr, 1.0, pole_r)
 		_set_bone_euler(skel, bones, "Hand_L", hand_l_rot)
 		_set_bone_euler(skel, bones, "Hand_R", hand_r_rot)
 
-		# Secondary periodic ear/comb twitches & bounce
-		var ear_perk := float(tgt["shock"]) * 0.28 + float(tgt["smirk"]) * 0.06 + hov_f * 0.08
-		var tw_l := ear_twitch * 0.22 if ear_twitch_side > 0.0 else ear_twitch * 0.05
-		var tw_r := ear_twitch * 0.22 if ear_twitch_side < 0.0 else ear_twitch * 0.05
-		_set_bone_skeleton_euler(skel, bones, "Ear_L", Vector3(-ear_perk * 0.4 - tw_l * 0.35, 0.0, -ear_perk - tw_l))
-		_set_bone_skeleton_euler(skel, bones, "Ear_R", Vector3(-ear_perk * 0.4 - tw_r * 0.35, 0.0, ear_perk + tw_r))
-		var comb_bob := sin(elapsed * 4.2 + off) * 0.055 * idle_scale + ear_twitch * 0.14
-		_set_bone_skeleton_euler(skel, bones, "Comb", Vector3(-0.18 * react_env - comb_bob * 0.5, 0.0, comb_bob + sin(elapsed * 3.5 + off) * 0.08 * react_env))
+		# Secondary spring-physics Ear & Comb whip inertia driven by Head angular velocity!
+		var comb_drive := clampf(-shy.y * 0.14 - shr.y * 0.16, -0.32, 0.32) + sin(elapsed * 3.8 + off) * 0.04 * idle_scale + ear_twitch * 0.14
+		var sc_s := _spring_step(float(lr.get("stand_comb_p", 0.0)), float(lr.get("stand_comb_v", 0.0)), comb_drive, 12.0, 0.42, dt)
+		lr["stand_comb_p"] = sc_s.x; lr["stand_comb_v"] = sc_s.y
+		var ear_drive := clampf(-shy.y * 0.10 - shp.y * 0.08, -0.22, 0.22)
+		var se_s := _spring_step(float(lr.get("stand_ear_p", 0.0)), float(lr.get("stand_ear_v", 0.0)), ear_drive, 11.0, 0.50, dt)
+		lr["stand_ear_p"] = se_s.x; lr["stand_ear_v"] = se_s.y
+		var ear_perk := float(tgt["shock"]) * 0.28 + float(tgt["smirk"]) * 0.08 + hov_f * 0.08
+		var tw_l := ear_twitch * 0.24 if ear_twitch_side > 0.0 else ear_twitch * 0.05
+		var tw_r := ear_twitch * 0.24 if ear_twitch_side < 0.0 else ear_twitch * 0.05
+		_set_bone_skeleton_euler(skel, bones, "Ear_L", Vector3(-ear_perk * 0.4 - tw_l * 0.35 + se_s.x * 0.5, 0.0, -ear_perk - tw_l + se_s.x))
+		_set_bone_skeleton_euler(skel, bones, "Ear_R", Vector3(-ear_perk * 0.4 - tw_r * 0.35 + se_s.x * 0.5, 0.0, ear_perk + tw_r + se_s.x))
+		_set_bone_skeleton_euler(skel, bones, "Comb", Vector3(-0.18 * react_env - sc_s.x * 0.45, 0.0, sc_s.x))
 
 		# Natural blink + Clucky faster double-blinks + Deadpan Shiba half-lidded baseline + Madame Foxy coy wink!
 		var blink_v := _step_character_blink(lr, dt, float(tgt["shock"]) > 0.45)
@@ -2658,7 +2778,7 @@ func _tick_lineup_stage(dt: float) -> void:
 			blink_v = maxf(blink_v, 0.22)
 		if cid == "madame-foxy" and react_t > 0.0 and react_u >= 0.22 and react_u <= 0.58:
 			blink_v = maxf(blink_v, sin(((react_u - 0.22) / 0.36) * PI) * 0.74)
-		tgt["blink"] = blink_v
+		tgt["blink"] = maxf(blink_v, stand_blink_extra)
 
 		var cur: Dictionary = lr["expr_cur"]
 		for k in EXPR_KEYS:
@@ -3034,7 +3154,17 @@ func setup_players(players: Array) -> void:
 			"blank_relief_t": 0.0,
 			"dead_side_sign": -1.0,
 			"dead_gun_dropped": false,
-			"last_rw_skel": Vector3(-0.26, 0.94, 0.36),
+			"last_rw_skel": Vector3(-0.26, 0.98, 0.36),
+			"cur_wr_l_skel": Vector3.ZERO,
+			"cur_wr_r_skel": Vector3.ZERO,
+			"wr_skel_init": false,
+			"ear_p": 0.0,
+			"ear_v": 0.0,
+			"comb_p": 0.0,
+			"comb_v": 0.0,
+			"micro_glance_cd": randf_range(1.8, 3.8),
+			"micro_glance_t": 0.0,
+			"micro_glance_yaw": 0.0,
 			"chips": int(p.get("chips", 0)),
 			"rent_amount": 600,
 			"bullet_odds": 1.0 / 6.0,
@@ -6000,7 +6130,7 @@ func _tick_table_choreography(dt: float) -> void:
 	if _table_beat_owner != "":
 		if not char_rigs.has(_table_beat_owner):
 			_table_beat_owner = ""
-			_table_beat_cooldown = randf_range(4.2, 7.2)
+			_table_beat_cooldown = randf_range(2.0, 3.6)
 		else:
 			var owner_r: Dictionary = char_rigs[_table_beat_owner]
 			var owner_busy := (str(owner_r["mood"]) != "idle") or (str(owner_r.get("social_act", "")) != "") or (_table_beat_owner == snipe_highlight_id)
@@ -6008,7 +6138,7 @@ func _tick_table_choreography(dt: float) -> void:
 				owner_r["idle_act"] = "none"
 				owner_r["idle_act_t"] = 0.0
 				_table_beat_owner = ""
-				_table_beat_cooldown = randf_range(4.2, 7.2)
+				_table_beat_cooldown = randf_range(2.0, 3.6)
 			else:
 				var act_t := float(owner_r.get("idle_act_t", 0.0)) + dt
 				var act_dur := maxf(0.5, float(owner_r.get("idle_act_dur", 3.0)))
@@ -6021,10 +6151,10 @@ func _tick_table_choreography(dt: float) -> void:
 					owner_r["idle_expr_panic"] = 0.0
 					_table_beat_last_pid = _table_beat_owner
 					_table_beat_owner = ""
-					_table_beat_cooldown = randf_range(4.2, 7.4)
+					_table_beat_cooldown = randf_range(2.0, 3.8)
 		return
 
-	# Nobody is performing a beat -> count down calm table pause (4.0-7.5s)
+	# Nobody is performing a beat -> lively natural pause (2.0-3.8s)
 	_table_beat_cooldown -= dt
 	if _table_beat_cooldown > 0.0:
 		return
@@ -7233,11 +7363,13 @@ func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 	var angry_w := float(expr_cur.get("angry", 0.0))
 	var smirk_w := float(expr_cur.get("smirk", 0.0))
 
-	# --- CRITICALLY-DAMPED SPRING ENGINE (damp >= 0.92, ZERO ringing/oscillation!) ---
+	# --- EXPRESSIVE PER-CHARACTER SPRING PHYSICS (Weighty Overshoot + Overlapping Follow-Through!) ---
 	var crisp_mood: bool = (r["mood"] in ["flinch_nearby", "slam", "shock", "point", "pass", "buy"]) or (social_act in ["slam_point", "laugh", "coin_flip"])
 	var clucky_snap: bool = (r["mood"] == "idle" and idle_act == "clucky_double_take")
-	var sp_freq := 8.5 if crisp_mood else 4.2
-	var sp_damp := 0.93 if crisp_mood else 0.96
+	var char_damp := 0.66 if cid == "clucky" else (0.74 if cid == "don-porky" else (0.76 if cid == "madame-foxy" else 0.86))
+	var char_freq_mul := 1.24 if cid == "clucky" else (0.94 if cid == "don-porky" else (1.06 if cid == "madame-foxy" else 0.90))
+	var sp_freq := (9.2 if crisp_mood else 4.8) * char_freq_mul
+	var sp_damp := maxf(0.60, char_damp - (0.06 if crisp_mood else 0.0))
 
 	var s_x := _spring_step(float(r["cur_spine_x"]), float(r.get("vel_spine_x", 0.0)), target_spine_x, sp_freq, sp_damp, dt)
 	r["cur_spine_x"] = s_x.x
@@ -7249,10 +7381,10 @@ func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 	r["cur_spine_z"] = s_z.x
 	r["vel_spine_z"] = s_z.y
 
-	# Chest trails Spine smoothly with critically-damped weight
-	var ch_freq := 7.2 if crisp_mood else 3.8
-	var ch_damp := 0.93 if crisp_mood else 0.96
-	var c_x := _spring_step(float(r.get("cur_chest_x", 0.0)), float(r.get("vel_chest_x", 0.0)), s_x.x + breath * 0.25, ch_freq, ch_damp, dt)
+	# Chest trails Spine organically with delayed overlapping inertia
+	var ch_freq := (7.4 if crisp_mood else 4.0) * char_freq_mul
+	var ch_damp := maxf(0.62, char_damp - (0.05 if crisp_mood else 0.0))
+	var c_x := _spring_step(float(r.get("cur_chest_x", 0.0)), float(r.get("vel_chest_x", 0.0)), s_x.x + breath * 0.32, ch_freq, ch_damp, dt)
 	r["cur_chest_x"] = c_x.x
 	r["vel_chest_x"] = c_x.y
 	var c_y := _spring_step(float(r.get("cur_chest_y", 0.0)), float(r.get("vel_chest_y", 0.0)), s_y.x, ch_freq, ch_damp, dt)
@@ -7262,7 +7394,7 @@ func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 	r["cur_chest_z"] = c_z.x
 	r["vel_chest_z"] = c_z.y
 
-	var sh_s := _spring_step(float(r.get("cur_shoulder_lift", 0.0)), float(r.get("vel_shoulder_lift", 0.0)), target_shoulder_lift, 7.6 if crisp_mood else 4.2, 0.94, dt)
+	var sh_s := _spring_step(float(r.get("cur_shoulder_lift", 0.0)), float(r.get("vel_shoulder_lift", 0.0)), target_shoulder_lift, (8.2 if crisp_mood else 4.6) * char_freq_mul, maxf(0.64, char_damp), dt)
 	r["cur_shoulder_lift"] = sh_s.x
 	r["vel_shoulder_lift"] = sh_s.y
 
@@ -7271,6 +7403,23 @@ func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 	r["cur_arm_raise"] = lerpf(float(r["cur_arm_raise"]), target_arm_raise, 1.0 - exp(-dt * 4.5))
 	r["cur_arm_slam"] = lerpf(float(r["cur_arm_slam"]), target_arm_slam, 1.0 - exp(-dt * 10.0))
 	r["cur_arm_point"] = lerpf(float(r.get("cur_arm_point", 0.0)), target_arm_point, 1.0 - exp(-dt * 7.5))
+
+	# Subtle ambient micro-glances when idle so seated rivals organically scan the table instead of staring frozen!
+	var mg_yaw := 0.0
+	if r["mood"] == "idle" and social_act == "" and idle_act == "none" and not _any_roulette and snipe_highlight_id == "":
+		var mg_t := float(r.get("micro_glance_t", 0.0))
+		if mg_t > 0.0:
+			mg_t = maxf(0.0, mg_t - dt)
+			r["micro_glance_t"] = mg_t
+			mg_yaw = float(r.get("micro_glance_yaw", 0.0)) * _trapezoid_beat(1.35 - mg_t, 0.24, 0.78, 0.33)
+		else:
+			var mg_cd := float(r.get("micro_glance_cd", 2.6)) - dt
+			if mg_cd <= 0.0:
+				r["micro_glance_t"] = 1.35
+				r["micro_glance_yaw"] = randf_range(-0.34, 0.34) * (0.65 if cid == "deadpan-shiba" else 1.0)
+				r["micro_glance_cd"] = randf_range(2.2, 4.4) if cid == "clucky" else randf_range(3.2, 5.8)
+			else:
+				r["micro_glance_cd"] = mg_cd
 
 	# Purposeful Gaze Tracking via critically-damped springs (supports Buyer Merchant<->Box glances, Dread Owl/Revolver glances, Speaker glances & Remote Head-Look!)
 	var eff_look_target: Vector3 = r["look_target"]
@@ -7315,11 +7464,11 @@ func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 		var track_arc := sin(clampf((social_u - 0.24) / 0.515, 0.0, 1.0) * PI)
 		base_dpitch = lerpf(base_dpitch, -0.06, track_arc)
 	var max_gaze_yaw := 0.68 if cid == "don-porky" else 0.86
-	var dyaw := clampf(base_dyaw + mood_extra_yaw, -max_gaze_yaw, max_gaze_yaw)
+	var dyaw := clampf(base_dyaw + mood_extra_yaw + mg_yaw, -max_gaze_yaw, max_gaze_yaw)
 	var min_pitch := -0.60 if social_act == "coin_flip" else -0.46
 	var dpitch := clampf(base_dpitch + mood_extra_pitch, min_pitch, 0.42)
-	var hd_freq := 8.8 if (crisp_mood or clucky_snap or bool(r.get("remote_look_active", false))) else 3.8
-	var hd_damp := 0.93 if (crisp_mood or clucky_snap or bool(r.get("remote_look_active", false))) else 0.96
+	var hd_freq := (10.2 if (crisp_mood or clucky_snap or bool(r.get("remote_look_active", false))) else 4.8) * char_freq_mul
+	var hd_damp := maxf(0.58, char_damp - (0.08 if (crisp_mood or clucky_snap) else 0.0))
 	var hy := _spring_step(float(r["cur_yaw"]), float(r.get("vel_yaw", 0.0)), dyaw, hd_freq, hd_damp, dt)
 	r["cur_yaw"] = hy.x
 	r["vel_yaw"] = hy.y
@@ -7391,12 +7540,17 @@ func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 		var expr_jaw := clampf(jaw_w * (0.14 if cid == "deadpan-shiba" else 0.18), 0.0, 0.18)
 		jaw_rad = clampf(maxf(voice_jaw, expr_jaw), 0.0, 0.16 if v_cur > 0.04 else 0.18)
 	_set_bone_euler(skel, bones, "Jaw", Vector3(jaw_rad, 0.0, 0.0))
-	var ear_perk := shock_w * 0.32 + panic_w * 0.14 - angry_w * 0.20 + smirk_w * 0.04
-	var whip_pitch := clampf(-hp.y * 0.06 - s_x.y * 0.05, -0.14, 0.14)
-	var whip_roll := clampf(-hy.y * 0.05 - hr.y * 0.07, -0.15, 0.15)
-	_set_bone_skeleton_euler(skel, bones, "Ear_L", Vector3(-ear_perk * 0.5 + whip_pitch, 0.0, -ear_perk + whip_roll))
-	_set_bone_skeleton_euler(skel, bones, "Ear_R", Vector3(-ear_perk * 0.5 + whip_pitch, 0.0, ear_perk + whip_roll))
-	_set_bone_skeleton_euler(skel, bones, "Comb", Vector3(-0.18 * shock_w + whip_pitch, 0.0, whip_roll * 0.9))
+	var ear_perk := shock_w * 0.34 + panic_w * 0.16 - angry_w * 0.22 + smirk_w * 0.06
+	# True 2nd-order spring-damper inertia on Ears & Comb so every head turn, shock & laugh visibly whips and bounces!
+	var ear_drive := clampf(-hy.y * 0.10 - hr.y * 0.12 - s_x.y * 0.08, -0.26, 0.26)
+	var ear_sp := _spring_step(float(r.get("ear_p", 0.0)), float(r.get("ear_v", 0.0)), ear_drive, 11.0, 0.48, dt)
+	r["ear_p"] = ear_sp.x; r["ear_v"] = ear_sp.y
+	var comb_drive := clampf(-hy.y * 0.14 - hp.y * 0.12 - hr.y * 0.14, -0.36, 0.36)
+	var comb_sp := _spring_step(float(r.get("comb_p", 0.0)), float(r.get("comb_v", 0.0)), comb_drive, 12.5, 0.40, dt)
+	r["comb_p"] = comb_sp.x; r["comb_v"] = comb_sp.y
+	_set_bone_skeleton_euler(skel, bones, "Ear_L", Vector3(-ear_perk * 0.5 + ear_sp.x * 0.55, 0.0, -ear_perk + ear_sp.x))
+	_set_bone_skeleton_euler(skel, bones, "Ear_R", Vector3(-ear_perk * 0.5 + ear_sp.x * 0.55, 0.0, ear_perk + ear_sp.x))
+	_set_bone_skeleton_euler(skel, bones, "Comb", Vector3(-0.20 * shock_w + comb_sp.x * 0.5, 0.0, comb_sp.x))
 
 	# Calm slow breathing on Shoulders (same 0.25-0.31 Hz breath_phase!)
 	var breathe_sh := sin(breath_phase) * 0.008
@@ -7518,13 +7672,41 @@ func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 		else:
 			_set_bone_euler(skel, bones, "Hand_R", Vector3(-0.16 * arm_point, 0.0, 0.0))
 	elif has_legs:
-		# Full-body standing rig seated at table: continuous IK (blend=1.0) + elevated outward elbow poles (0 rim clipping!) + palm-down wrists!
-		var arm_breathe_r := sin(breath_phase) * 0.005
-		var target_r := rest_wr_r_s + Vector3(0.0, arm_breathe_r, 0.0)
+		# Full-body seated rig: LIVING per-character 2-hand IK + smooth wrist tracking + wrist articulation (0 rim clipping!)
+		var breath_w_r := sin(breath_phase) * 0.009 + sin(breath_phase * 1.618 + 0.7) * 0.003
+		var target_r := rest_wr_r_s + Vector3(sin(breath_phase * 0.5) * 0.008, breath_w_r, cos(breath_phase) * 0.006)
 		var pole_r := Vector3(-0.96, -0.14, -0.06) if (cid == "deadpan-shiba" or cid == "don-porky") else Vector3(-0.94, -0.14, 0.14)
 		var r_hand_mode := "palm_down"
 		var r_hand_blend := 0.0
 		var r_custom_basis := seated_palm_down
+		var r_wr_pitch := sin(breath_phase) * 0.055
+		var r_wr_roll := cos(breath_phase * 0.5) * 0.045
+
+		# Living Idle-Beat Right-Hand Storytelling!
+		if r["mood"] == "idle" and idle_act != "none":
+			var ia_t := float(r.get("idle_act_t", 0.0))
+			var ia_env := _trapezoid_beat(ia_t, float(r.get("idle_act_in", 0.55)), float(r.get("idle_act_hold", 1.80)), float(r.get("idle_act_out", 0.65)))
+			match idle_act:
+				"boss_chin_raise":
+					# Don Porky: 3 slow heavy boss finger-thumps on the rim while smirking!
+					var thump := pow(maxf(0.0, sin(ia_t * 2.1 * TAU)), 1.6) * ia_env
+					target_r += Vector3(-0.02 * ia_env, 0.032 * thump, -0.015 * ia_env)
+					r_wr_pitch += 0.22 * thump
+				"boss_lean_box":
+					target_r += Vector3(0.035 * ia_env, 0.015 * ia_env, 0.065 * ia_env)
+				"clucky_double_take":
+					target_r += Vector3(0.035 * ia_env, 0.040 * ia_env, -0.025 * ia_env)
+					r_wr_pitch += 0.18 * ia_env
+				"clucky_box_peer":
+					var jit := sin(ia_t * 7.0 * TAU) * 0.008 * ia_env
+					target_r += Vector3(0.02 * ia_env, 0.022 * ia_env + jit, 0.055 * ia_env)
+				"foxy_feline_smirk":
+					target_r += Vector3(0.02 * ia_env, 0.016 * ia_env, 0.055 * ia_env)
+					r_wr_roll -= 0.14 * ia_env
+				"foxy_lean_poise":
+					target_r += Vector3(0.03 * ia_env, 0.025 * ia_env, 0.055 * ia_env)
+				"shiba_heavy_sigh":
+					target_r += Vector3(0.0, 0.016 * ia_env, 0.025 * ia_env)
 
 		if r["mood"] == "flinch_nearby" or r["mood"] == "shock" or is_snipe_victim:
 			var rec_w := 1.0 if is_snipe_victim else (
@@ -7533,54 +7715,102 @@ func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 				else _trapezoid_beat(mt, 0.16, 0.85, 0.78)
 			)
 			rec_w = clampf(rec_w, 0.0, 1.15)
-			target_r = rest_wr_r_s + Vector3(-0.07 * rec_w, 0.25 * rec_w, -0.04 * rec_w)
-			pole_r = Vector3(-0.86, -0.44, 0.18)
+			# Per-character shock height: Clucky full cartoon hands-up, Shiba deadpan micro-recoil!
+			var sh_h := 0.30 if cid == "clucky" else (0.09 if cid == "deadpan-shiba" else (0.22 if cid == "madame-foxy" else 0.21))
+			target_r = rest_wr_r_s + Vector3(-0.08 * rec_w, sh_h * rec_w, -0.04 * rec_w)
+			pole_r = Vector3(-0.92, -0.26, 0.16)
 			r_hand_mode = "defensive"
-			r_hand_blend = clampf(rec_w, 0.0, 1.0)
+			r_hand_blend = clampf(rec_w * (0.45 if cid == "deadpan-shiba" else 1.0), 0.0, 1.0)
 		elif r["mood"] == "pass":
-			# Expressive outward dismissive backhand wave (restored on has_legs rigs!)
+			# Per-character Pass gesture: Porky huge boss wave, Clucky frantic recoil, Foxy aloof flick, Shiba cold low push!
 			var pw := _trapezoid_beat(mt, 0.16, 0.62, 0.50)
 			var wave_u := clampf((mt - 0.12) / 0.78, 0.0, 1.0)
 			var wave_sweep := sin(wave_u * PI)
-			target_r = rest_wr_r_s + Vector3(-0.14 * pw - 0.14 * wave_sweep, 0.21 * pw, 0.08 * pw)
-			pole_r = Vector3(-0.82, -0.46, 0.24)
-			r_hand_mode = "custom"
-			r_hand_blend = pw
-			r_custom_basis = (Basis(char_fwd_s, -0.65 * wave_sweep) * Basis(Vector3.UP, -0.45 * wave_sweep) * seated_defensive).orthonormalized()
+			match cid:
+				"don-porky":
+					target_r = rest_wr_r_s + Vector3(-0.18 * pw - 0.18 * wave_sweep, 0.22 * pw, 0.08 * pw)
+					r_hand_mode = "custom"
+					r_hand_blend = pw
+					r_custom_basis = (Basis(char_fwd_s, -0.75 * wave_sweep) * Basis(Vector3.UP, -0.55 * wave_sweep) * seated_defensive).orthonormalized()
+				"clucky":
+					target_r = rest_wr_r_s + Vector3(-0.14 * pw, 0.26 * pw, -0.05 * pw)
+					r_hand_mode = "defensive"
+					r_hand_blend = pw
+				"madame-foxy":
+					target_r = rest_wr_r_s + Vector3(-0.12 * pw - 0.12 * wave_sweep, 0.19 * pw, 0.06 * pw)
+					r_hand_mode = "custom"
+					r_hand_blend = pw
+					r_custom_basis = (Basis(char_fwd_s, -0.55 * wave_sweep) * Basis(char_left_s, 0.35 * pw) * seated_defensive).orthonormalized()
+				_:
+					target_r = rest_wr_r_s + Vector3(-0.07 * pw, 0.08 * pw, 0.05 * pw)
+					r_wr_pitch += 0.32 * pw
+			pole_r = Vector3(-0.92, -0.24, 0.20)
 		elif r["mood"] == "buy":
-			# Eager forward reach & grab toward Mystery Box!
-			var bu := _trapezoid_beat(mt, 0.20, 0.38, 0.42)
+			var bu := _trapezoid_beat(mt, 0.18, 0.38, 0.42)
 			var box_sk := skel.to_local(mystery_box.global_position)
-			var reach_r := rest_wr_r_s + Vector3(0.06, 0.05, 0.18)
+			var reach_r := rest_wr_r_s + Vector3(0.06, 0.06, 0.18)
 			if box_sk.z > 0.18 and box_sk.z < 0.96 and absf(box_sk.x) < 0.60:
-				reach_r = Vector3(clampf(box_sk.x - 0.17, -0.42, -0.10), maxf(rim_min_s + 0.04, box_sk.y + 0.09), clampf(box_sk.z - 0.02, 0.32, 0.62))
+				reach_r = Vector3(clampf(box_sk.x - 0.18, -0.44, -0.10), maxf(rim_min_s + 0.04, box_sk.y + 0.09), clampf(box_sk.z - 0.02, 0.32, 0.62))
 			target_r = rest_wr_r_s.lerp(reach_r, bu)
-			pole_r = Vector3(-0.76, -0.52, 0.28)
+			r_wr_pitch += 0.16 * bu
+			pole_r = Vector3(-0.90, -0.22, 0.24)
 		elif r["mood"] == "peek":
-			# Merchant reaches right hand gently near box lid rim while inspecting/pricing!
 			var pe := _ease_in_out_cubic(clampf(mt / 0.38, 0.0, 1.0))
 			var box_sk := skel.to_local(mystery_box.global_position)
 			var peek_r := rest_wr_r_s + Vector3(0.05, 0.06, 0.12)
-			if box_sk.z > 0.15 and box_sk.z < 0.92 and absf(box_sk.x) < 0.58:
-				peek_r = Vector3(clampf(box_sk.x - 0.18, -0.42, -0.12), maxf(rim_min_s + 0.05, box_sk.y + 0.12), clampf(box_sk.z - 0.05, 0.30, 0.58))
+			if cid == "clucky":
+				# Clucky keeps hands tucked cautiously back while craning neck forward!
+				peek_r = rest_wr_r_s + Vector3(-0.03, 0.07, -0.02)
+			elif box_sk.z > 0.15 and box_sk.z < 0.92 and absf(box_sk.x) < 0.58:
+				peek_r = Vector3(clampf(box_sk.x - 0.19, -0.44, -0.12), maxf(rim_min_s + 0.05, box_sk.y + 0.12), clampf(box_sk.z - 0.05, 0.30, 0.58))
 			target_r = rest_wr_r_s.lerp(peek_r, pe)
+			r_wr_pitch += (0.28 if cid == "madame-foxy" else 0.12) * pe
 		elif r["mood"] == "consider":
-			# Buyer thoughtful poise: right wrist lifts subtly toward rim/chin while evaluating price
-			var ce := _ease_in_out_cubic(clampf(mt / 0.40, 0.0, 1.0))
-			target_r = rest_wr_r_s + Vector3(0.04 * ce, 0.055 * ce + arm_breathe_r, 0.03 * ce)
+			var ce := _ease_in_out_cubic(clampf(mt / 0.36, 0.0, 1.0))
+			match cid:
+				"don-porky":
+					var drum := pow(maxf(0.0, sin(mt * 2.4 * TAU)), 1.5) * ce
+					target_r = rest_wr_r_s + Vector3(-0.03 * ce, 0.032 * drum + breath_w_r, -0.02 * ce)
+					r_wr_pitch += 0.22 * drum
+				"clucky":
+					var fid := sin(mt * 4.5 * TAU) * 0.014 * ce
+					target_r = rest_wr_r_s + Vector3(0.03 * ce + fid, 0.045 * ce + absf(fid), 0.03 * ce)
+				"madame-foxy":
+					var ftap := maxf(0.0, sin(mt * 3.0 * TAU)) * 0.016 * ce
+					target_r = rest_wr_r_s + Vector3(0.02 * ce, 0.035 * ce + ftap, 0.04 * ce)
+					r_wr_roll -= 0.18 * ce
+				_:
+					target_r = rest_wr_r_s + Vector3(0.0, 0.022 * ce + breath_w_r, 0.02 * ce)
 		elif r["mood"] == "smug":
-			var lean_e := _trapezoid_beat(mt, 0.30, 1.40, 0.65)
-			target_r = rest_wr_r_s + Vector3(-0.04 * lean_e, 0.05 * lean_e + arm_breathe_r, -0.05 * lean_e)
+			var lean_e := _trapezoid_beat(mt, 0.28, 1.40, 0.65)
+			var ch_b := sin(mt * 2.2 * TAU) * _trapezoid_beat(mt, 0.18, 0.95, 0.35)
+			if cid == "don-porky":
+				target_r = rest_wr_r_s + Vector3(-0.05 * lean_e, 0.06 * lean_e + ch_b * 0.028, -0.04 * lean_e)
+				r_wr_pitch += 0.18 * lean_e + ch_b * 0.16
+			elif cid == "madame-foxy":
+				target_r = rest_wr_r_s + Vector3(-0.04 * lean_e, 0.08 * lean_e, 0.02 * lean_e)
+				r_wr_roll -= 0.28 * lean_e
+			elif cid == "clucky":
+				target_r = rest_wr_r_s + Vector3(-0.07 * lean_e, 0.09 * lean_e + absf(ch_b) * 0.02, -0.02 * lean_e)
+			else:
+				target_r = rest_wr_r_s + Vector3(0.0, 0.02 * lean_e + breath_w_r, 0.0)
 
 		target_r.y = maxf(target_r.y, rim_min_s)
-		r["last_rw_skel"] = target_r
-		_solve_arm_ik(skel, bones, "R", target_r, 1.0, pole_r)
+		if not bool(r.get("wr_skel_init", false)):
+			r["cur_wr_r_skel"] = target_r
+		var wr_sm_r := 1.0 - exp(-dt * (15.0 if crisp_mood else 10.0))
+		var sm_target_r: Vector3 = (r.get("cur_wr_r_skel", target_r) as Vector3).lerp(target_r, wr_sm_r)
+		sm_target_r.y = maxf(sm_target_r.y, rim_min_s)
+		r["cur_wr_r_skel"] = sm_target_r
+		r["last_rw_skel"] = sm_target_r
+		_solve_arm_ik(skel, bones, "R", sm_target_r, 1.0, pole_r)
+		var r_artic_palm := (Basis(char_left_s, r_wr_pitch) * Basis(char_fwd_s, r_wr_roll) * seated_palm_down).orthonormalized()
 		if r_hand_mode == "defensive":
-			_aim_hand_bone_blend_bases(skel, bones, "R", _palm_down_hand_local_basis(), seated_palm_down, _palm_down_hand_local_basis(), seated_defensive, r_hand_blend, 1.0)
+			_aim_hand_bone_blend_bases(skel, bones, "R", _palm_down_hand_local_basis(), r_artic_palm, _palm_down_hand_local_basis(), seated_defensive, r_hand_blend, 1.0)
 		elif r_hand_mode == "custom":
-			_aim_hand_bone_blend_bases(skel, bones, "R", _palm_down_hand_local_basis(), seated_palm_down, _palm_down_hand_local_basis(), r_custom_basis, r_hand_blend, 1.0)
+			_aim_hand_bone_blend_bases(skel, bones, "R", _palm_down_hand_local_basis(), r_artic_palm, _palm_down_hand_local_basis(), r_custom_basis, r_hand_blend, 1.0)
 		else:
-			_aim_hand_bone_side(skel, bones, "R", _palm_down_hand_local_basis(), seated_palm_down, 1.0)
+			_aim_hand_bone_side(skel, bones, "R", _palm_down_hand_local_basis(), r_artic_palm, 1.0)
 	elif r["mood"] == "flinch_nearby" or r["mood"] == "shock" or is_snipe_victim:
 		_set_bone_skeleton_euler(skel, bones, "UpperArm_R", sm_arm_r)
 		_set_bone_euler(skel, bones, "ForeArm_R", sm_forearm_r)
@@ -7592,18 +7822,36 @@ func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 		_set_bone_euler(skel, bones, "ForeArm_R", sm_forearm_r + Vector3(sin(breath_phase - 0.35) * 0.005, 0.0, 0.0))
 		_set_bone_euler(skel, bones, "Hand_R", sm_hand_r)
 
-	# Left Arm: for full-body seated rigs, continuous IK + elevated outward elbow poles (0 rim clipping!) + palm-down wrists!
+	# Left Arm: LIVING per-character 2-hand IK + smooth wrist tracking + Madame Foxy signature poised arch (0 rim clipping!)
 	if has_legs:
-		var arm_breathe_l := sin(breath_phase) * 0.005
-		var target_l := rest_wr_l_s + Vector3(0.0, arm_breathe_l, 0.0)
+		var breath_w_l := sin(breath_phase + 0.35) * 0.009 + sin(breath_phase * 1.618 + 1.1) * 0.003
+		var target_l := rest_wr_l_s + Vector3(-sin(breath_phase * 0.5) * 0.008, breath_w_l, cos(breath_phase + 0.3) * 0.006)
 		var pole_l := Vector3(0.96, -0.14, -0.06) if (cid == "deadpan-shiba" or cid == "don-porky") else Vector3(0.94, -0.14, 0.14)
 		var l_def_blend := 0.0
-		var l_palm_basis := seated_palm_down
+		var l_wr_pitch := sin(breath_phase + 0.35) * 0.055
+		var l_wr_roll := -cos(breath_phase * 0.5) * 0.045
+		var l_palm_basis := (Basis(char_left_s, l_wr_pitch) * Basis(char_fwd_s, l_wr_roll) * seated_palm_down).orthonormalized()
 
-		if cid == "madame-foxy" and r["mood"] == "idle" and social_act == "":
-			# Restored Madame Foxy seated feline poise: graceful arched left wrist above felt!
-			target_l = rest_wr_l_s + Vector3(-0.035, 0.072 + arm_breathe_l, 0.035)
-			l_palm_basis = (Basis(char_left_s, 0.28) * Basis(char_fwd_s, -0.18) * seated_palm_down).orthonormalized()
+		if cid == "madame-foxy" and r["mood"] in ["idle", "consider", "smug"] and social_act == "":
+			# Madame Foxy seated feline poise: graceful arched left wrist gliding subtly with breath & smugness!
+			var f_arch := 0.085 + (0.055 if r["mood"] == "consider" else (0.045 if r["mood"] == "smug" else 0.0))
+			var f_sway := sin(elapsed * 0.42 * TAU + off) * 0.014
+			target_l = rest_wr_l_s + Vector3(-0.030 + f_sway, f_arch + breath_w_l, 0.035)
+			l_palm_basis = (Basis(char_left_s, 0.34 + sin(elapsed * 0.55 * TAU) * 0.08) * Basis(char_fwd_s, -0.22 + f_sway * 4.0) * seated_palm_down).orthonormalized()
+
+		# Living Idle-Beat Left-Hand Storytelling!
+		if r["mood"] == "idle" and idle_act != "none":
+			var ia_t := float(r.get("idle_act_t", 0.0))
+			var ia_env := _trapezoid_beat(ia_t, float(r.get("idle_act_in", 0.55)), float(r.get("idle_act_hold", 1.80)), float(r.get("idle_act_out", 0.65)))
+			match idle_act:
+				"boss_lean_box":
+					target_l += Vector3(-0.035 * ia_env, 0.015 * ia_env, 0.065 * ia_env)
+				"clucky_double_take":
+					target_l += Vector3(-0.035 * ia_env, 0.040 * ia_env, -0.025 * ia_env)
+				"foxy_feline_smirk":
+					target_l += Vector3(-0.01 * ia_env, 0.035 * ia_env, 0.02 * ia_env)
+				"shiba_heavy_sigh":
+					target_l += Vector3(0.0, 0.016 * ia_env, 0.025 * ia_env)
 
 		if r["mood"] == "flinch_nearby" or r["mood"] == "shock" or is_snipe_victim:
 			var rec_l := 1.0 if is_snipe_victim else (
@@ -7612,36 +7860,52 @@ func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 				else _trapezoid_beat(mt, 0.16, 0.85, 0.78)
 			)
 			rec_l = clampf(rec_l, 0.0, 1.15)
-			target_l = rest_wr_l_s + Vector3(0.07 * rec_l, 0.25 * rec_l, -0.04 * rec_l)
-			pole_l = Vector3(0.86, -0.44, 0.18)
-			l_def_blend = clampf(rec_l, 0.0, 1.0)
-		elif r["mood"] == "buy":
-			var bu := _trapezoid_beat(mt, 0.20, 0.38, 0.42)
+			var sh_hl := 0.30 if cid == "clucky" else (0.09 if cid == "deadpan-shiba" else (0.22 if cid == "madame-foxy" else 0.21))
+			target_l = rest_wr_l_s + Vector3(0.08 * rec_l, sh_hl * rec_l, -0.04 * rec_l)
+			pole_l = Vector3(0.92, -0.26, 0.16)
+			l_def_blend = clampf(rec_l * (0.45 if cid == "deadpan-shiba" else 1.0), 0.0, 1.0)
+		elif r["mood"] == "pass" and cid == "clucky":
+			var pw_l := _trapezoid_beat(mt, 0.16, 0.62, 0.50)
+			target_l = rest_wr_l_s + Vector3(0.14 * pw_l, 0.24 * pw_l, -0.05 * pw_l)
+			pole_l = Vector3(0.92, -0.24, 0.18)
+			l_def_blend = pw_l
+		elif r["mood"] == "buy" and (cid == "don-porky" or cid == "clucky"):
+			var bu := _trapezoid_beat(mt, 0.18, 0.38, 0.42)
 			var box_sk := skel.to_local(mystery_box.global_position)
-			var reach_l := rest_wr_l_s + Vector3(-0.06, 0.05, 0.18)
+			var reach_l := rest_wr_l_s + Vector3(-0.06, 0.06, 0.18)
 			if box_sk.z > 0.18 and box_sk.z < 0.96 and absf(box_sk.x) < 0.60:
-				reach_l = Vector3(clampf(box_sk.x + 0.17, 0.10, 0.42), maxf(rim_min_s + 0.04, box_sk.y + 0.09), clampf(box_sk.z - 0.02, 0.32, 0.62))
+				reach_l = Vector3(clampf(box_sk.x + 0.18, 0.10, 0.44), maxf(rim_min_s + 0.04, box_sk.y + 0.09), clampf(box_sk.z - 0.02, 0.32, 0.62))
 			target_l = rest_wr_l_s.lerp(reach_l, bu)
-			pole_l = Vector3(0.76, -0.52, 0.28)
+			pole_l = Vector3(0.90, -0.22, 0.24)
 		elif r["mood"] == "peek":
-			# Merchant shields/cups left flank of Mystery Box while peeking!
 			var pe := _ease_in_out_cubic(clampf(mt / 0.38, 0.0, 1.0))
 			var box_sk := skel.to_local(mystery_box.global_position)
 			var cup_l := rest_wr_l_s + Vector3(-0.05, 0.05, 0.12)
-			if box_sk.z > 0.15 and box_sk.z < 0.92 and absf(box_sk.x) < 0.58:
-				cup_l = Vector3(clampf(box_sk.x + 0.19, 0.12, 0.42), maxf(rim_min_s + 0.04, box_sk.y + 0.10), clampf(box_sk.z - 0.04, 0.30, 0.58))
+			if cid == "clucky":
+				cup_l = rest_wr_l_s + Vector3(0.03, 0.07, -0.02)
+			elif box_sk.z > 0.15 and box_sk.z < 0.92 and absf(box_sk.x) < 0.58:
+				cup_l = Vector3(clampf(box_sk.x + 0.19, 0.12, 0.44), maxf(rim_min_s + 0.04, box_sk.y + 0.10), clampf(box_sk.z - 0.04, 0.30, 0.58))
 			target_l = rest_wr_l_s.lerp(cup_l, pe)
-		elif r["mood"] == "consider":
-			# Buyer slow contemplative table-rim tap!
-			var ce := _ease_in_out_cubic(clampf(mt / 0.40, 0.0, 1.0))
-			var tap := maxf(0.0, sin(mt * 4.2)) * 0.014 * ce
-			target_l = rest_wr_l_s + Vector3(-0.02 * ce, tap, 0.04 * ce)
+		elif r["mood"] == "consider" and cid != "madame-foxy":
+			var ce := _ease_in_out_cubic(clampf(mt / 0.36, 0.0, 1.0))
+			var tap := maxf(0.0, sin(mt * 4.2)) * 0.018 * ce
+			target_l = rest_wr_l_s + Vector3(-0.02 * ce, tap + breath_w_l, 0.04 * ce)
+		elif r["mood"] == "smug" and cid == "don-porky":
+			var lean_el := _trapezoid_beat(mt, 0.28, 1.40, 0.65)
+			var ch_bl := sin(mt * 2.2 * TAU) * _trapezoid_beat(mt, 0.18, 0.95, 0.35)
+			target_l = rest_wr_l_s + Vector3(0.05 * lean_el, 0.06 * lean_el + ch_bl * 0.028, -0.04 * lean_el)
 		elif r["mood"] == "roulette":
-			# Tense braced left hand gripping table edge during roulette!
-			target_l = rest_wr_l_s + Vector3(0.03, 0.02 + 0.03 * temple_factor, 0.05)
+			target_l = rest_wr_l_s + Vector3(0.03, 0.025 + 0.035 * temple_factor, 0.05)
 
 		target_l.y = maxf(target_l.y, rim_min_s)
-		_solve_arm_ik(skel, bones, "L", target_l, 1.0, pole_l)
+		if not bool(r.get("wr_skel_init", false)):
+			r["cur_wr_l_skel"] = target_l
+			r["wr_skel_init"] = true
+		var wr_sm_l := 1.0 - exp(-dt * (15.0 if crisp_mood else 10.0))
+		var sm_target_l: Vector3 = (r.get("cur_wr_l_skel", target_l) as Vector3).lerp(target_l, wr_sm_l)
+		sm_target_l.y = maxf(sm_target_l.y, rim_min_s)
+		r["cur_wr_l_skel"] = sm_target_l
+		_solve_arm_ik(skel, bones, "L", sm_target_l, 1.0, pole_l)
 		if l_def_blend > 0.01:
 			_aim_hand_bone_blend_bases(skel, bones, "L", _palm_down_hand_l_local_basis(), l_palm_basis, _palm_down_hand_l_local_basis(), seated_defensive, l_def_blend, 1.0)
 		else:
