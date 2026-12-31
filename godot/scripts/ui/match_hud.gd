@@ -1,18 +1,51 @@
 class_name MatchHud
 extends Control
 
+signal action_requested(action_id: String)
+
 ## Luxury 1920s Art-Deco Speakeasy Borderless HUD for Crook's Bar.
 ## - ZERO boxy dashboard frames or wireframe rectangles around HUD corners
 ## - Top-Left: Art-Deco Roman Night badge + crisp phase pill + brass diamond underline + pulsing Rent shortfall indicator
-## - Top-Right: Quiet floating utility keycaps (TAB / F1 / ESC)
+## - Top-Center: Highlighted Opponent Status Strip + Unmistakable Active Turn Objective Banner
+## - Top-Right: Quiet floating utility keycaps (TAB / F1 / ESC) + Mic status pill
 ## - Upper-Center (TAB): Borderless translucent dark-mahogany & gold-hairline 4-player live table ledger
 ## - Bottom-Left: Fanned tarot hand with crisp 1-line badge + machined RevolverCylinderControl + live odds pill
 ##   + luminous Cinzel chips + dedicated right-side floating chip delta lane (zero overlap with cards!)
-## - Center-Bottom: Feathered translucent dark-velvet radial scrim + Art-Deco diamond-flanked brass dial
-##   with color-tiered price glow (emerald bargain / hot brass / crimson high-risk)
-## - Bottom-Right: Separated Primary Turn keycaps + Tavern Drink/Smoke keycaps + live brass cooldown sweep bar
+## - Center-Bottom: Feathered translucent dark-velvet radial scrim + High-Contrast Box-Interior Tactical Strip
+##   + Art-Deco diamond-flanked brass dial with color-tiered price glow
+## - Bottom-Right: Prominent Primary Turn Action Pills + Clear Brass Divider + Quieter [1]-[5] Social Emotes
 
 const SOCIAL_CD_BAR_W := 248.0
+
+## Crisp custom-drawn brass/crimson turn arrow indicator (zero Unicode/emoji hacks!)
+class _ActiveTurnMarker extends Control:
+	var accent_color := CrooksTheme.BRASS_HOT:
+		set(v):
+			accent_color = v
+			queue_redraw()
+
+	func _init(p_col: Color = CrooksTheme.BRASS_HOT, p_size := Vector2(9, 10)) -> void:
+		accent_color = p_col
+		custom_minimum_size = p_size
+		size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var c := size * 0.5
+		var hw := size.x * 0.40
+		var hh := size.y * 0.42
+		var pts := PackedVector2Array([
+			c + Vector2(-hw, -hh),
+			c + Vector2(hw, 0.0),
+			c + Vector2(-hw, hh),
+		])
+		var sh := PackedVector2Array([
+			pts[0] + Vector2(0.8, 1.2),
+			pts[1] + Vector2(0.8, 1.2),
+			pts[2] + Vector2(0.8, 1.2),
+		])
+		draw_colored_polygon(sh, Color(CrooksTheme.INK_DEEP.r, CrooksTheme.INK_DEEP.g, CrooksTheme.INK_DEEP.b, 0.85))
+		draw_colored_polygon(pts, accent_color)
 
 ## Compact 3-bar animated voice soundwave glyph next to speaking opponents (zero emojis!)
 class _VoiceWaveGlyph extends Control:
@@ -112,8 +145,20 @@ var _opp_strip: Control
 var _opp_row: HBoxContainer
 var _opp_voice_widgets: Dictionary = {}  # pid -> {"wave": _VoiceWaveGlyph, "name_lbl": Label}
 var _speaker_rms: Dictionary = {}        # pid -> float (0..1)
+var _opp_pulse_tw: Tween = null
 
-# TAB Live Table Ledger (upper-center, below opponent strip)
+# Unmistakable Active Turn Objective Banner (top-center, directly below opponent strip)
+var _turn_banner_wrap: CenterContainer
+var _turn_banner: PanelContainer
+var _turn_banner_marker: _ActiveTurnMarker
+var _turn_banner_dia_l: CrooksTheme.ArtDecoDiamond
+var _turn_banner_dia_r: CrooksTheme.ArtDecoDiamond
+var _turn_banner_lbl: Label
+var _turn_banner_tw: Tween = null
+var _turn_banner_was_mine := false
+var _turn_banner_last_phase := ""
+
+# TAB Live Table Ledger (upper-center, below turn objective banner)
 var _tab_ledger: Control
 var _tab_cols_row: HBoxContainer
 var _tab_ledger_tw: Tween = null
@@ -162,9 +207,11 @@ var _last_cards: Array[String] = []
 # Center-bottom feathered dark-velvet radial scrim & borderless decision readout
 var _center_velvet_scrim: TextureRect
 var _center_stack: VBoxContainer
+var _peek_panel: PanelContainer
 var _peek_row: HBoxContainer
 var _peek_glyph: GuideGlyphControl
 var _peek_lbl: Label
+var _peek_was_visible := false
 
 var _dial_wrap: Control
 var _dial_glow: TextureRect
@@ -183,6 +230,8 @@ var _whisper_lbl: Label
 # Bottom-right keycap dock + tavern social rows ([1]-[5]) + live cooldown sweep bar
 var _keycap_dock: VBoxContainer
 var _ctx_keycaps_box: VBoxContainer
+var _primary_pulse_tw: Tween = null
+var _social_divider_row: HBoxContainer
 var _social_sep: TextureRect
 var _social_row: HBoxContainer
 var _emote_row: HBoxContainer
@@ -220,6 +269,7 @@ func _build_ui() -> void:
 	_build_corner_scrims()
 	_build_top_left()
 	_build_opponent_strip()
+	_build_turn_objective_banner()
 	_build_top_right()
 	_build_tab_ledger()
 	_build_bottom_left()
@@ -334,23 +384,22 @@ func _build_top_left() -> void:
 
 func _build_opponent_strip() -> void:
 	# Always-visible lightweight borderless Opponent Money/Status Strip along top-center.
-	# Width 556px -> at 1280px sits x=362..918 (generous gap from TL 26..310 and TR 980..1254!)
-	# High-contrast translucent dark backing (0.82) shifted slightly higher (y=8..44) for razor-sharp
-	# legibility even directly over the warm neon sign in the 3D background.
+	# Width 592px -> at 1280px sits x=344..936 (clean gap from TL 26..326 and TR 962..1254!)
+	# Height 40px (y=8..48) gives clean breathing room for the highlighted active opponent pill + role tag.
 	_opp_strip = Control.new()
 	_opp_strip.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	_opp_strip.offset_left = -294
-	_opp_strip.offset_right = 294
+	_opp_strip.offset_left = -296
+	_opp_strip.offset_right = 296
 	_opp_strip.offset_top = 8
-	_opp_strip.offset_bottom = 44
+	_opp_strip.offset_bottom = 48
 	_opp_strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_opp_strip)
 
-	var bg := CrooksTheme.make_fading_bar_bg(CrooksTheme.INK_DEEP, 0.82)
+	var bg := CrooksTheme.make_fading_bar_bg(CrooksTheme.INK_DEEP, 0.84)
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_opp_strip.add_child(bg)
 
-	var bot_rule := CrooksTheme.make_fading_rule(CrooksTheme.BRASS_DIM, 572.0, 1.0, true, true, 0.50)
+	var bot_rule := CrooksTheme.make_fading_rule(CrooksTheme.BRASS_DIM, 580.0, 1.0, true, true, 0.50)
 	bot_rule.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	bot_rule.offset_top = -1
 	bot_rule.offset_bottom = 0
@@ -358,14 +407,81 @@ func _build_opponent_strip() -> void:
 
 	_opp_row = HBoxContainer.new()
 	_opp_row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_opp_row.offset_left = 16
-	_opp_row.offset_right = -16
-	_opp_row.offset_top = 2
-	_opp_row.offset_bottom = -2
+	_opp_row.offset_left = 10
+	_opp_row.offset_right = -10
+	_opp_row.offset_top = 3
+	_opp_row.offset_bottom = -3
 	_opp_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	_opp_row.add_theme_constant_override("separation", 0)
+	_opp_row.add_theme_constant_override("separation", 4)
 	_opp_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_opp_strip.add_child(_opp_row)
+
+func _build_turn_objective_banner() -> void:
+	# Sleek high-contrast Top-Center Active Turn Objective Pill (y=54..90, strictly above the central 55% 3D table!)
+	_turn_banner_wrap = CenterContainer.new()
+	_turn_banner_wrap.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_turn_banner_wrap.offset_left = -296
+	_turn_banner_wrap.offset_right = 296
+	_turn_banner_wrap.offset_top = 54
+	_turn_banner_wrap.offset_bottom = 90
+	_turn_banner_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_turn_banner_wrap.visible = false
+	add_child(_turn_banner_wrap)
+
+	_turn_banner = PanelContainer.new()
+	_turn_banner.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_turn_banner.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_turn_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_turn_banner.add_theme_stylebox_override("panel", _make_turn_banner_style(CrooksTheme.BRASS_GOLD, false))
+	_turn_banner_wrap.add_child(_turn_banner)
+
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 8)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_turn_banner.add_child(row)
+
+	_turn_banner_marker = _ActiveTurnMarker.new(CrooksTheme.BRASS_HOT, Vector2(9, 10))
+	_turn_banner_marker.visible = false
+	row.add_child(_turn_banner_marker)
+
+	_turn_banner_dia_l = CrooksTheme.ArtDecoDiamond.new(CrooksTheme.BRASS_DIM, Vector2(9, 9))
+	_turn_banner_dia_l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(_turn_banner_dia_l)
+
+	_turn_banner_lbl = CrooksTheme.make_label("", 15, CrooksTheme.BRASS_HOT, false, true)
+	_turn_banner_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_turn_banner_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(_turn_banner_lbl)
+
+	_turn_banner_dia_r = CrooksTheme.ArtDecoDiamond.new(CrooksTheme.BRASS_HOT, Vector2(9, 9))
+	_turn_banner_dia_r.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_turn_banner_dia_r.visible = false
+	row.add_child(_turn_banner_dia_r)
+
+func _make_turn_banner_style(accent: Color, is_my_turn: bool) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	var base_obs := Color(0.055, 0.039, 0.031, 0.90 if is_my_turn else 0.80)
+	sb.bg_color = base_obs.lerp(Color(accent.r, accent.g, accent.b, 0.92), 0.11) if is_my_turn else base_obs
+	sb.border_color = Color(accent.r, accent.g, accent.b, 0.94) if is_my_turn else Color(accent.r, accent.g, accent.b, 0.48)
+	sb.border_width_left = 3 if is_my_turn else 1
+	sb.border_width_right = 3 if is_my_turn else 1
+	sb.border_width_top = 1
+	sb.border_width_bottom = 2 if is_my_turn else 1
+	sb.set_corner_radius_all(15)
+	if is_my_turn:
+		sb.shadow_color = Color(accent.r * 0.48, accent.g * 0.30, accent.b * 0.14, 0.56)
+		sb.shadow_size = 10
+		sb.shadow_offset = Vector2(0, 2)
+	else:
+		sb.shadow_color = Color(CrooksTheme.INK_DEEP.r, CrooksTheme.INK_DEEP.g, CrooksTheme.INK_DEEP.b, 0.65)
+		sb.shadow_size = 5
+		sb.shadow_offset = Vector2(0, 2)
+	sb.content_margin_left = 15.0 if is_my_turn else 13.0
+	sb.content_margin_right = 15.0 if is_my_turn else 13.0
+	sb.content_margin_top = 5.0 if is_my_turn else 4.0
+	sb.content_margin_bottom = 5.0 if is_my_turn else 4.0
+	return sb
 
 func _build_top_right() -> void:
 	# Stacked Top-Right VBoxContainer guarantees ZERO overlap between utility keycaps and Mic badge
@@ -420,13 +536,13 @@ func _build_top_right() -> void:
 
 func _build_tab_ledger() -> void:
 	# Sleek borderless translucent dark-mahogany & gold-hairline 4-player live ledger (held via TAB)
-	# Positioned upper-center below the opponent status strip
+	# Positioned upper-center cleanly below the turn objective banner
 	_tab_ledger = Control.new()
 	_tab_ledger.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	_tab_ledger.offset_left = -308
 	_tab_ledger.offset_right = 308
-	_tab_ledger.offset_top = 60
-	_tab_ledger.offset_bottom = 128
+	_tab_ledger.offset_top = 96
+	_tab_ledger.offset_bottom = 164
 	_tab_ledger.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_tab_ledger.visible = false
 	_tab_ledger.modulate.a = 0.0
@@ -577,37 +693,43 @@ func _build_center_bottom() -> void:
 	_whisper_lbl.visible = false
 	add_child(_whisper_lbl)
 
-	# Borderless typographic human-turn decision anchor (448px wide -> >=26px gap at 1280x720!)
+	# Borderless typographic human-turn decision anchor (448px wide -> >=16px gap from BL and >=56px gap from BR at 1280x720!)
 	_center_stack = VBoxContainer.new()
 	_center_stack.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	_center_stack.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_center_stack.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_center_stack.offset_left = -224
 	_center_stack.offset_right = 224
-	_center_stack.offset_top = -230
+	_center_stack.offset_top = -246
 	_center_stack.offset_bottom = -18
 	_center_stack.alignment = BoxContainer.ALIGNMENT_END
-	_center_stack.add_theme_constant_override("separation", 4)
+	_center_stack.add_theme_constant_override("separation", 6)
 	_center_stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_center_stack.visible = false
 	add_child(_center_stack)
 
-	# Row 1: Crystal-clear 1-line tactical whisper when player knows box contents
+	# Row 1: High-contrast dark-obsidian & gold/crimson/emerald tactical strip when player knows box contents
+	_peek_panel = PanelContainer.new()
+	_peek_panel.size_flags_horizontal = Control.SIZE_FILL
+	_peek_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_peek_panel.visible = false
+	_peek_panel.add_theme_stylebox_override("panel", _make_peek_strip_style(CrooksTheme.BRASS_GOLD))
+	_center_stack.add_child(_peek_panel)
+
 	_peek_row = HBoxContainer.new()
 	_peek_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	_peek_row.custom_minimum_size = Vector2(440, 0)
-	_peek_row.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_peek_row.add_theme_constant_override("separation", 8)
+	_peek_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_peek_row.add_theme_constant_override("separation", 10)
 	_peek_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_peek_row.visible = false
-	_center_stack.add_child(_peek_row)
+	_peek_panel.add_child(_peek_row)
 
 	_peek_glyph = GuideGlyphControl.new("GOLD", CrooksTheme.BRASS_GOLD)
-	_peek_glyph.custom_minimum_size = Vector2(26, 26)
+	_peek_glyph.custom_minimum_size = Vector2(28, 28)
 	_peek_glyph.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_peek_row.add_child(_peek_glyph)
 
-	_peek_lbl = CrooksTheme.make_label("", 14, CrooksTheme.BRASS_HOT, false, true)
+	_peek_lbl = CrooksTheme.make_label("", 15, CrooksTheme.PARCHMENT, false, true)
 	_peek_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_peek_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_peek_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -639,14 +761,30 @@ func _build_center_bottom() -> void:
 
 	_dia_left = CrooksTheme.ArtDecoDiamond.new(CrooksTheme.BRASS_GOLD, Vector2(10, 10))
 	_dia_left.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_chev_left = CrooksTheme.BrassChevron.new(-1, CrooksTheme.BRASS_GOLD, Vector2(18, 24))
+	_chev_left = CrooksTheme.BrassChevron.new(-1, CrooksTheme.BRASS_GOLD, Vector2(20, 26))
 	_chev_left.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_chev_left.mouse_filter = Control.MOUSE_FILTER_STOP
+	_chev_left.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_chev_left.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton:
+			var mb := ev as InputEventMouseButton
+			if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+				action_requested.emit("ADJUST_DEC")
+	)
 	_focus_main_lbl = CrooksTheme.make_label("$450", 42, CrooksTheme.BRASS_HOT, true, true)
 	_focus_main_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_focus_main_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_focus_main_lbl.custom_minimum_size = Vector2(174, 48)
-	_chev_right = CrooksTheme.BrassChevron.new(1, CrooksTheme.BRASS_GOLD, Vector2(18, 24))
+	_chev_right = CrooksTheme.BrassChevron.new(1, CrooksTheme.BRASS_GOLD, Vector2(20, 26))
 	_chev_right.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_chev_right.mouse_filter = Control.MOUSE_FILTER_STOP
+	_chev_right.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_chev_right.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton:
+			var mb := ev as InputEventMouseButton
+			if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+				action_requested.emit("ADJUST_INC")
+	)
 	_dia_right = CrooksTheme.ArtDecoDiamond.new(CrooksTheme.BRASS_GOLD, Vector2(10, 10))
 	_dia_right.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 
@@ -666,65 +804,101 @@ func _build_center_bottom() -> void:
 	_center_stack.add_child(_focus_sub_lbl)
 
 func _build_bottom_right() -> void:
-	# Separated Primary Turn Keycaps + Viral Emotes ([1]-[5]) + Live Cooldown Sweep Bar (strictly <= 334px wide!)
+	# Separated Primary Turn Action Pills + Quiet [1]-[5] Social Emotes + Live Cooldown Sweep Bar (strictly <= 334px wide!)
 	_keycap_dock = VBoxContainer.new()
 	_keycap_dock.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	_keycap_dock.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_keycap_dock.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_keycap_dock.offset_left = -360
 	_keycap_dock.offset_right = -26
-	_keycap_dock.offset_top = -322
+	_keycap_dock.offset_top = -360
 	_keycap_dock.offset_bottom = -20
 	_keycap_dock.alignment = BoxContainer.ALIGNMENT_END
-	_keycap_dock.add_theme_constant_override("separation", 7)
+	_keycap_dock.add_theme_constant_override("separation", 6)
 	_keycap_dock.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_keycap_dock)
 
 	_ctx_keycaps_box = VBoxContainer.new()
 	_ctx_keycaps_box.alignment = BoxContainer.ALIGNMENT_END
-	_ctx_keycaps_box.add_theme_constant_override("separation", 9)
+	_ctx_keycaps_box.add_theme_constant_override("separation", 7)
 	_ctx_keycaps_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_keycap_dock.add_child(_ctx_keycaps_box)
 
-	_social_sep = CrooksTheme.make_fading_rule(CrooksTheme.BRASS_GOLD, 248.0, 1.0, true, false, 0.48)
-	_social_sep.size_flags_horizontal = Control.SIZE_SHRINK_END
-	_social_sep.visible = false
-	_keycap_dock.add_child(_social_sep)
+	# Distinct brass divider + subtle quiet label visually separating Primary Turn Actions from [1]-[5] Social Emotes
+	_social_divider_row = HBoxContainer.new()
+	_social_divider_row.alignment = BoxContainer.ALIGNMENT_END
+	_social_divider_row.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_social_divider_row.custom_minimum_size = Vector2(0, 18)
+	_social_divider_row.add_theme_constant_override("separation", 8)
+	_social_divider_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_social_divider_row.visible = false
+	_keycap_dock.add_child(_social_divider_row)
 
-	# Row 1: Paid Tavern Emotes ([1] 豪饮 -$20, [2] 抽雪茄 -$20)
+	_social_sep = CrooksTheme.make_fading_rule(CrooksTheme.BRASS_GOLD, 184.0, 1.0, true, false, 0.52)
+	_social_sep.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_social_divider_row.add_child(_social_sep)
+
+	var soc_tag := CrooksTheme.make_label("酒馆互动", 11, CrooksTheme.ASH_MUTED, false, false)
+	soc_tag.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	soc_tag.modulate.a = 0.72
+	_social_divider_row.add_child(soc_tag)
+
+	# Row 1: Paid Tavern Emotes ([1] 豪饮 -$20, [2] 抽雪茄 -$20) — quieter secondary styling
 	_social_row = HBoxContainer.new()
 	_social_row.alignment = BoxContainer.ALIGNMENT_END
-	_social_row.add_theme_constant_override("separation", 10)
+	_social_row.add_theme_constant_override("separation", 9)
 	_social_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_social_row.visible = false
 	_keycap_dock.add_child(_social_row)
 
 	for spec in [
-		{"id": "DRINK", "key": "1", "label": "豪饮 -$%d" % GameCore.DRINK_COST, "accent": CrooksTheme.BRASS_GOLD},
-		{"id": "SMOKE", "key": "2", "label": "抽雪茄 -$%d" % GameCore.SMOKE_COST, "accent": CrooksTheme.BRASS_HOT},
+		{"id": "DRINK", "key": "1", "label": "豪饮 -$%d" % GameCore.DRINK_COST, "accent": CrooksTheme.BRASS_DIM},
+		{"id": "SMOKE", "key": "2", "label": "抽雪茄 -$%d" % GameCore.SMOKE_COST, "accent": CrooksTheme.BRASS_DIM},
 	]:
 		var entry := CrooksTheme.make_keycap_row(str(spec["key"]), str(spec["label"]), spec["accent"], false, true)
 		entry["cap"].set_meta("_cap_highlight", false)
-		_social_row.add_child(entry["row"])
-		_social_caps[str(spec["id"])] = entry
+		entry["action_lbl"].add_theme_font_size_override("font_size", 12)
+		var sid := str(spec["id"])
+		var rctrl: Control = entry["row"]
+		rctrl.mouse_filter = Control.MOUSE_FILTER_STOP
+		rctrl.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		rctrl.gui_input.connect(func(ev: InputEvent) -> void:
+			if ev is InputEventMouseButton:
+				var mb := ev as InputEventMouseButton
+				if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+					action_requested.emit(sid)
+		)
+		_social_row.add_child(rctrl)
+		_social_caps[sid] = entry
 
-	# Row 2: Free Viral Social Emotes ([3] 拍桌, [4] 狂笑, [5] 抛筹码)
+	# Row 2: Free Viral Social Emotes ([3] 拍桌, [4] 狂笑, [5] 抛筹码) — quieter secondary styling
 	_emote_row = HBoxContainer.new()
 	_emote_row.alignment = BoxContainer.ALIGNMENT_END
-	_emote_row.add_theme_constant_override("separation", 9)
+	_emote_row.add_theme_constant_override("separation", 8)
 	_emote_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_emote_row.visible = false
 	_keycap_dock.add_child(_emote_row)
 
 	for spec in [
-		{"id": "SLAM_POINT", "key": "3", "label": "拍桌", "accent": CrooksTheme.BLOOD_DANGER},
-		{"id": "LAUGH", "key": "4", "label": "狂笑", "accent": CrooksTheme.BRASS_GOLD},
-		{"id": "COIN_FLIP", "key": "5", "label": "抛筹码", "accent": CrooksTheme.FELT_SAFE},
+		{"id": "SLAM_POINT", "key": "3", "label": "拍桌", "accent": CrooksTheme.BRASS_DIM},
+		{"id": "LAUGH", "key": "4", "label": "狂笑", "accent": CrooksTheme.BRASS_DIM},
+		{"id": "COIN_FLIP", "key": "5", "label": "抛筹码", "accent": CrooksTheme.BRASS_DIM},
 	]:
 		var entry := CrooksTheme.make_keycap_row(str(spec["key"]), str(spec["label"]), spec["accent"], false, true)
 		entry["cap"].set_meta("_cap_highlight", false)
-		_emote_row.add_child(entry["row"])
-		_social_caps[str(spec["id"])] = entry
+		entry["action_lbl"].add_theme_font_size_override("font_size", 12)
+		var sid := str(spec["id"])
+		var rctrl: Control = entry["row"]
+		rctrl.mouse_filter = Control.MOUSE_FILTER_STOP
+		rctrl.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		rctrl.gui_input.connect(func(ev: InputEvent) -> void:
+			if ev is InputEventMouseButton:
+				var mb := ev as InputEventMouseButton
+				if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+					action_requested.emit(sid)
+		)
+		_emote_row.add_child(rctrl)
+		_social_caps[sid] = entry
 
 	# Sleek live horizontal brass cooldown sweep bar below Drink/Smoke
 	_social_cd_wrap = Control.new()
@@ -857,6 +1031,22 @@ func reset_state() -> void:
 	_is_network_match = false
 	_last_timer_sec = -1
 	_speaker_rms.clear()
+	_turn_banner_was_mine = false
+	_turn_banner_last_phase = ""
+	_peek_was_visible = false
+	if _turn_banner_tw != null and _turn_banner_tw.is_valid():
+		_turn_banner_tw.kill()
+	if _turn_banner_wrap != null:
+		_turn_banner_wrap.visible = false
+		_turn_banner_wrap.offset_top = 54
+		_turn_banner_wrap.offset_bottom = 90
+	if _turn_banner != null:
+		_turn_banner.scale = Vector2.ONE
+		_turn_banner.modulate = Color.WHITE
+	if _opp_pulse_tw != null and _opp_pulse_tw.is_valid():
+		_opp_pulse_tw.kill()
+	if _primary_pulse_tw != null and _primary_pulse_tw.is_valid():
+		_primary_pulse_tw.kill()
 	if _timer_pulse_tw != null and _timer_pulse_tw.is_valid():
 		_timer_pulse_tw.kill()
 	if _timer_pill != null:
@@ -1052,9 +1242,42 @@ func update_ledger(core: GameCore) -> void:
 	if _tab_ledger != null and _tab_ledger.visible:
 		_rebuild_tab_ledger()
 
+func _make_opp_active_pill_style(accent: Color) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(
+		lerpf(CrooksTheme.WOOD_DARK.r, accent.r, 0.24),
+		lerpf(CrooksTheme.WOOD_DARK.g, accent.g, 0.24),
+		lerpf(CrooksTheme.WOOD_DARK.b, accent.b, 0.24),
+		0.94
+	)
+	sb.border_color = Color(accent.r, accent.g, accent.b, 0.94)
+	sb.border_width_left = 2
+	sb.border_width_right = 1
+	sb.border_width_top = 1
+	sb.border_width_bottom = 2
+	sb.set_corner_radius_all(6)
+	sb.shadow_color = Color(accent.r * 0.45, accent.g * 0.30, accent.b * 0.14, 0.52)
+	sb.shadow_size = 6
+	sb.shadow_offset = Vector2(0, 1)
+	sb.content_margin_left = 7.0
+	sb.content_margin_right = 7.0
+	sb.content_margin_top = 3.0
+	sb.content_margin_bottom = 3.0
+	return sb
+
+func _make_opp_idle_pill_style() -> StyleBoxEmpty:
+	var sb := StyleBoxEmpty.new()
+	sb.content_margin_left = 4.0
+	sb.content_margin_right = 4.0
+	sb.content_margin_top = 3.0
+	sb.content_margin_bottom = 3.0
+	return sb
+
 func update_opponent_strip(core: GameCore) -> void:
 	if _opp_row == null or core == null:
 		return
+	if _opp_pulse_tw != null and _opp_pulse_tw.is_valid():
+		_opp_pulse_tw.kill()
 	for ch in _opp_row.get_children():
 		_opp_row.remove_child(ch)
 		ch.queue_free()
@@ -1069,15 +1292,27 @@ func update_opponent_strip(core: GameCore) -> void:
 	_opp_strip.visible = true
 
 	var active_pid := ""
+	var active_role_tag := ""
+	var active_accent := CrooksTheme.BRASS_HOT
 	match core.phase:
 		"MERCHANT_PEEK_AND_PRICE":
 			active_pid = core.merchant_id
+			active_role_tag = "坐庄"
+			active_accent = CrooksTheme.BRASS_HOT
 		"BUYER_DECISION":
 			active_pid = core.current_buyer_id
+			active_role_tag = "思考中"
+			active_accent = CrooksTheme.BRASS_GOLD
 		"SNIPE_TARGET":
 			active_pid = core.snipe_shooter_id
+			active_role_tag = "瞄准"
+			active_accent = CrooksTheme.BLOOD_DANGER
 		"ROULETTE":
 			active_pid = core.roulette_target_id
+			active_role_tag = "开枪"
+			active_accent = CrooksTheme.BLOOD_DANGER
+
+	var active_marker_ref: Control = null
 
 	for i in range(opps.size()):
 		var p: Dictionary = opps[i]
@@ -1090,25 +1325,37 @@ func update_opponent_strip(core: GameCore) -> void:
 		var rem: int = maxi(1, int(p.get("total_chambers", 6)) - int(p.get("shots_fired", 0)))
 		var cur_rms := float(_speaker_rms.get(pid, 0.0))
 
-		var cell := VBoxContainer.new()
-		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		cell.alignment = BoxContainer.ALIGNMENT_CENTER
-		cell.add_theme_constant_override("separation", 2)
-		cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var pill := PanelContainer.new()
+		pill.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		pill.size_flags_stretch_ratio = 1.38 if is_active else 0.88
+		pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pill.add_theme_stylebox_override("panel", _make_opp_active_pill_style(active_accent) if is_active else _make_opp_idle_pill_style())
+		if not alive:
+			pill.modulate.a = 0.42
+		elif not is_active:
+			pill.modulate.a = 0.80
 
 		var line := HBoxContainer.new()
 		line.alignment = BoxContainer.ALIGNMENT_CENTER
-		line.add_theme_constant_override("separation", 5)
+		line.add_theme_constant_override("separation", 4)
 		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		cell.add_child(line)
+		pill.add_child(line)
+
+		if is_active:
+			var marker := _ActiveTurnMarker.new(active_accent, Vector2(8, 9))
+			line.add_child(marker)
+			active_marker_ref = marker
 
 		if is_merch:
 			var cr := CrooksTheme.ArtDecoCrown.new(CrooksTheme.BRASS_HOT if is_active else CrooksTheme.BRASS_GOLD, Vector2(12, 10))
 			cr.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			line.add_child(cr)
 
+		var raw_name := str(p.get("name", ""))
+		var disp_name := raw_name if raw_name.length() <= 6 else (raw_name.substr(0, 5) + "…")
 		var base_name_col := CrooksTheme.ASH_MUTED if not alive else (CrooksTheme.BRASS_HOT if is_active else CrooksTheme.PARCHMENT)
-		var nlbl := CrooksTheme.make_label(str(p.get("name", "")), 13, CrooksTheme.FELT_SAFE if cur_rms > 0.05 else base_name_col, false, is_active or cur_rms > 0.05)
+		var nlbl := CrooksTheme.make_label(disp_name, 13, CrooksTheme.FELT_SAFE if cur_rms > 0.05 else base_name_col, false, is_active or cur_rms > 0.05)
 		nlbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		line.add_child(nlbl)
 
@@ -1121,7 +1368,7 @@ func update_opponent_strip(core: GameCore) -> void:
 		if alive:
 			var clbl := CrooksTheme.make_label(
 				CrooksTheme.format_dollars(chips),
-				14,
+				13 if is_active else 14,
 				CrooksTheme.BLOOD_DANGER if short_rent else (CrooksTheme.BRASS_HOT if is_active else CrooksTheme.BRASS_GOLD),
 				true,
 				true
@@ -1131,33 +1378,44 @@ func update_opponent_strip(core: GameCore) -> void:
 
 			var olbl := CrooksTheme.make_label(
 				GameCore.get_odds_text(p),
-				12,
-				CrooksTheme.BLOOD_DANGER if rem <= 2 else CrooksTheme.ASH_MUTED,
+				11 if is_active else 12,
+				CrooksTheme.BLOOD_DANGER if rem <= 2 else (CrooksTheme.PARCHMENT if is_active else CrooksTheme.ASH_MUTED),
 				true,
-				rem <= 2
+				rem <= 2 or is_active
 			)
 			olbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			line.add_child(olbl)
+
+			if is_active and not active_role_tag.is_empty():
+				var rpill := PanelContainer.new()
+				rpill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				rpill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+				var rsb := CrooksTheme.make_badge_pill_style(active_accent)
+				rsb.content_margin_left = 5.0
+				rsb.content_margin_right = 5.0
+				rsb.content_margin_top = 1.0
+				rsb.content_margin_bottom = 1.0
+				rpill.add_theme_stylebox_override("panel", rsb)
+				var rlbl := CrooksTheme.make_label(active_role_tag, 10, CrooksTheme.PARCHMENT if active_accent == CrooksTheme.BLOOD_DANGER else CrooksTheme.BRASS_HOT, false, true)
+				rlbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+				rpill.add_child(rlbl)
+				line.add_child(rpill)
 		else:
-			cell.modulate.a = 0.44
 			var out_lbl := CrooksTheme.make_label("已出局", 11, CrooksTheme.BLOOD_DANGER, false, false)
 			out_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			line.add_child(out_lbl)
 
-		# Subtle brass active-turn underline bar
-		var ul := ColorRect.new()
-		ul.custom_minimum_size = Vector2(72, 2)
-		ul.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		ul.color = CrooksTheme.BRASS_HOT if is_active else Color(0, 0, 0, 0)
-		ul.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		cell.add_child(ul)
-
-		_opp_row.add_child(cell)
+		_opp_row.add_child(pill)
 		if i < opps.size() - 1:
 			var vsep := CrooksTheme.make_vertical_fading_rule(CrooksTheme.BRASS_DIM, 0.36)
 			vsep.custom_minimum_size = Vector2(1, 22)
 			vsep.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			_opp_row.add_child(vsep)
+
+	if active_marker_ref != null and is_inside_tree():
+		_opp_pulse_tw = create_tween().set_loops()
+		_opp_pulse_tw.tween_property(active_marker_ref, "modulate:a", 0.38, 0.55).set_trans(Tween.TRANS_SINE)
+		_opp_pulse_tw.tween_property(active_marker_ref, "modulate:a", 1.0, 0.55).set_trans(Tween.TRANS_SINE)
 
 func set_handoff_prompt(text: String, accent: Color = CrooksTheme.PARCHMENT) -> void:
 	_handoff_text = text
@@ -1281,12 +1539,12 @@ func set_tab_held(held: bool) -> void:
 		_rebuild_tab_ledger()
 		_tab_ledger.visible = true
 		if is_inside_tree():
-			_tab_ledger.offset_top = 54
-			_tab_ledger.offset_bottom = 122
+			_tab_ledger.offset_top = 90
+			_tab_ledger.offset_bottom = 158
 			_tab_ledger_tw = create_tween().set_parallel(true)
 			_tab_ledger_tw.tween_property(_tab_ledger, "modulate:a", 1.0, 0.14).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-			_tab_ledger_tw.tween_property(_tab_ledger, "offset_top", 60.0, 0.15).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-			_tab_ledger_tw.tween_property(_tab_ledger, "offset_bottom", 128.0, 0.15).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+			_tab_ledger_tw.tween_property(_tab_ledger, "offset_top", 96.0, 0.15).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+			_tab_ledger_tw.tween_property(_tab_ledger, "offset_bottom", 164.0, 0.15).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 		else:
 			_tab_ledger.modulate.a = 1.0
 	else:
@@ -1295,12 +1553,12 @@ func set_tab_held(held: bool) -> void:
 		if is_inside_tree():
 			_tab_ledger_tw = create_tween().set_parallel(true)
 			_tab_ledger_tw.tween_property(_tab_ledger, "modulate:a", 0.0, 0.12).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
-			_tab_ledger_tw.tween_property(_tab_ledger, "offset_top", 56.0, 0.12).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
-			_tab_ledger_tw.tween_property(_tab_ledger, "offset_bottom", 124.0, 0.12).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+			_tab_ledger_tw.tween_property(_tab_ledger, "offset_top", 92.0, 0.12).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+			_tab_ledger_tw.tween_property(_tab_ledger, "offset_bottom", 160.0, 0.12).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
 			_tab_ledger_tw.chain().tween_callback(func() -> void:
 				_tab_ledger.visible = false
-				_tab_ledger.offset_top = 60
-				_tab_ledger.offset_bottom = 128
+				_tab_ledger.offset_top = 96
+				_tab_ledger.offset_bottom = 164
 			)
 		else:
 			_tab_ledger.visible = false
@@ -1504,6 +1762,108 @@ func _sync_rent_header(core: GameCore, human: Dictionary) -> void:
 	_rent_amount_lbl.add_theme_color_override("font_color", CrooksTheme.BLOOD_DANGER if is_short else CrooksTheme.BRASS_GOLD)
 	_update_rent_pulse(is_short)
 
+func _sync_turn_objective_banner(core: GameCore, human: Dictionary, draft_use_swap: bool, roulette_stage: int) -> void:
+	if _turn_banner_wrap == null or _turn_banner == null or core == null:
+		return
+	var alive := bool(human.get("alive", false))
+	var txt := ""
+	var is_my_turn := false
+	var accent := CrooksTheme.BRASS_DIM
+	var text_col := CrooksTheme.PARCHMENT
+
+	match core.phase:
+		"MERCHANT_PEEK_AND_PRICE":
+			if alive and core.merchant_id == _local_pid:
+				is_my_turn = true
+				if draft_use_swap:
+					accent = CrooksTheme.BLOOD_DANGER
+					text_col = Color(1.0, 0.88, 0.84)
+					txt = "轮到你坐庄 · 已暗换炸弹，[E] 拍桌推给下家"
+				else:
+					accent = CrooksTheme.BRASS_HOT
+					text_col = CrooksTheme.BRASS_HOT
+					txt = "轮到你坐庄 · 调价并 [E] 拍桌推给下家"
+			else:
+				var mname := str(core.get_player(core.merchant_id).get("name", "掌柜"))
+				accent = CrooksTheme.BRASS_DIM
+				text_col = CrooksTheme.PARCHMENT
+				txt = "等待 %s 坐庄报价…" % mname
+		"BUYER_DECISION":
+			if alive and core.current_buyer_id == _local_pid:
+				is_my_turn = true
+				accent = CrooksTheme.BRASS_HOT
+				text_col = CrooksTheme.BRASS_HOT
+				if core.can_afford(_local_pid):
+					txt = "轮到你抉择 · [E] 花 %s 买盒 或 [Q] 过牌降 $%d" % [CrooksTheme.format_dollars(core.asking_price), GameCore.PASS_DISCOUNT]
+				else:
+					txt = "轮到你抉择 · 筹码不足，按 [Q] 过牌降 $%d" % GameCore.PASS_DISCOUNT
+			else:
+				var bname := str(core.get_player(core.current_buyer_id).get("name", "下家"))
+				accent = CrooksTheme.BRASS_DIM
+				text_col = CrooksTheme.PARCHMENT
+				txt = "等待 %s 决定买盒或过牌…" % bname
+		"SNIPE_TARGET":
+			if alive and core.snipe_shooter_id == _local_pid:
+				is_my_turn = true
+				accent = CrooksTheme.BLOOD_DANGER
+				text_col = Color(1.0, 0.88, 0.84)
+				txt = "借刀杀人！A/D 选目标 · [E] 逼其扣扳机"
+			else:
+				var sname := str(core.get_player(core.snipe_shooter_id).get("name", "对手"))
+				accent = CrooksTheme.BLOOD_DANGER
+				text_col = Color(1.0, 0.82, 0.78)
+				txt = "%s 正在瞄准目标…" % sname
+		"ROULETTE":
+			if alive and core.roulette_target_id == _local_pid:
+				is_my_turn = true
+				accent = CrooksTheme.BLOOD_DANGER
+				text_col = Color(1.0, 0.88, 0.84)
+				txt = "轮到你扣扳机！按 [SPACE] 开枪" if roulette_stage == 0 else "轮到你扣扳机 · 屏住呼吸…"
+			else:
+				var rname := str(core.get_player(core.roulette_target_id).get("name", "对手"))
+				accent = CrooksTheme.BLOOD_DANGER
+				text_col = Color(1.0, 0.82, 0.78)
+				txt = "%s 正在扣扳机…" % rname
+		_:
+			txt = ""
+
+	if txt.is_empty():
+		_turn_banner_wrap.visible = false
+		_turn_banner_was_mine = false
+		_turn_banner_last_phase = core.phase
+		return
+
+	_turn_banner_wrap.visible = true
+	_turn_banner.add_theme_stylebox_override("panel", _make_turn_banner_style(accent, is_my_turn))
+	_turn_banner_lbl.text = txt
+	_turn_banner_lbl.add_theme_font_size_override("font_size", 15 if is_my_turn else 14)
+	_turn_banner_lbl.add_theme_color_override("font_color", text_col)
+	_turn_banner_marker.visible = is_my_turn
+	_turn_banner_marker.accent_color = accent
+	_turn_banner_dia_l.visible = not is_my_turn
+	_turn_banner_dia_l.accent_color = accent
+	_turn_banner_dia_r.visible = is_my_turn
+	_turn_banner_dia_r.accent_color = accent
+
+	var became_my_turn := is_my_turn and ((not _turn_banner_was_mine) or (core.phase != _turn_banner_last_phase))
+	_turn_banner_was_mine = is_my_turn
+	_turn_banner_last_phase = core.phase
+
+	if became_my_turn and is_inside_tree():
+		if _turn_banner_tw != null and _turn_banner_tw.is_valid():
+			_turn_banner_tw.kill()
+		_turn_banner.pivot_offset = _turn_banner.size * 0.5
+		_turn_banner.scale = Vector2(0.94, 0.94)
+		_turn_banner.modulate = Color(1.32, 1.20, 0.96, 1.0)
+		_turn_banner_wrap.offset_top = 49.0
+		_turn_banner_wrap.offset_bottom = 85.0
+		_turn_banner_tw = create_tween().set_parallel(true)
+		_turn_banner_tw.tween_property(_turn_banner_wrap, "offset_top", 54.0, 0.20).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		_turn_banner_tw.tween_property(_turn_banner_wrap, "offset_bottom", 90.0, 0.20).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		_turn_banner_tw.tween_property(_turn_banner, "scale", Vector2(1.03, 1.03), 0.11).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		_turn_banner_tw.tween_property(_turn_banner, "scale", Vector2.ONE, 0.14).set_delay(0.11).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		_turn_banner_tw.tween_property(_turn_banner, "modulate", Color.WHITE, 0.24).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+
 func sync_from_core(core: GameCore, draft_price: int, draft_use_swap: bool, snipe_target_name: String, roulette_stage := 0, social_on_cooldown := false, emote_cooldowns: Dictionary = {}) -> void:
 	_last_core = core
 	var human := core.get_player(_local_pid)
@@ -1515,6 +1875,7 @@ func sync_from_core(core: GameCore, draft_price: int, draft_use_swap: bool, snip
 	_sync_phase_tag(core)
 	_sync_rent_header(core, human)
 	update_opponent_strip(core)
+	_sync_turn_objective_banner(core, human, draft_use_swap, roulette_stage)
 
 	# Bottom-left Chips
 	_update_chips_counter(int(human["chips"]))
@@ -1573,6 +1934,8 @@ func _sync_social_keycaps(core: GameCore, human: Dictionary, on_cooldown: bool, 
 	_social_row.visible = show_social
 	if _emote_row != null:
 		_emote_row.visible = show_social
+	if _social_divider_row != null:
+		_social_divider_row.visible = show_social and (not _active_keycaps.is_empty())
 	_social_sep.visible = show_social and (not _active_keycaps.is_empty())
 	if not show_social:
 		_social_cd_wrap.visible = false
@@ -1598,8 +1961,9 @@ func _apply_social_cap_state(action_id: String, available: bool) -> void:
 	var entry: Dictionary = _social_caps[action_id]
 	var row: Control = entry["row"]
 	var act_lbl: Label = entry["action_lbl"]
-	var target_a := 0.90 if available else 0.36
-	act_lbl.add_theme_color_override("font_color", CrooksTheme.PARCHMENT if available else CrooksTheme.ASH_MUTED)
+	# Keep [1]-[5] social emotes noticeably quieter than primary turn action pills
+	var target_a := 0.66 if available else 0.26
+	act_lbl.add_theme_color_override("font_color", CrooksTheme.ASH_MUTED if not available else Color(CrooksTheme.PARCHMENT.r, CrooksTheme.PARCHMENT.g, CrooksTheme.PARCHMENT.b, 0.86))
 	if not is_inside_tree():
 		row.modulate.a = target_a
 		return
@@ -1861,51 +2225,193 @@ func _find_richest_player(core: GameCore) -> Dictionary:
 			best = p
 	return best
 
-func _update_peek_cue(core: GameCore, as_merchant: bool, draft_use_swap: bool) -> void:
-	var actual_item: String = core.box.get("actual_item", "GOLD")
-	var gold_val := int(core.box.get("gold_value", 0))
-	var eff_item := "BOMB" if (as_merchant and draft_use_swap) else actual_item
+func _make_peek_strip_style(accent: Color) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	var dark_obs := Color(0.055, 0.039, 0.031, 0.94)
+	sb.bg_color = dark_obs.lerp(Color(accent.r, accent.g, accent.b, 0.94), 0.10)
+	sb.border_color = Color(accent.r, accent.g, accent.b, 0.92)
+	sb.border_width_left = 4
+	sb.border_width_right = 1
+	sb.border_width_top = 1
+	sb.border_width_bottom = 2
+	sb.set_corner_radius_all(6)
+	sb.shadow_color = Color(CrooksTheme.INK_DEEP.r, CrooksTheme.INK_DEEP.g, CrooksTheme.INK_DEEP.b, 0.88)
+	sb.shadow_size = 10
+	sb.shadow_offset = Vector2(0, 3)
+	sb.content_margin_left = 12.0
+	sb.content_margin_right = 14.0
+	sb.content_margin_top = 7.0
+	sb.content_margin_bottom = 7.0
+	return sb
 
+func _update_peek_cue(core: GameCore, as_merchant: bool, draft_use_swap: bool, can_use_swap: bool = false) -> void:
+	var actual_item: String = str(core.box.get("actual_item", "HIDDEN"))
+	var gold_val := int(core.box.get("gold_value", 800))
+	var eff_item := "BOMB" if (as_merchant and draft_use_swap) else actual_item
+	if eff_item == "HIDDEN" or eff_item.is_empty():
+		_peek_panel.visible = false
+		_peek_row.visible = false
+		_peek_was_visible = false
+		return
+
+	var gold_str := CrooksTheme.format_dollars(gold_val)
 	var accent := CrooksTheme.BRASS_GOLD
+	var text_col := CrooksTheme.PARCHMENT
 	var line := ""
+
 	if as_merchant and draft_use_swap:
 		accent = CrooksTheme.BLOOD_DANGER
-		line = "已暗换为定时炸弹 · 压低报价诱骗接盘；全员跳过则你开枪"
+		text_col = Color(1.0, 0.86, 0.82)
+		line = "已暗换：炸弹 · 定低价诱人买下！别被退回"
 	elif eff_item == "GOLD":
 		accent = CrooksTheme.BRASS_HOT
+		text_col = CrooksTheme.BRASS_HOT
 		if as_merchant:
-			line = "盒内是纯金 +%s · 报高价赚差价" % CrooksTheme.format_dollars(gold_val)
+			line = "盒内：纯金 %s · 报价越接近 %s 赚越多" % [gold_str, gold_str]
 		else:
-			var net := gold_val - core.asking_price
-			line = ("已识破纯金 +%s · 按 E 买下净赚 +%s！" % [CrooksTheme.format_dollars(gold_val), CrooksTheme.format_dollars(net)]) if net >= 0 else ("已识破纯金 +%s · 现价偏高，可按 Q 降价或直接买下" % CrooksTheme.format_dollars(gold_val))
+			line = "偷窥：纯金 %s · 只要价格低于 %s 买下就赚！" % [gold_str, gold_str]
 	elif eff_item == "BOMB":
 		accent = CrooksTheme.BLOOD_DANGER
+		text_col = Color(1.0, 0.86, 0.82)
 		if as_merchant:
-			line = "盒内是定时炸弹 · 压低报价诱骗接盘；全员跳过则你开枪"
+			line = "盒内：炸弹 · 定低价诱人买下！别被退回"
 		elif core.buyer_queue.size() <= 1:
-			line = "已识破定时炸弹 · 按 Q 跳过将退回掌柜自开（你安全！）"
+			line = "偷窥：炸弹！快按 [Q] 过牌退回掌柜！"
 		else:
-			line = "已识破定时炸弹 · 按 Q 降价甩给下家（不会立刻爆炸，下家也可跳过）"
+			line = "偷窥：炸弹！快按 [Q] 过牌甩给别人！"
 	elif eff_item == "SNIPE":
 		accent = CrooksTheme.BLOOD_DANGER
-		line = "盒内是借刀杀人 · 买家可指人开枪，谨防反杀" if as_merchant else "已识破借刀杀人 · 按 E 买下即可指定任一对手立刻开枪"
+		text_col = Color(1.0, 0.88, 0.82)
+		if as_merchant:
+			line = "盒内：借刀杀人 · 抬高报价防买走，或 [F] 暗换炸弹" if can_use_swap else "盒内：借刀杀人 · 抬高报价防买走，谨防反杀"
+		else:
+			line = "偷窥：借刀杀人 · 买下可指定一人扣扳机！"
 	else:
 		accent = CrooksTheme.FELT_SAFE
+		text_col = Color(0.76, 0.98, 0.86)
 		var rich := _find_richest_player(core)
 		var rname := str(rich.get("name", "首富"))
-		line = "盒内是劫富济贫 · 买家与首富 %s 互换筹码" % rname if as_merchant else "已识破劫富济贫 · 按 E 买下与首富 %s 互换全部筹码" % rname
+		if as_merchant:
+			line = "盒内：劫富济贫 · 买下会与首富（%s）互换筹码" % rname
+		else:
+			line = "偷窥：劫富济贫 · 买下与首富（%s）互换筹码！" % rname
 
+	var just_revealed := not _peek_was_visible
+	_peek_was_visible = true
+	_peek_panel.add_theme_stylebox_override("panel", _make_peek_strip_style(accent))
+	_peek_panel.visible = true
 	_peek_row.visible = true
 	_peek_glyph.glyph_id = eff_item
 	_peek_glyph.accent_color = accent
 	_peek_lbl.text = line
-	_peek_lbl.add_theme_color_override("font_color", accent)
+	_peek_lbl.add_theme_color_override("font_color", text_col)
+	if just_revealed and is_inside_tree():
+		CrooksTheme.pop_control(_peek_panel, 1.04, 0.16)
 
-func _add_keycap(action_id: String, key_txt: String, action_txt: String, accent: Color = CrooksTheme.BRASS_GOLD, primary := false) -> void:
-	var entry := CrooksTheme.make_keycap_row(key_txt, action_txt, accent, primary, false)
-	entry["cap"].set_meta("_cap_highlight", primary)
-	_ctx_keycaps_box.add_child(entry["row"])
-	_active_keycaps[action_id] = entry
+func _make_primary_action_pill_style(accent: Color, primary: bool) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	if primary:
+		sb.bg_color = Color(
+			lerpf(0.068, accent.r, 0.24),
+			lerpf(0.048, accent.g, 0.20),
+			lerpf(0.036, accent.b, 0.16),
+			0.95
+		)
+		sb.border_color = Color(
+			lerpf(accent.r, CrooksTheme.BRASS_HOT.r, 0.28),
+			lerpf(accent.g, CrooksTheme.BRASS_HOT.g, 0.28),
+			lerpf(accent.b, CrooksTheme.BRASS_HOT.b, 0.28),
+			0.98
+		)
+		sb.border_width_left = 1
+		sb.border_width_top = 1
+		sb.border_width_right = 3
+		sb.border_width_bottom = 3
+		sb.shadow_color = Color(accent.r * 0.50, accent.g * 0.34, accent.b * 0.16, 0.60)
+		sb.shadow_size = 9
+		sb.shadow_offset = Vector2(0, 2)
+		sb.content_margin_left = 14.0
+		sb.content_margin_right = 10.0
+		sb.content_margin_top = 6.0
+		sb.content_margin_bottom = 6.0
+	else:
+		sb.bg_color = Color(0.072, 0.050, 0.038, 0.88)
+		sb.border_color = Color(accent.r, accent.g, accent.b, 0.62)
+		sb.border_width_left = 1
+		sb.border_width_top = 1
+		sb.border_width_right = 2
+		sb.border_width_bottom = 1
+		sb.shadow_color = Color(CrooksTheme.INK_DEEP.r, CrooksTheme.INK_DEEP.g, CrooksTheme.INK_DEEP.b, 0.62)
+		sb.shadow_size = 4
+		sb.shadow_offset = Vector2(0, 2)
+		sb.content_margin_left = 12.0
+		sb.content_margin_right = 9.0
+		sb.content_margin_top = 4.0
+		sb.content_margin_bottom = 4.0
+	sb.set_corner_radius_all(6 if primary else 5)
+	return sb
+
+func _add_keycap(action_id: String, key_txt: String, action_txt: String, accent: Color = CrooksTheme.BRASS_GOLD, primary := false, clickable := true) -> void:
+	var pill := PanelContainer.new()
+	pill.size_flags_horizontal = Control.SIZE_SHRINK_END
+	pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	pill.add_theme_stylebox_override("panel", _make_primary_action_pill_style(accent, primary))
+
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_END
+	row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_theme_constant_override("separation", 12 if primary else 10)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pill.add_child(row)
+
+	var act_col := Color(1.0, 0.92, 0.88) if (primary and accent == CrooksTheme.BLOOD_DANGER) else (CrooksTheme.BRASS_HOT if primary else CrooksTheme.PARCHMENT)
+	var act_lbl := CrooksTheme.make_label(action_txt, 17 if primary else 15, act_col, false, true)
+	act_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(act_lbl)
+
+	var cap := PanelContainer.new()
+	cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	cap.add_theme_stylebox_override("panel", CrooksTheme.make_keycap_style(accent, primary))
+	var cap_w := 74.0 if key_txt == "SPACE" else (54.0 if primary else 46.0)
+	cap.custom_minimum_size = Vector2(cap_w, 36.0 if primary else 30.0)
+	cap.set_meta("_cap_highlight", primary)
+	var key_lbl := CrooksTheme.make_label(key_txt, 15 if primary else 13, CrooksTheme.BRASS_HOT if primary else CrooksTheme.PARCHMENT, true, true)
+	key_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	key_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	cap.add_child(key_lbl)
+	row.add_child(cap)
+
+	if clickable:
+		pill.mouse_filter = Control.MOUSE_FILTER_STOP
+		pill.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		pill.gui_input.connect(func(ev: InputEvent) -> void:
+			if ev is InputEventMouseButton:
+				var mb := ev as InputEventMouseButton
+				if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+					action_requested.emit(action_id)
+		)
+	else:
+		pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	_ctx_keycaps_box.add_child(pill)
+	_active_keycaps[action_id] = {
+		"row": pill,
+		"cap": cap,
+		"key_lbl": key_lbl,
+		"action_lbl": act_lbl,
+		"accent": accent,
+		"highlight": primary,
+	}
+
+	# Subtle breathing glow pulse on the main confirm action ([E] / [SPACE])
+	if primary and is_inside_tree() and (_primary_pulse_tw == null or not _primary_pulse_tw.is_valid()):
+		cap.pivot_offset = cap.custom_minimum_size * 0.5
+		_primary_pulse_tw = create_tween().set_loops()
+		_primary_pulse_tw.tween_property(pill, "modulate", Color(1.14, 1.09, 1.02, 1.0), 0.78).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		_primary_pulse_tw.parallel().tween_property(cap, "scale", Vector2(1.04, 1.04), 0.78).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		_primary_pulse_tw.tween_property(pill, "modulate", Color.WHITE, 0.78).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		_primary_pulse_tw.parallel().tween_property(cap, "scale", Vector2.ONE, 0.78).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 
 func _rebuild_decision_and_keycaps(
 	core: GameCore,
@@ -1919,10 +2425,13 @@ func _rebuild_decision_and_keycaps(
 	dual_cheat: bool,
 	roulette_stage: int
 ) -> void:
+	if _primary_pulse_tw != null and _primary_pulse_tw.is_valid():
+		_primary_pulse_tw.kill()
 	for ch in _ctx_keycaps_box.get_children():
 		ch.queue_free()
 	_active_keycaps.clear()
 	_center_stack.visible = false
+	_peek_panel.visible = false
 	_peek_row.visible = false
 	_whisper_lbl.visible = false
 	_chev_left.visible = false
@@ -1933,7 +2442,7 @@ func _rebuild_decision_and_keycaps(
 
 	if core.phase == "MERCHANT_PEEK_AND_PRICE" and core.merchant_id == _local_pid:
 		_center_stack.visible = true
-		_update_peek_cue(core, true, draft_use_swap)
+		_update_peek_cue(core, true, draft_use_swap, can_use_swap)
 		_focus_main_lbl.add_theme_font_override("font", CrooksTheme.display_num())
 		_focus_main_lbl.add_theme_font_size_override("font_size", 42)
 		_focus_main_lbl.text = CrooksTheme.format_dollars(draft_price)
@@ -1948,15 +2457,17 @@ func _rebuild_decision_and_keycaps(
 		_dia_right.visible = true
 		_set_chevron_breathe(true, dial_col)
 
-		_add_keycap("ADJUST", "A / D", "调整报价", CrooksTheme.BRASS_GOLD, false)
+		_add_keycap("ADJUST", "A / D", "调整报价", CrooksTheme.BRASS_GOLD, false, false)
 		if can_use_swap:
-			_add_keycap("CHEAT", "F", "取消掉包计" if draft_use_swap else "掉包计 · 换炸弹", CrooksTheme.BLOOD_DANGER, draft_use_swap)
-		_add_keycap("CONFIRM", "E", "拍桌开价", CrooksTheme.BRASS_HOT, true)
+			_add_keycap("CHEAT", "F", "取消掉包计" if draft_use_swap else "掉包计 · 换炸弹", CrooksTheme.BLOOD_DANGER, false, true)
+		_add_keycap("CONFIRM", "E", "拍桌开价", CrooksTheme.BLOOD_DANGER if draft_use_swap else CrooksTheme.BRASS_HOT, true, true)
 
 	elif core.phase == "BUYER_DECISION" and core.current_buyer_id == _local_pid:
 		_center_stack.visible = true
 		if already_peeked:
-			_update_peek_cue(core, false, false)
+			_update_peek_cue(core, false, false, can_use_swap)
+		else:
+			_peek_was_visible = false
 		var merch_name: String = core.get_player(core.merchant_id).get("name", "掌柜")
 		var affordable := core.can_afford(_local_pid)
 		var known_gold_bargain := already_peeked and str(core.box.get("actual_item", "")) == "GOLD" and int(core.box.get("gold_value", 0)) > core.asking_price
@@ -1976,14 +2487,15 @@ func _rebuild_decision_and_keycaps(
 		_focus_sub_lbl.text = ("%s 报价 · 筹码不足" % merch_name) if not affordable else ("%s 报价 · 已私密看穿" % merch_name if already_peeked else "%s 报价 · 信还是不信？" % merch_name)
 
 		if affordable:
-			_add_keycap("BUY", "E", "买下开盒", CrooksTheme.FELT_SAFE, true)
-		_add_keycap("PASS", "Q", "跳过降价 (-$50)", CrooksTheme.BRASS_GOLD, not affordable)
+			_add_keycap("BUY", "E", "买下开盒", CrooksTheme.FELT_SAFE, not known_bomb, true)
+		_add_keycap("PASS", "Q", "过牌降价 (-$%d)" % GameCore.PASS_DISCOUNT, CrooksTheme.BRASS_HOT if known_bomb else CrooksTheme.BRASS_GOLD, (not affordable) or known_bomb, true)
 		if can_use_peek:
-			_add_keycap("CHEAT", "F", "偷窥镜 · 偷看盒内", CrooksTheme.BRASS_HOT, false)
+			_add_keycap("CHEAT", "F", "偷窥镜 · 偷看盒内", CrooksTheme.BRASS_HOT, false, true)
 		if can_use_swap:
-			_add_keycap("SWAP" if dual_cheat else "CHEAT", "G" if dual_cheat else "F", "掉包计 · 暗换炸弹", CrooksTheme.BLOOD_DANGER, false)
+			_add_keycap("SWAP" if dual_cheat else "CHEAT", "G" if dual_cheat else "F", "掉包计 · 暗换炸弹", CrooksTheme.BLOOD_DANGER, false, true)
 
 	elif core.phase == "SNIPE_TARGET" and core.snipe_shooter_id == _local_pid:
+		_peek_was_visible = false
 		_center_stack.visible = true
 		_focus_main_lbl.add_theme_font_override("font", CrooksTheme.zh_bold())
 		_focus_main_lbl.add_theme_font_size_override("font_size", 34)
@@ -1998,10 +2510,11 @@ func _rebuild_decision_and_keycaps(
 		_dia_right.visible = true
 		_set_chevron_breathe(true, CrooksTheme.BLOOD_DANGER)
 
-		_add_keycap("ADJUST", "A / D", "切换目标", CrooksTheme.BRASS_GOLD, false)
-		_add_keycap("CONFIRM", "E", "指定立刻开枪", CrooksTheme.BLOOD_DANGER, true)
+		_add_keycap("ADJUST", "A / D", "切换目标", CrooksTheme.BRASS_GOLD, false, false)
+		_add_keycap("CONFIRM", "E", "指定立刻开枪", CrooksTheme.BLOOD_DANGER, true, true)
 
 	elif core.phase == "ROULETTE" and core.roulette_target_id == _local_pid:
+		_peek_was_visible = false
 		_center_stack.visible = true
 		_focus_main_lbl.add_theme_font_override("font", CrooksTheme.display_num())
 		_focus_main_lbl.add_theme_font_size_override("font_size", 42)
@@ -2019,9 +2532,10 @@ func _rebuild_decision_and_keycaps(
 			3: _focus_sub_lbl.text = "扣动扳机……"
 			_: _focus_sub_lbl.text = "命运轮盘 · 当前实弹概率"
 		if roulette_stage == 0:
-			_add_keycap("PULL", "SPACE", "举枪扣扳机", CrooksTheme.BLOOD_DANGER, true)
+			_add_keycap("PULL", "SPACE", "举枪扣扳机", CrooksTheme.BLOOD_DANGER, true, true)
 
 	elif core.phase == "MERCHANT_PEEK_AND_PRICE" or core.phase == "BUYER_DECISION" or core.phase == "ROULETTE":
+		_peek_was_visible = false
 		_whisper_lbl.visible = true
 		if not _handoff_text.is_empty():
 			_whisper_lbl.text = _handoff_text
@@ -2035,5 +2549,7 @@ func _rebuild_decision_and_keycaps(
 		else:
 			_whisper_lbl.text = "%s 举起了左轮…" % core.get_player(core.roulette_target_id).get("name", "")
 			_whisper_lbl.add_theme_color_override("font_color", CrooksTheme.BLOOD_DANGER)
+	else:
+		_peek_was_visible = false
 
 	_center_velvet_scrim.visible = _center_stack.visible or _whisper_lbl.visible

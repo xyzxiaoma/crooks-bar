@@ -336,6 +336,8 @@ func _connect_ui_signals() -> void:
 	gameover_overlay.return_to_lobby_requested.connect(_on_return_to_lobby_requested)
 	gameover_overlay.return_title_requested.connect(_request_return_title_from_gameover)
 
+	match_hud.action_requested.connect(_on_hud_action_requested)
+
 func _connect_world_signals() -> void:
 	world.deal_card_launched.connect(func(card_idx: int) -> void:
 		sfx.play("card_whoosh", -2.0, 1.0 + float(card_idx) * 0.05)
@@ -2317,6 +2319,60 @@ func _finish_human_pull() -> void:
 	else:
 		world.hold_roulette_visuals = false
 
+func _cycle_snipe_target(step: int) -> void:
+	var cands := _get_snipe_candidates()
+	if cands.is_empty():
+		return
+	snipe_target_idx = (snipe_target_idx + step + cands.size()) % cands.size()
+	sfx.play("tick")
+	var cand: Dictionary = cands[snipe_target_idx]
+	var cand_id := str(cand["id"])
+	world.set_snipe_highlight(_net_to_world_pid(cand_id))
+	if is_online_match:
+		_last_broadcast_snipe_target = cand_id
+		net.broadcast_ai_cue("snipe_highlight", _pid_str_to_int(local_pid), cand_id)
+	world.set_table_projection("借刀杀人", "锁定 %s" % str(cand["name"]), CrooksTheme.BLOOD_DANGER, _net_to_world_seat(int(cand["seat"])))
+	match_hud.sync_from_core(core, draft_price, draft_use_swap, _current_snipe_target_name(), 0, _is_human_social_on_cooldown(), emote_cooldowns)
+	match_hud.pulse_dial(-1 if step < 0 else 1)
+	match_hud.flash_keycap("ADJUST")
+
+func _on_hud_action_requested(action_id: String) -> void:
+	if _is_in_pre_match_screen() or _is_any_modal_open() or is_spectating:
+		return
+	if post_shot_hold > 0.0 or human_shot_stage > 0 or pending_human_pass_timer > 0.0:
+		return
+	match action_id:
+		"DRINK", "SMOKE", "SLAM_POINT", "LAUGH", "COIN_FLIP":
+			_try_human_social_action(action_id)
+		"ADJUST_DEC":
+			if core.phase == "MERCHANT_PEEK_AND_PRICE" and core.merchant_id == local_pid:
+				_adjust_price(-GameCore.PRICE_STEP)
+			elif core.phase == "SNIPE_TARGET" and core.snipe_shooter_id == local_pid:
+				_cycle_snipe_target(-1)
+		"ADJUST_INC":
+			if core.phase == "MERCHANT_PEEK_AND_PRICE" and core.merchant_id == local_pid:
+				_adjust_price(GameCore.PRICE_STEP)
+			elif core.phase == "SNIPE_TARGET" and core.snipe_shooter_id == local_pid:
+				_cycle_snipe_target(1)
+		"CONFIRM":
+			if core.phase == "MERCHANT_PEEK_AND_PRICE" and core.merchant_id == local_pid:
+				_confirm_merchant_price()
+			elif core.phase == "SNIPE_TARGET" and core.snipe_shooter_id == local_pid:
+				_do_snipe_confirm()
+		"BUY":
+			if core.phase == "BUYER_DECISION" and core.current_buyer_id == local_pid:
+				_do_human_buy()
+		"PASS":
+			if core.phase == "BUYER_DECISION" and core.current_buyer_id == local_pid:
+				_do_human_pass()
+		"CHEAT":
+			_do_human_cheat()
+		"SWAP":
+			_do_human_swap_direct()
+		"PULL":
+			if core.phase == "ROULETTE" and core.roulette_target_id == local_pid:
+				_begin_human_pull()
+
 func _do_advance_rent() -> void:
 	if core.phase != "RENT_COLLECTION":
 		return
@@ -2535,31 +2591,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		var cands := _get_snipe_candidates()
 		if not cands.is_empty():
 			if k == KEY_A or k == KEY_LEFT:
-				snipe_target_idx = (snipe_target_idx - 1 + cands.size()) % cands.size()
-				sfx.play("tick")
-				var cand: Dictionary = cands[snipe_target_idx]
-				var cand_id := str(cand["id"])
-				world.set_snipe_highlight(_net_to_world_pid(cand_id))
-				if is_online_match:
-					_last_broadcast_snipe_target = cand_id
-					net.broadcast_ai_cue("snipe_highlight", _pid_str_to_int(local_pid), cand_id)
-				world.set_table_projection("借刀杀人", "锁定 %s" % str(cand["name"]), CrooksTheme.BLOOD_DANGER, _net_to_world_seat(int(cand["seat"])))
-				match_hud.sync_from_core(core, draft_price, draft_use_swap, _current_snipe_target_name(), 0, _is_human_social_on_cooldown(), emote_cooldowns)
-				match_hud.pulse_dial(-1)
-				match_hud.flash_keycap("ADJUST")
+				_cycle_snipe_target(-1)
 			elif k == KEY_D or k == KEY_RIGHT:
-				snipe_target_idx = (snipe_target_idx + 1) % cands.size()
-				sfx.play("tick")
-				var cand: Dictionary = cands[snipe_target_idx]
-				var cand_id := str(cand["id"])
-				world.set_snipe_highlight(_net_to_world_pid(cand_id))
-				if is_online_match:
-					_last_broadcast_snipe_target = cand_id
-					net.broadcast_ai_cue("snipe_highlight", _pid_str_to_int(local_pid), cand_id)
-				world.set_table_projection("借刀杀人", "锁定 %s" % str(cand["name"]), CrooksTheme.BLOOD_DANGER, _net_to_world_seat(int(cand["seat"])))
-				match_hud.sync_from_core(core, draft_price, draft_use_swap, _current_snipe_target_name(), 0, _is_human_social_on_cooldown(), emote_cooldowns)
-				match_hud.pulse_dial(1)
-				match_hud.flash_keycap("ADJUST")
+				_cycle_snipe_target(1)
 			elif k == KEY_E or k == KEY_SPACE or k == KEY_ENTER:
 				_do_snipe_confirm()
 	elif core.phase == "ROULETTE" and core.roulette_target_id == local_pid:
