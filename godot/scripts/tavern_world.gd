@@ -3719,6 +3719,11 @@ func play_social_emote(pid: String, emote_id: String, target_yaw: float = 0.0) -
 	match eid:
 		"drink":
 			r["social_dur"] = 3.30
+			var cur_wr_r: Vector3 = r.get("cur_wr_r_skel", Vector3.ZERO)
+			r["drink_start_wr"] = cur_wr_r if cur_wr_r.length_squared() > 0.001 else _get_seated_rest_wrist(r, "R")
+			r["drink_attach_t"] = 0.0
+			r["drink_attach_pos"] = Vector3(0.0, -0.030, 0.0)
+			r["drink_attach_basis"] = Basis.IDENTITY
 		"smoke":
 			r["social_dur"] = 4.10
 			var cn: Props3D.LitCigarNode = r.get("cigar_node", null)
@@ -7756,55 +7761,56 @@ func _tick_character_expressions(pid: String, r: Dictionary, dt: float) -> void:
 		var social_act := str(r.get("social_act", ""))
 		if social_act == "drink":
 			var st := float(r.get("social_t", 0.0))
-			tgt["grip_r"] = 0.38 if (st >= 0.45 and st <= 2.38) else 0.18
+			var hold_g := bool(r.get("social_holding_glass", false))
+			tgt["grip_r"] = 0.42 if hold_g else 0.18
 			match cid:
 				"don-porky":
-					if st < 0.95:
-						tgt["smirk"] = maxf(float(tgt["smirk"]), 0.92 * _smoothstep(0.15, 0.55, st))
-					elif st < 1.98:
-						var gulp_env := _trapezoid_beat(st - 0.95, 0.14, 0.68, 0.21)
-						var g_pulse := 0.5 + 0.5 * sin((st - 1.0) * 2.8 * TAU)
-						tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), lerpf(0.28, 0.52, g_pulse) * gulp_env)
-						social_blink_override = maxf(social_blink_override, 0.48 * gulp_env)
+					if st < 0.96:
+						tgt["smirk"] = maxf(float(tgt["smirk"]), 0.92 * _smoothstep(0.16, 0.58, st))
+					elif st < 2.04:
+						var gulp_env := _trapezoid_beat(st - 1.12, 0.16, 0.56, 0.20)
+						var g_pulse := 0.5 + 0.5 * sin((st - 1.16) * 2.6 * TAU)
+						tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), lerpf(0.24, 0.46, g_pulse) * gulp_env)
+						social_blink_override = maxf(social_blink_override, 0.46 * gulp_env)
 					else:
-						var pr_env := _trapezoid_beat(st - 2.25, 0.14, 0.56, 0.35)
+						var pr_env := _trapezoid_beat(st - 2.38, 0.16, 0.48, 0.30)
 						tgt["smirk"] = maxf(float(tgt["smirk"]), 1.0 * pr_env)
-						tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), 0.20 * pr_env)
+						tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), 0.18 * pr_env)
 				"clucky":
-					if st < 0.90:
-						tgt["panic"] = maxf(float(tgt["panic"]), 0.62 * _trapezoid_beat(st, 0.10, 0.65, 0.15))
-					elif st < 1.96:
-						var sip_env := _trapezoid_beat(st - 0.90, 0.10, 0.80, 0.16)
-						var nibble := 0.5 + 0.5 * sin((st - 0.90) * 3.4 * TAU)
-						tgt["panic"] = maxf(float(tgt["panic"]), 0.48 * sip_env)
-						tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), lerpf(0.14, 0.38, nibble) * sip_env)
-					elif st >= 2.28:
+					if st < 0.96:
+						tgt["panic"] = maxf(float(tgt["panic"]), 0.62 * _trapezoid_beat(st, 0.10, 0.70, 0.16))
+					elif st < 1.98:
+						var sip_env := _trapezoid_beat(st - 1.08, 0.12, 0.64, 0.18)
+						var nibble := 0.5 + 0.5 * sin((st - 1.10) * 3.0 * TAU)
+						tgt["panic"] = maxf(float(tgt["panic"]), 0.46 * sip_env)
+						tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), lerpf(0.14, 0.34, nibble) * sip_env)
+					elif st >= 2.36:
 						# Sudden comical booze shudder!
-						var sh_env := _trapezoid_beat(st - 2.28, 0.08, 0.52, 0.38)
+						var sh_env := _trapezoid_beat(st - 2.36, 0.08, 0.48, 0.36)
 						tgt["shock"] = maxf(float(tgt["shock"]), 0.54 * sh_env)
 						tgt["panic"] = maxf(float(tgt["panic"]), 0.82 * sh_env)
 						social_blink_override = maxf(social_blink_override, 0.76 * sh_env)
 				"madame-foxy":
-					if st < 1.75:
-						var sw_env := _trapezoid_beat(st, 0.20, 1.35, 0.20)
+					if st < 1.66:
+						var sw_env := _trapezoid_beat(st, 0.22, 1.22, 0.22)
 						tgt["smirk"] = maxf(float(tgt["smirk"]), 0.90 * sw_env)
 						social_blink_override = maxf(social_blink_override, 0.26 * sw_env)
-					elif st < 2.58:
-						var sip_env := _trapezoid_beat(st - 1.75, 0.20, 0.42, 0.21)
-						tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), 0.24 * sip_env)
+					elif st < 2.54:
+						var sip_env := _trapezoid_beat(st - 1.78, 0.18, 0.38, 0.20)
+						tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), 0.22 * sip_env)
 						tgt["smirk"] = maxf(float(tgt["smirk"]), 0.94 * sip_env)
-						social_blink_override = maxf(social_blink_override, 0.78 * sip_env)
+						social_blink_override = maxf(social_blink_override, 0.76 * sip_env)
 					else:
-						var sat_env := _trapezoid_beat(st - 2.58, 0.10, 0.32, 0.30)
+						var sat_env := _trapezoid_beat(st - 2.54, 0.12, 0.34, 0.28)
 						tgt["smirk"] = maxf(float(tgt["smirk"]), 0.96 * sat_env)
 				_:
 					# deadpan-shiba: zero-enthusiasm flat gulp + weary head drop
-					if st >= 0.70 and st <= 1.88:
-						var gulp_env := _trapezoid_beat(st - 0.70, 0.20, 0.74, 0.24)
-						tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), 0.26 * gulp_env)
-						social_blink_override = maxf(social_blink_override, 0.48 * gulp_env)
-					elif st >= 2.25:
-						var weary_env := _trapezoid_beat(st - 2.25, 0.18, 0.52, 0.35)
+					if st >= 0.86 and st <= 1.88:
+						var gulp_env := _trapezoid_beat(st - 0.86, 0.18, 0.62, 0.22)
+						tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), 0.24 * gulp_env)
+						social_blink_override = maxf(social_blink_override, 0.44 * gulp_env)
+					elif st >= 2.30:
+						var weary_env := _trapezoid_beat(st - 2.30, 0.18, 0.48, 0.34)
 						social_blink_override = maxf(social_blink_override, 0.64 * weary_env)
 		elif social_act == "smoke":
 			var st := float(r.get("social_t", 0.0))
@@ -9127,101 +9133,56 @@ func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 		social_u = clampf(social_t / s_dur, 0.0, 1.0)
 		var syaw := float(r.get("social_target_yaw", 0.0))
 		if social_act == "drink":
+			# Natural seated reach-over-table lean toward right-side glass at pickup & set-down (Spine+Chest only; zero table clip!)
+			var d_lean := _drink_reach_lean(cid, social_t)
+			var lean_fwd := 0.20 if cid == "don-porky" else (0.10 if cid == "deadpan-shiba" else 0.40)
+			target_spine_x += lean_fwd * d_lean
+			target_spine_y += (0.28 if cid == "don-porky" else (0.24 if cid == "deadpan-shiba" else 0.36)) * d_lean
+			target_spine_z += (0.10 if cid == "don-porky" else (0.04 if cid == "deadpan-shiba" else 0.20)) * d_lean
 			match cid:
 				"don-porky":
-					# Boisterous forward toast -> huge gulping chin-up chug -> heavy glass slam -> proud chest puff!
-					if social_t < 0.95:
-						var s := _ease_in_out_cubic(clampf(social_t / 0.50, 0.0, 1.0))
-						var toast_p := sin(clampf((social_t - 0.42) / 0.53, 0.0, 1.0) * PI)
-						target_spine_x += 0.10 * s + 0.05 * toast_p
-						mood_extra_pitch += -0.06 * toast_p
-						target_head_roll += 0.06 * s
-					elif social_t < 1.98:
-						var gulp_env := _trapezoid_beat(social_t - 0.95, 0.16, 0.66, 0.21)
-						var g_bob := sin((social_t - 1.0) * 2.8 * TAU) * 0.05 * gulp_env
-						target_spine_x += -0.15 * gulp_env
-						mood_extra_pitch += -0.40 * gulp_env + g_bob
-						target_head_roll += 0.07 * gulp_env
-					elif social_t < 2.34:
-						var s := pow(clampf((social_t - 1.98) / 0.36, 0.0, 1.0), 2.1)
-						target_spine_x += 0.20 * sin(s * PI)
-						mood_extra_pitch += 0.16 * sin(s * PI)
-					else:
-						# Satisfied proud chest puff!
-						var pr_env := _trapezoid_beat(social_t - 2.34, 0.18, 0.46, 0.32)
-						target_spine_x += -0.14 * pr_env
-						target_shoulder_lift += 0.14 * pr_env
-						mood_extra_pitch += -0.14 * pr_env
-						target_head_roll += 0.08 * pr_env
+					# Boisterous toast lift -> hearty chin-up chug -> heavy glass set-down -> proud chest puff & exhale!
+					var toast_env := _trapezoid_beat(social_t - 0.50, 0.18, 0.18, 0.18)
+					var gulp_env := _trapezoid_beat(social_t - 1.12, 0.18, 0.54, 0.20)
+					var g_bob := sin((social_t - 1.18) * 2.4 * TAU) * 0.036 * gulp_env
+					var pr_env := _trapezoid_beat(social_t - 2.46, 0.18, 0.38, 0.28)
+					target_spine_x += 0.04 * toast_env - 0.12 * gulp_env - 0.12 * pr_env
+					mood_extra_pitch += -0.05 * toast_env - 0.34 * gulp_env + g_bob - 0.10 * pr_env
+					target_head_roll += 0.06 * toast_env + 0.07 * gulp_env + 0.07 * pr_env
+					target_shoulder_lift += 0.12 * pr_env
 				"clucky":
-					# Paranoid quick left-right darting glances -> rapid trembling micro-sips -> sudden comical shudder/head-shake!
-					if social_t < 0.90:
-						target_shoulder_lift += 0.16
-						target_stretch = 1.12
-						target_spine_x += 0.08
-						if social_t < 0.46:
-							var gl := _trapezoid_beat(social_t - 0.08, 0.07, 0.20, 0.08)
-							mood_extra_yaw += 0.54 * gl
-							target_head_roll += -0.14 * gl
-						else:
-							var gr := _trapezoid_beat(social_t - 0.46, 0.07, 0.22, 0.09)
-							mood_extra_yaw += -0.54 * gr
-							target_head_roll += 0.14 * gr
-					elif social_t < 1.96:
-						var env := _trapezoid_beat(social_t - 0.90, 0.12, 0.78, 0.16)
-						var micro := pow(maxf(0.0, sin((social_t - 0.90) * 3.0 * TAU)), 1.4)
-						target_shoulder_lift += 0.12 * env
-						target_stretch = 1.0 + 0.08 * env
-						mood_extra_pitch += (-0.16 - 0.12 * micro) * env
-						target_head_roll += sin(social_t * 28.0) * 0.05 * env
-					elif social_t < 2.28:
-						var s := clampf((social_t - 1.96) / 0.32, 0.0, 1.0)
-						target_spine_x += 0.10 * sin(s * PI)
-					else:
-						# Sudden comical shudder / rapid head-shake!
-						var sh_env := _trapezoid_beat(social_t - 2.28, 0.08, 0.54, 0.40)
-						mood_extra_yaw += sin((social_t - 2.28) * 7.2 * TAU) * 0.44 * sh_env
-						target_head_roll += cos((social_t - 2.28) * 7.2 * TAU) * 0.24 * sh_env
-						target_shoulder_lift += 0.24 * sh_env
-						target_stretch = 1.0 + 0.16 * sh_env
-						target_spine_x += -0.06 * sh_env
+					# Paranoid darting glances -> rapid trembling micro-sips -> hasty drop -> comical booze shudder!
+					var peek_env := _trapezoid_beat(social_t - 0.10, 0.10, 0.62, 0.14)
+					var gl := _trapezoid_beat(social_t - 0.12, 0.07, 0.16, 0.08)
+					var gr := _trapezoid_beat(social_t - 0.44, 0.07, 0.18, 0.08)
+					var sip_env := _trapezoid_beat(social_t - 1.08, 0.14, 0.62, 0.18)
+					var micro := pow(maxf(0.0, sin((social_t - 1.10) * 2.8 * TAU)), 1.4)
+					var sh_env := _trapezoid_beat(social_t - 2.38, 0.08, 0.48, 0.36)
+					target_shoulder_lift += 0.12 * peek_env + 0.10 * sip_env + 0.20 * sh_env
+					target_stretch = 1.0 + 0.08 * peek_env + 0.06 * sip_env + 0.14 * sh_env
+					target_spine_x += -0.05 * sip_env - 0.06 * sh_env
+					mood_extra_yaw += 0.42 * gl - 0.42 * gr + sin((social_t - 2.38) * 6.8 * TAU) * 0.38 * sh_env
+					mood_extra_pitch += (-0.18 - 0.09 * micro) * sip_env
+					target_head_roll += -0.10 * gl + 0.10 * gr + sin(social_t * 24.0) * 0.025 * sip_env + cos((social_t - 2.38) * 6.8 * TAU) * 0.20 * sh_env
 				"madame-foxy":
-					# Slow hypnotic glass swirl -> poised elevated cheers -> delicate slow sip with subtle head tilt!
-					if social_t < 1.24:
-						var env := _trapezoid_beat(social_t, 0.24, 0.80, 0.20)
-						target_spine_x += -0.04 * env
-						target_head_roll += -0.15 * env + sin(social_t * 2.0 * TAU) * 0.025 * env
-						mood_extra_yaw += 0.08 * env
-					elif social_t < 1.75:
-						var s := sin(clampf((social_t - 1.24) / 0.51, 0.0, 1.0) * PI)
-						target_spine_x += 0.05 * s
-						target_head_roll += -0.18 * (0.65 + 0.35 * s)
-						mood_extra_pitch += -0.05 * s
-					elif social_t < 2.58:
-						var sip_env := _trapezoid_beat(social_t - 1.75, 0.22, 0.38, 0.23)
-						target_spine_x += -0.05 * sip_env
-						mood_extra_pitch += -0.12 * sip_env
-						target_head_roll += -0.18 * sip_env
-					else:
-						var s := 1.0 - _ease_in_out_cubic(clampf((social_t - 2.58) / 0.72, 0.0, 1.0))
-						target_head_roll += -0.12 * s
+					# Slow hypnotic glass swirl -> poised elevated cheers -> delicate slow sip -> quiet satisfied poise!
+					var sw_env := _trapezoid_beat(social_t - 0.48, 0.20, 0.60, 0.20)
+					var ch_env := _trapezoid_beat(social_t - 1.24, 0.18, 0.20, 0.18)
+					var sip_env := _trapezoid_beat(social_t - 1.76, 0.20, 0.36, 0.22)
+					var post_env := _trapezoid_beat(social_t - 2.54, 0.12, 0.32, 0.28)
+					target_spine_x += -0.04 * sw_env - 0.04 * sip_env
+					mood_extra_pitch += -0.04 * ch_env - 0.20 * sip_env
+					mood_extra_yaw += 0.07 * sw_env
+					target_head_roll += (-0.14 + sin(social_t * 2.0 * TAU) * 0.020) * sw_env - 0.14 * ch_env - 0.05 * sip_env - 0.09 * post_env
 				_:
-					# deadpan-shiba: utilitarian lift -> flat stoic single gulp (minimal tilt) -> weary head drop!
-					if social_t < 0.70:
-						var s := _ease_in_out_cubic(social_t / 0.70)
-						target_spine_x += 0.03 * s
-					elif social_t < 1.88:
-						var gulp_env := _trapezoid_beat(social_t - 0.70, 0.22, 0.72, 0.24)
-						mood_extra_pitch += -0.07 * gulp_env  # minimal flat tilt!
-					elif social_t < 2.28:
-						var s := clampf((social_t - 1.88) / 0.40, 0.0, 1.0)
-						target_spine_x += 0.06 * sin(s * PI)
-					else:
-						# Deadpan weary head drop!
-						var w_env := _trapezoid_beat(social_t - 2.28, 0.20, 0.48, 0.34)
-						target_spine_x += 0.075 * w_env
-						mood_extra_pitch += 0.165 * w_env
-						target_shoulder_lift += -0.05 * w_env
+					# deadpan-shiba: utilitarian lift -> crisp stoic knockback (clears long snout, zero table clip!) -> weary sigh!
+					var sip_reach := _trapezoid_beat(social_t - 0.42, 0.24, 1.18, 0.24)
+					var gulp_env := _trapezoid_beat(social_t - 0.88, 0.18, 0.58, 0.22)
+					var w_env := _trapezoid_beat(social_t - 2.32, 0.20, 0.44, 0.34)
+					target_spine_x += 0.05 * sip_reach + 0.07 * w_env
+					target_spine_y += 0.18 * sip_reach
+					mood_extra_pitch += -0.24 * gulp_env + 0.16 * w_env
+					target_shoulder_lift += -0.05 * w_env
 		elif social_act == "smoke":
 			match cid:
 				"don-porky":
@@ -9519,7 +9480,7 @@ func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 	var clucky_snap: bool = (r["mood"] == "idle" and idle_act == "clucky_double_take") or micro_snap
 	var char_damp := 0.66 if cid == "clucky" else (0.74 if cid == "don-porky" else (0.76 if cid == "madame-foxy" else 0.86))
 	var char_freq_mul := 1.24 if cid == "clucky" else (0.94 if cid == "don-porky" else (1.06 if cid == "madame-foxy" else 0.90))
-	var sp_freq := (9.2 if crisp_mood else 4.8) * char_freq_mul
+	var sp_freq := (9.2 if crisp_mood else (7.8 if social_act == "drink" else 4.8)) * char_freq_mul
 	var sp_damp := maxf(0.60, char_damp - (0.06 if crisp_mood else 0.0))
 
 	var s_x := _spring_step(float(r["cur_spine_x"]), float(r.get("vel_spine_x", 0.0)), target_spine_x, sp_freq, sp_damp, dt)
@@ -9533,7 +9494,7 @@ func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 	r["vel_spine_z"] = s_z.y
 
 	# Chest trails Spine organically with delayed overlapping inertia
-	var ch_freq := (7.4 if crisp_mood else 4.0) * char_freq_mul
+	var ch_freq := (7.4 if crisp_mood else (6.8 if social_act == "drink" else 4.0)) * char_freq_mul
 	var ch_damp := maxf(0.62, char_damp - (0.05 if crisp_mood else 0.0))
 	var c_x := _spring_step(float(r.get("cur_chest_x", 0.0)), float(r.get("vel_chest_x", 0.0)), s_x.x + breath * 0.32, ch_freq, ch_damp, dt)
 	r["cur_chest_x"] = c_x.x
@@ -9618,11 +9579,17 @@ func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 		# Release downward tabletop gaze so Porky & Clucky visibly tilt UP tracking the coin (Foxy & Shiba stay dead-level!)
 		var track_arc := sin(clampf((social_u - 0.24) / 0.515, 0.0, 1.0) * PI)
 		base_dpitch = lerpf(base_dpitch, -0.06, track_arc)
+	elif social_act == "drink":
+		# Release downward tabletop stare & center head cleanly toward the glass during active sip (zero sideways spill or snout clip!)
+		var d_gaze_rel := _trapezoid_beat(social_t - 0.36, 0.28, 2.08 if cid == "madame-foxy" else 1.72, 0.34)
+		base_dpitch = lerpf(base_dpitch, 0.0, d_gaze_rel)
+		var d_sip_focus := _drink_sip_focus(cid, social_t)
+		base_dyaw = lerpf(base_dyaw, 0.0, (0.96 if cid == "deadpan-shiba" else 0.92) * d_sip_focus)
 	var max_gaze_yaw := 0.68 if cid == "don-porky" else 0.86
 	var dyaw := clampf(base_dyaw + mood_extra_yaw + mg_yaw, -max_gaze_yaw, max_gaze_yaw)
 	var min_pitch := -0.60 if social_act == "coin_flip" else -0.46
 	var dpitch := clampf(base_dpitch + mood_extra_pitch, min_pitch, 0.42)
-	var hd_freq := (10.2 if (crisp_mood or clucky_snap or bool(r.get("remote_look_active", false))) else 4.8) * char_freq_mul
+	var hd_freq := (10.2 if (crisp_mood or clucky_snap or bool(r.get("remote_look_active", false))) else (7.6 if social_act == "drink" else 4.8)) * char_freq_mul
 	var hd_damp := maxf(0.58, char_damp - (0.08 if (crisp_mood or clucky_snap) else 0.0))
 	var hy := _spring_step(float(r["cur_yaw"]), float(r.get("vel_yaw", 0.0)), dyaw, hd_freq, hd_damp, dt)
 	r["cur_yaw"] = hy.x
@@ -9735,8 +9702,13 @@ func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 	# Calm slow breathing on Shoulders (same 0.25-0.31 Hz breath_phase!)
 	var breathe_sh := sin(breath_phase) * 0.008
 	var right_ik_active := arm_raise > 0.01 or social_act != ""
+	var drink_sh_protract := 0.0
+	if social_act == "drink":
+		drink_sh_protract = 0.42 * _drink_reach_lean(cid, social_t)
+		if cid == "deadpan-shiba":
+			drink_sh_protract = maxf(drink_sh_protract, 0.24 * _drink_sip_focus(cid, social_t))
 	_set_bone_skeleton_euler(skel, bones, "Shoulder_L", Vector3(0.0, 0.0, (sh_lift + breathe_sh) * 0.72))
-	_set_bone_skeleton_euler(skel, bones, "Shoulder_R", Vector3(0.0, 0.0, -(sh_lift + breathe_sh) * 0.72 * (0.25 if right_ik_active else 1.0)))
+	_set_bone_skeleton_euler(skel, bones, "Shoulder_R", Vector3(0.0, drink_sh_protract, -(sh_lift + breathe_sh) * 0.72 * (0.25 if right_ik_active else 1.0)))
 
 	var arm_sm := 1.0 - exp(-dt * (10.0 if crisp_mood else 5.5))
 	r["cur_arm_l"] = (r.get("cur_arm_l", Vector3.ZERO) as Vector3).lerp(arm_l_extra, arm_sm)
@@ -10178,211 +10150,322 @@ func _tick_ai_social_arm(pid: String, r: Dictionary, social_act: String, t: floa
 
 	if social_act == "drink":
 		var glass_home_w: Vector3 = seat_glass_home.get(seat_i, SEATS[seat_i]["glass"])
-		var glass_local: Vector3 = skel.to_local(glass_home_w)
-		var grab_wr := Vector3(
-			clampf(glass_local.x - 0.04, -0.46, -0.14),
-			maxf(rim_min_y + 0.015, glass_local.y + 0.065),
-			clampf(glass_local.z - 0.09, 0.26, 0.58)
-		)
+		var glass_home_skel: Vector3 = skel.to_local(glass_home_w)
+		var start_wr: Vector3 = r.get("drink_start_wr", rest_wr)
+		var p_piv_hand: Vector3 = DRINK_HAND_LOCAL_POS + (Vector3(-0.014, 0.014, 0.004) if cid == "don-porky" else Vector3.ZERO)
+		var wg_grip_pos := Vector3(0.0, -0.030, 0.0)
+		var p_glass_in_hand: Vector3 = p_piv_hand + (_drink_hand_local_basis() * wg_grip_pos)
 
+		# Live shoulder & physical arm length for comfortable reach clamping (zero hyperextension!)
+		var sh_idx_d: int = int(bones["UpperArm_R"]["idx"])
+		var sh_live: Vector3 = skel.get_bone_global_pose(sh_idx_d).origin
+		var l1_d: float = (bones["UpperArm_R"]["grest_pos"] as Vector3).distance_to(bones["ForeArm_R"]["grest_pos"])
+		var l2_d: float = (bones["ForeArm_R"]["grest_pos"] as Vector3).distance_to(bones["Hand_R"]["grest_pos"])
+		var max_arm_reach: float = maxf(0.28, (l1_d + l2_d) * 0.965)
+
+		# Character root frame (+X = char LEFT, +Y = UP, +Z = char FORWARD) and live posed Head horizontal frame
+		var char_fwd := root.global_transform.basis.z.normalized()
+		var char_left := root.global_transform.basis.x.normalized()
+		var head_idx_d: int = int(bones["Head"]["idx"])
+		var head_gbasis := (skel_gbasis * skel.get_bone_global_pose(head_idx_d).basis).orthonormalized()
+		var face_fwd := Vector3(head_gbasis.z.x, 0.0, head_gbasis.z.z)
+		if face_fwd.length_squared() < 0.001:
+			face_fwd = char_fwd
+		else:
+			face_fwd = face_fwd.normalized()
+		var face_left := Vector3.UP.cross(face_fwd).normalized()
+
+		# Exact analytical grab wrist target that places the gripped tumbler directly at seat_glass_home!
+		# Positive grip_yaw aligns Hand_R +Y (fingertips) with the right forearm (+Z/+X), palm (-X_hand) wrapping glass from outside-right!
+		var grab_grip_yaw := 0.24
+		var grab_glass_basis := (Basis(char_left, Vector3.UP, char_fwd) * Basis(Vector3.UP, grab_grip_yaw)).orthonormalized()
+		var r_hand_grab_skel := (skel_gbasis.inverse() * grab_glass_basis * _drink_hand_local_basis().inverse()).orthonormalized()
+		var rim_drink_y: float = _get_rim_min_skel_y(r, 0.972 if cid == "deadpan-shiba" else 0.962)
+		var grab_wr := glass_home_skel - (r_hand_grab_skel * p_glass_in_hand)
+		grab_wr.y = maxf(grab_wr.y, rim_drink_y + 0.006)
+		var to_grab := grab_wr - sh_live
+		if to_grab.length() > max_arm_reach:
+			grab_wr = sh_live + to_grab.normalized() * max_arm_reach
+			grab_wr.y = maxf(grab_wr.y, rim_drink_y + 0.006)
+
+		# Per-character smooth C1 envelopes: glass_tilt, glass_swirl_roll, sip_align, ik_blend, set_blend
 		var glass_tilt := 0.0
 		var glass_swirl_roll := 0.0
+		var sip_align := 0.0
 		var ik_blend := 1.0
+		var set_blend := 0.0
 		match cid:
 			"don-porky":
-				if t < 0.48:
-					ik_blend = _smoothstep(0.0, 0.18, t)
-				elif t < 0.95:
-					glass_tilt = -0.10 * sin(clampf((t - 0.48) / 0.47, 0.0, 1.0) * PI)
-				elif t < 1.98:
-					var gulp_env := _trapezoid_beat(t - 0.95, 0.16, 0.64, 0.23)
-					glass_tilt = 0.22 + 0.72 * gulp_env
-				elif t < 2.34:
-					glass_tilt = 0.22 * (1.0 - _ease_in_out_cubic((t - 1.98) / 0.36))
-				else:
-					ik_blend = 1.0 - _smoothstep(2.74, 3.26, t)
+				# grab=0.50 | toast=0.50..0.96 | to_sip=0.96..1.24 | chug=1.24..1.88 | pull=1.88..2.04 | set=2.04..2.42 | return=2.42..3.30
+				ik_blend = _smoothstep(0.06, 0.34, t) * (1.0 - _smoothstep(2.54, 3.20, t))
+				sip_align = _trapezoid_beat(t - 0.96, 0.24, 0.84, 0.22)
+				if t >= 0.50 and t < 0.96:
+					glass_tilt = -0.07 * sin(clampf((t - 0.50) / 0.46, 0.0, 1.0) * PI)
+				elif t >= 1.12 and t < 2.04:
+					var gulp_env := _trapezoid_beat(t - 1.12, 0.18, 0.54, 0.20)
+					var g_rip := 0.5 + 0.5 * sin((t - 1.18) * 2.4 * TAU)
+					glass_tilt = (0.56 + 0.10 * g_rip) * gulp_env
+				if t >= 1.98 and t < 2.42:
+					set_blend = _smoothstep(1.98, 2.42, t)
 			"clucky":
-				if t < 0.40:
-					ik_blend = _smoothstep(0.0, 0.16, t)
-				elif t < 0.90:
-					glass_swirl_roll = sin(t * 32.0) * 0.07
-				elif t < 1.96:
-					var sip_env := _trapezoid_beat(t - 0.90, 0.10, 0.78, 0.18)
-					var micro := pow(maxf(0.0, sin((t - 0.90) * 3.0 * TAU)), 1.4)
-					glass_tilt = (0.20 + 0.44 * micro) * sip_env
-					glass_swirl_roll = sin(t * 34.0) * 0.08 * sip_env
-				elif t < 2.28:
-					glass_tilt = 0.14 * (1.0 - _ease_in_out_cubic((t - 1.96) / 0.32))
-				else:
-					ik_blend = 1.0 - _smoothstep(2.72, 3.26, t)
+				# grab=0.44 | paranoid hold=0.44..0.96 | to_sip=0.96..1.20 | micro-sips=1.20..1.92 | set=1.92..2.34 | return=2.34..3.30
+				ik_blend = _smoothstep(0.06, 0.32, t) * (1.0 - _smoothstep(2.44, 3.18, t))
+				sip_align = _trapezoid_beat(t - 0.94, 0.20, 0.88, 0.20)
+				if t >= 0.44 and t < 0.96:
+					var tr_env := _trapezoid_beat(t - 0.44, 0.10, 0.32, 0.10)
+					glass_swirl_roll = sin(t * 26.0) * 0.04 * tr_env
+				elif t >= 1.08 and t < 1.98:
+					var sip_env := _trapezoid_beat(t - 1.08, 0.14, 0.60, 0.16)
+					var micro := pow(maxf(0.0, sin((t - 1.10) * 2.8 * TAU)), 1.3)
+					glass_tilt = (0.16 + 0.28 * micro) * sip_env
+					glass_swirl_roll = sin(t * 26.0) * 0.03 * sip_env
+				if t >= 1.92 and t < 2.34:
+					set_blend = _smoothstep(1.92, 2.34, t)
 			"madame-foxy":
-				if t < 0.46:
-					ik_blend = _smoothstep(0.0, 0.20, t)
-				elif t < 1.24:
-					glass_swirl_roll = cos((t - 0.46) * 2.1 * TAU) * 0.14 * _trapezoid_beat(t - 0.46, 0.14, 0.50, 0.14)
-				elif t < 1.75:
-					glass_tilt = 0.06
-				elif t < 2.58:
-					var sip_env := _trapezoid_beat(t - 1.75, 0.22, 0.38, 0.23)
-					glass_tilt = 0.10 + 0.36 * sip_env
-				else:
-					ik_blend = 1.0 - _smoothstep(2.84, 3.26, t)
+				# grab=0.48 | swirl=0.48..1.28 | cheers=1.28..1.66 | sip=1.66..2.54 | set=2.54..2.94 | return=2.94..3.30
+				ik_blend = _smoothstep(0.06, 0.34, t) * (1.0 - _smoothstep(2.96, 3.26, t))
+				sip_align = _trapezoid_beat(t - 1.62, 0.22, 0.68, 0.22)
+				if t >= 0.48 and t < 1.28:
+					var sw_env := _trapezoid_beat(t - 0.48, 0.16, 0.48, 0.16)
+					glass_swirl_roll = cos((t - 0.48) * 2.0 * TAU) * 0.10 * sw_env
+				elif t >= 1.76 and t < 2.52:
+					var sip_env := _trapezoid_beat(t - 1.76, 0.20, 0.36, 0.20)
+					glass_tilt = 0.42 * sip_env
+				if t >= 2.50 and t < 2.94:
+					set_blend = _smoothstep(2.50, 2.94, t)
 			_:
-				if t < 0.56:
-					ik_blend = _smoothstep(0.0, 0.22, t)
-				elif t < 1.88:
-					var gulp_env := _trapezoid_beat(t - 0.70, 0.22, 0.72, 0.24)
-					glass_tilt = 0.56 * gulp_env
-				elif t < 2.28:
-					glass_tilt = 0.12 * (1.0 - _ease_in_out_cubic((t - 1.88) / 0.40))
-				else:
-					ik_blend = 1.0 - _smoothstep(2.74, 3.26, t)
+				# deadpan-shiba: grab=0.50 | lift=0.50..0.92 | knockback=0.92..1.82 | set=1.82..2.28 | return=2.28..3.30
+				ik_blend = _smoothstep(0.06, 0.34, t) * (1.0 - _smoothstep(2.38, 3.18, t))
+				sip_align = _trapezoid_beat(t - 0.62, 0.24, 1.04, 0.22)
+				if t >= 0.86 and t < 1.88:
+					var gulp_env := _trapezoid_beat(t - 0.86, 0.18, 0.60, 0.24)
+					glass_tilt = 0.48 * gulp_env
+				if t >= 1.84 and t < 2.28:
+					set_blend = _smoothstep(1.84, 2.28, t)
 
-		var char_fwd := root.global_transform.basis.z.normalized()
-		var char_right := root.global_transform.basis.x.normalized()
-		var glass_upright := Basis(char_right, Vector3.UP, char_fwd).orthonormalized()
-		var hand_grip_yaw := Basis(Vector3.UP, -0.68)
-		var tilt_world := Basis(char_right, -glass_tilt) * Basis(char_fwd, glass_swirl_roll)
+		# Smoothly blend glass orientation plane from character root -> live Head horizontal forward during sip (ZERO sideways spill!)
+		var eff_fwd := char_fwd.slerp(face_fwd, sip_align).normalized()
+		var eff_left := Vector3.UP.cross(eff_fwd).normalized()
+		var glass_upright := Basis(eff_left, Vector3.UP, eff_fwd).orthonormalized()
+		# Natural right-hand grip yaw: +0.24 rad at table -> +0.86..+1.00 rad at mouth so Hand_R +Y stays aligned with right forearm!
+		var sip_grip_yaw := 0.80 if cid == "deadpan-shiba" else 0.96
+		var grip_yaw := lerpf(grab_grip_yaw, sip_grip_yaw, sip_align)
+		var hand_grip_yaw := Basis(Vector3.UP, grip_yaw)
+		var tilt_world := Basis(eff_left, -glass_tilt) * Basis(eff_fwd, glass_swirl_roll)
 		var desired_glass_basis := (tilt_world * glass_upright * hand_grip_yaw).orthonormalized()
 
-		var p_piv_hand: Vector3 = DRINK_HAND_LOCAL_POS + (Vector3(-0.014, 0.014, 0.004) if cid == "don-porky" else Vector3.ZERO)
+		# Compute exact sip wrist target so actual whiskey_glass.glb rim (y=0.115 - 0.030 = 0.085, r=0.0445 at scale 1.0)
+		# meets lower lip/beak cleanly with subtle per-character snout/beak clearance (ZERO face penetration!)
 		var r_hand_skel := (skel_gbasis.inverse() * desired_glass_basis * _drink_hand_local_basis().inverse()).orthonormalized()
 		var r_tilt_upright_skel := (skel_gbasis.inverse() * (tilt_world * glass_upright)).orthonormalized()
-		var rim_in_upright := Vector3(0.0, 0.1028, -0.0490)
-		var sip_wr := mouth_skel - (r_hand_skel * p_piv_hand) - (r_tilt_upright_skel * rim_in_upright)
+		var rim_in_upright := Vector3(0.0, 0.085, -0.0445)
+		var snout_clear_z := 0.052 if cid == "deadpan-shiba" else (0.028 if cid == "clucky" else (0.016 if cid == "madame-foxy" else 0.012))
+		var snout_clear_y := -0.010 if cid == "deadpan-shiba" else (-0.008 if cid == "clucky" else (-0.004 if cid == "madame-foxy" else 0.0))
+		var mouth_clear_skel := mouth_skel + (skel_gbasis.inverse() * (eff_fwd * snout_clear_z + Vector3.UP * snout_clear_y))
+		var sip_wr := mouth_clear_skel - (r_hand_skel * p_piv_hand) - (r_tilt_upright_skel * rim_in_upright)
+		var to_sip_v := sip_wr - sh_live
+		if to_sip_v.length() > max_arm_reach:
+			sip_wr = sh_live + to_sip_v.normalized() * max_arm_reach
+		var fwd_arc_skel := skel_gbasis.inverse() * (eff_fwd * 0.040)
 
+		var just_attached := false
+		# Per-character continuous wrist choreography
 		var target_wr := rest_wr
 		match cid:
 			"don-porky":
-				# Boisterous high toast thrust forward -> huge gulping chug -> heavy table slam!
-				var toast_wr := Vector3(-0.18, maxf(rim_min_y + 0.27, head_gpos.y - 0.04), clampf(0.58 - seat_z_off, 0.42, 0.62))
-				if t < 0.48:
-					var s := _ease_in_out_cubic(t / 0.48)
-					target_wr = rest_wr.lerp(grab_wr, s) + Vector3(0.0, sin(s * PI) * 0.055, 0.0)
-				elif t < 0.95:
+				var toast_wr := Vector3(-0.24, maxf(rim_min_y + 0.24, head_gpos.y - 0.06), clampf(0.46 - seat_z_off, 0.34, 0.50))
+				if t < 0.50:
+					var s := _ease_in_out_cubic(t / 0.50)
+					target_wr = start_wr.lerp(grab_wr, s) + Vector3(0.0, sin(s * PI) * 0.045, 0.0)
+				elif t < 0.96:
 					if not bool(r.get("social_holding_glass", false)):
-						_attach_seat_glass_to_rig(r)
-					var s := _ease_out_back(clampf((t - 0.48) / 0.47, 0.0, 1.0), 1.24)
-					target_wr = grab_wr.lerp(toast_wr, clampf(s, 0.0, 1.08))
-				elif t < 1.98:
-					if not bool(r.get("social_holding_glass", false)):
-						_attach_seat_glass_to_rig(r)
-					var to_sip := _ease_in_out_cubic(clampf((t - 0.95) / 0.26, 0.0, 1.0))
-					target_wr = toast_wr.lerp(sip_wr, to_sip)
-				elif t < 2.34:
-					if not bool(r.get("social_holding_glass", false)):
-						_attach_seat_glass_to_rig(r)
-					var s := pow(clampf((t - 1.98) / 0.36, 0.0, 1.0), 2.2)
-					target_wr = sip_wr.lerp(grab_wr + Vector3(0.0, -0.015, 0.0), s)
-					if t >= 2.24 and not bool(r.get("social_ev1", false)):
-						r["social_ev1"] = true
-						screen_shake = maxf(screen_shake, 0.026)
-						trigger_table_jolt(0.42)
-						spawn_table_dust_puff(skel.global_transform * grab_wr, 0.85)
-				else:
-					if bool(r.get("social_holding_glass", false)):
-						_restore_seat_glass(seat_i)
-						r["social_holding_glass"] = false
-					var s := _ease_in_out_cubic(clampf((t - 2.34) / 0.70, 0.0, 1.0))
-					target_wr = grab_wr.lerp(rest_wr, s) + Vector3(0.0, sin(s * PI) * 0.040, 0.0)
-			"clucky":
-				# Nervous grab -> trembling hold during paranoid glances -> rapid trembling micro-sips -> hasty drop!
-				var nerv_wr := Vector3(-0.24, maxf(rim_min_y + 0.16, head_gpos.y - 0.18), clampf(0.45 - seat_z_off, 0.36, 0.54))
-				var tremor := Vector3(sin(t * 36.0), cos(t * 42.0), 0.0) * 0.012
-				if t < 0.40:
-					var s := _ease_in_out_cubic(t / 0.40)
-					target_wr = rest_wr.lerp(grab_wr, s) + Vector3(0.0, sin(s * PI) * 0.045, 0.0)
-				elif t < 0.90:
-					if not bool(r.get("social_holding_glass", false)):
-						_attach_seat_glass_to_rig(r)
-					var s := _ease_in_out_cubic(clampf((t - 0.40) / 0.28, 0.0, 1.0))
-					target_wr = grab_wr.lerp(nerv_wr, s) + tremor
-				elif t < 1.96:
-					if not bool(r.get("social_holding_glass", false)):
-						_attach_seat_glass_to_rig(r)
-					var micro := pow(maxf(0.0, sin((t - 0.90) * 3.0 * TAU)), 1.4)
-					target_wr = nerv_wr.lerp(sip_wr, 0.65 + 0.35 * micro) + tremor * 1.1
-				elif t < 2.28:
-					if not bool(r.get("social_holding_glass", false)):
-						_attach_seat_glass_to_rig(r)
-					var s := _ease_in_out_cubic((t - 1.96) / 0.32)
-					target_wr = sip_wr.lerp(grab_wr, s)
-					if t >= 2.20 and not bool(r.get("social_ev1", false)):
-						r["social_ev1"] = true
-						screen_shake = maxf(screen_shake, 0.012)
-				else:
-					if bool(r.get("social_holding_glass", false)):
-						_restore_seat_glass(seat_i)
-						r["social_holding_glass"] = false
-					var s := _ease_in_out_cubic(clampf((t - 2.28) / 0.68, 0.0, 1.0))
-					target_wr = grab_wr.lerp(rest_wr, s)
-			"madame-foxy":
-				# Slow hypnotic circular glass swirl -> poised elevated cheers -> delicate slow sip -> quiet set-down!
-				var swirl_wr := Vector3(-0.24, maxf(rim_min_y + 0.16, head_gpos.y - 0.17), clampf(0.46 - seat_z_off, 0.36, 0.56))
-				var cheers_wr := Vector3(-0.20, maxf(rim_min_y + 0.24, head_gpos.y - 0.09), clampf(0.54 - seat_z_off, 0.40, 0.60))
-				if t < 0.46:
-					var s := _ease_in_out_cubic(t / 0.46)
-					target_wr = rest_wr.lerp(grab_wr, s) + Vector3(0.0, sin(s * PI) * 0.04, 0.0)
+						just_attached = true
+					var s := _ease_in_out_cubic(clampf((t - 0.50) / 0.46, 0.0, 1.0))
+					target_wr = grab_wr.lerp(toast_wr, s) + Vector3(0.0, sin(s * PI) * 0.032, 0.0)
 				elif t < 1.24:
 					if not bool(r.get("social_holding_glass", false)):
-						_attach_seat_glass_to_rig(r)
-					var s := _ease_in_out_cubic(clampf((t - 0.46) / 0.28, 0.0, 1.0))
-					var sw_ang := (t - 0.46) * 2.1 * TAU
-					var sw_env := _trapezoid_beat(t - 0.46, 0.14, 0.50, 0.14)
-					target_wr = grab_wr.lerp(swirl_wr, s) + Vector3(cos(sw_ang) * 0.045, sin(sw_ang) * 0.014, sin(sw_ang) * 0.036) * sw_env
-				elif t < 1.75:
+						just_attached = true
+					var s := _ease_in_out_cubic(clampf((t - 0.96) / 0.28, 0.0, 1.0))
+					target_wr = toast_wr.lerp(sip_wr, s)
+				elif t < 1.88:
 					if not bool(r.get("social_holding_glass", false)):
-						_attach_seat_glass_to_rig(r)
-					var s := _ease_in_out_cubic((t - 1.24) / 0.51)
+						just_attached = true
+					target_wr = sip_wr
+				elif t < 2.04:
+					if not bool(r.get("social_holding_glass", false)):
+						just_attached = true
+					var s := _ease_in_out_cubic(clampf((t - 1.88) / 0.16, 0.0, 1.0))
+					var pull_wr := sip_wr.lerp(toast_wr, 0.35)
+					target_wr = sip_wr.lerp(pull_wr, s)
+				elif t < 2.42:
+					if not bool(r.get("social_holding_glass", false)):
+						just_attached = true
+					var s := _ease_in_out_cubic(clampf((t - 2.04) / 0.38, 0.0, 1.0))
+					var pull_wr := sip_wr.lerp(toast_wr, 0.35)
+					target_wr = pull_wr.lerp(grab_wr, s) + Vector3(0.0, sin(s * PI) * 0.020, 0.0)
+					if t >= 2.36 and not bool(r.get("social_ev1", false)):
+						r["social_ev1"] = true
+						screen_shake = maxf(screen_shake, 0.022)
+						trigger_table_jolt(0.36)
+						spawn_table_dust_puff(glass_home_w, 0.85)
+				else:
+					if bool(r.get("social_holding_glass", false)):
+						_restore_seat_glass(seat_i)
+						r["social_holding_glass"] = false
+					var s := _ease_in_out_cubic(clampf((t - 2.42) / 0.72, 0.0, 1.0))
+					target_wr = grab_wr.lerp(rest_wr, s) + Vector3(0.0, sin(s * PI) * 0.036, 0.0)
+			"clucky":
+				var nerv_wr := Vector3(-0.28, maxf(rim_min_y + 0.10, head_gpos.y - 0.23), clampf(0.44 - seat_z_off, 0.34, 0.50))
+				var tremor := Vector3(sin(t * 30.0), cos(t * 36.0), 0.0) * 0.006
+				if t < 0.44:
+					var s := _ease_in_out_cubic(t / 0.44)
+					target_wr = start_wr.lerp(grab_wr, s) + Vector3(0.0, sin(s * PI) * 0.040, 0.0)
+				elif t < 0.96:
+					if not bool(r.get("social_holding_glass", false)):
+						just_attached = true
+					var s := _ease_in_out_cubic(clampf((t - 0.44) / 0.34, 0.0, 1.0))
+					var tr_w := _trapezoid_beat(t - 0.44, 0.10, 0.32, 0.10)
+					target_wr = grab_wr.lerp(nerv_wr, s) + tremor * tr_w
+				elif t < 1.20:
+					if not bool(r.get("social_holding_glass", false)):
+						just_attached = true
+					var s := _ease_in_out_cubic(clampf((t - 0.96) / 0.24, 0.0, 1.0))
+					target_wr = nerv_wr.lerp(sip_wr, s) + fwd_arc_skel * sin(s * PI) * 0.6 + tremor * 0.6
+				elif t < 1.92:
+					if not bool(r.get("social_holding_glass", false)):
+						just_attached = true
+					var sip_env := _trapezoid_beat(t - 1.20, 0.08, 0.56, 0.08)
+					var micro := pow(maxf(0.0, sin((t - 1.20) * 2.8 * TAU)), 1.3)
+					# Gentle nervous micro-bob right near lips (continuous at both ends!)
+					target_wr = sip_wr.lerp(nerv_wr, (1.0 - micro) * 0.16 * sip_env) + tremor * 0.8 * sip_env
+				elif t < 2.34:
+					if not bool(r.get("social_holding_glass", false)):
+						just_attached = true
+					var s := _ease_in_out_cubic(clampf((t - 1.92) / 0.42, 0.0, 1.0))
+					target_wr = sip_wr.lerp(grab_wr, s) + Vector3(0.0, sin(s * PI) * 0.024, 0.0) + fwd_arc_skel * sin(s * PI) * 0.5
+					if t >= 2.28 and not bool(r.get("social_ev1", false)):
+						r["social_ev1"] = true
+						screen_shake = maxf(screen_shake, 0.010)
+				else:
+					if bool(r.get("social_holding_glass", false)):
+						_restore_seat_glass(seat_i)
+						r["social_holding_glass"] = false
+					var s := _ease_in_out_cubic(clampf((t - 2.34) / 0.72, 0.0, 1.0))
+					target_wr = grab_wr.lerp(rest_wr, s) + Vector3(0.0, sin(s * PI) * 0.032, 0.0)
+			"madame-foxy":
+				var swirl_wr := Vector3(-0.22, maxf(rim_min_y + 0.14, head_gpos.y - 0.14), clampf(0.38 - seat_z_off, 0.28, 0.44))
+				var cheers_wr := Vector3(-0.18, maxf(rim_min_y + 0.20, head_gpos.y - 0.07), clampf(0.42 - seat_z_off, 0.30, 0.46))
+				if t < 0.48:
+					var s := _ease_in_out_cubic(t / 0.48)
+					target_wr = start_wr.lerp(grab_wr, s) + Vector3(0.0, sin(s * PI) * 0.038, 0.0)
+				elif t < 1.28:
+					if not bool(r.get("social_holding_glass", false)):
+						just_attached = true
+					var s := _ease_in_out_cubic(clampf((t - 0.48) / 0.30, 0.0, 1.0))
+					var sw_ang := (t - 0.48) * 2.0 * TAU
+					var sw_env := _trapezoid_beat(t - 0.48, 0.16, 0.48, 0.16)
+					target_wr = grab_wr.lerp(swirl_wr, s) + Vector3(cos(sw_ang) * 0.032, sin(sw_ang) * 0.010, sin(sw_ang) * 0.024) * sw_env
+				elif t < 1.66:
+					if not bool(r.get("social_holding_glass", false)):
+						just_attached = true
+					var s := _ease_in_out_cubic(clampf((t - 1.28) / 0.38, 0.0, 1.0))
 					target_wr = swirl_wr.lerp(cheers_wr, s)
-				elif t < 2.58:
+				elif t < 2.54:
 					if not bool(r.get("social_holding_glass", false)):
-						_attach_seat_glass_to_rig(r)
-					var sip_env := _trapezoid_beat(t - 1.75, 0.24, 0.34, 0.25)
+						just_attached = true
+					var sip_env := _trapezoid_beat(t - 1.66, 0.22, 0.42, 0.24)
 					target_wr = cheers_wr.lerp(sip_wr, sip_env)
 				elif t < 2.94:
 					if not bool(r.get("social_holding_glass", false)):
-						_attach_seat_glass_to_rig(r)
-					var s := _ease_in_out_cubic((t - 2.58) / 0.36)
-					target_wr = cheers_wr.lerp(grab_wr, s)
+						just_attached = true
+					var s := _ease_in_out_cubic(clampf((t - 2.54) / 0.40, 0.0, 1.0))
+					target_wr = cheers_wr.lerp(grab_wr, s) + Vector3(0.0, sin(s * PI) * 0.020, 0.0)
 				else:
 					if bool(r.get("social_holding_glass", false)):
 						_restore_seat_glass(seat_i)
 						r["social_holding_glass"] = false
 					var s := _ease_in_out_cubic(clampf((t - 2.94) / 0.36, 0.0, 1.0))
-					target_wr = grab_wr.lerp(rest_wr, s)
+					target_wr = grab_wr.lerp(rest_wr, s) + Vector3(0.0, sin(s * PI) * 0.028, 0.0)
 			_:
-				# deadpan-shiba: Zero-enthusiasm straight lift -> flat single gulp -> dull heavy set-down!
-				if t < 0.56:
-					var s := _ease_in_out_cubic(t / 0.56)
-					target_wr = rest_wr.lerp(grab_wr, s) + Vector3(0.0, sin(s * PI) * 0.03, 0.0)
-				elif t < 1.88:
+				# deadpan-shiba: direct utilitarian lift -> crisp stoic knockback -> heavy set-down
+				if t < 0.50:
+					var s := _ease_in_out_cubic(t / 0.50)
+					target_wr = start_wr.lerp(grab_wr, s) + Vector3(0.0, sin(s * PI) * 0.030, 0.0)
+				elif t < 0.92:
 					if not bool(r.get("social_holding_glass", false)):
-						_attach_seat_glass_to_rig(r)
-					var s := _ease_in_out_cubic(clampf((t - 0.56) / 0.36, 0.0, 1.0))
-					target_wr = grab_wr.lerp(sip_wr, s)
+						just_attached = true
+					var s := _ease_in_out_cubic(clampf((t - 0.50) / 0.42, 0.0, 1.0))
+					target_wr = grab_wr.lerp(sip_wr, s) + Vector3(0.0, sin(s * PI) * 0.020, 0.0) + fwd_arc_skel * sin(s * PI)
+				elif t < 1.82:
+					if not bool(r.get("social_holding_glass", false)):
+						just_attached = true
+					target_wr = sip_wr
 				elif t < 2.28:
 					if not bool(r.get("social_holding_glass", false)):
-						_attach_seat_glass_to_rig(r)
-					var s := _ease_in_out_cubic((t - 1.88) / 0.40)
-					target_wr = sip_wr.lerp(grab_wr, s)
-					if t >= 2.20 and not bool(r.get("social_ev1", false)):
+						just_attached = true
+					var s := _ease_in_out_cubic(clampf((t - 1.82) / 0.46, 0.0, 1.0))
+					target_wr = sip_wr.lerp(grab_wr, s) + Vector3(0.0, sin(s * PI) * 0.020, 0.0) + fwd_arc_skel * sin(s * PI)
+					if t >= 2.22 and not bool(r.get("social_ev1", false)):
 						r["social_ev1"] = true
 						screen_shake = maxf(screen_shake, 0.012)
 				else:
 					if bool(r.get("social_holding_glass", false)):
 						_restore_seat_glass(seat_i)
 						r["social_holding_glass"] = false
-					var s := _ease_in_out_cubic(clampf((t - 2.28) / 0.68, 0.0, 1.0))
-					target_wr = grab_wr.lerp(rest_wr, s)
+					var s := _ease_in_out_cubic(clampf((t - 2.28) / 0.72, 0.0, 1.0))
+					target_wr = grab_wr.lerp(rest_wr, s) + Vector3(0.0, sin(s * PI) * 0.028, 0.0)
 
-		target_wr.y = maxf(target_wr.y, rim_min_y)
+		target_wr.y = maxf(target_wr.y, rim_drink_y)
+		# Height-adaptive elbow pole: keeps elbow cleanly ABOVE table rim (y>0.91m) when low (incl. Clucky's low shoulder!), hangs naturally when sipping!
+		var lift_f := _smoothstep(0.04, 0.26, target_wr.y - rim_drink_y)
+		var low_pole := Vector3(-0.84, 0.52, 0.18) if cid == "clucky" else Vector3(-0.94, 0.22, 0.16)
+		var high_pole := Vector3(-0.86, 0.04, 0.26) if cid == "clucky" else (Vector3(-0.74, -0.58, 0.22) if cid == "don-porky" else Vector3(-0.66, -0.66, 0.24))
+		var drink_pole := low_pole.lerp(high_pole, lift_f).normalized()
+
+		# Gentle wrist velocity guard to guarantee butter-smooth motion with zero 1-frame pops across phase transitions
+		var prev_wr_d: Vector3 = r.get("cur_wr_r_skel", target_wr)
+		if prev_wr_d.length_squared() > 0.001 and t > 0.001:
+			var sm_wr := prev_wr_d.lerp(target_wr, 1.0 - exp(-dt * 24.0))
+			target_wr = sm_wr
+		target_wr.y = maxf(target_wr.y, rim_drink_y)
 		r["last_rw_skel"] = target_wr
-		_solve_right_arm_ik(skel, bones, target_wr, 1.0 if has_legs else ik_blend, ik_pole)
+		r["cur_wr_r_skel"] = target_wr
+		_solve_right_arm_ik(skel, bones, target_wr, 1.0 if has_legs else ik_blend, drink_pole)
 		if has_legs:
 			_aim_hand_bone_blend_bases(skel, bones, "R", _palm_down_hand_local_basis(), seated_palm_down, _drink_hand_local_basis(), desired_glass_basis, ik_blend, 1.0)
 		else:
 			_aim_hand_bone_with_prop(skel, bones, _drink_hand_local_basis(), desired_glass_basis, ik_blend)
+
+		# Attach glass AFTER IK & Hand_R pose update for this frame so attach_local matches exact world position (0.000m attach jump!)
+		if just_attached:
+			_attach_seat_glass_to_rig(r)
+
+		# Smoothly bridge glass pickup/set-down inside drink_hand_pivot (ZERO teleport jump, ZERO tabletop dip!)
+		if bool(r.get("social_holding_glass", false)) and seat_glasses.has(seat_i):
+			var wg_held: Node3D = seat_glasses[seat_i]
+			var pivot_d: Node3D = r.get("drink_hand_pivot", null)
+			if is_instance_valid(wg_held) and pivot_d != null and wg_held.get_parent() == pivot_d:
+				var at_t := float(r.get("drink_attach_t", 0.0)) + (0.0 if just_attached else dt)
+				r["drink_attach_t"] = at_t
+				var at_u := _smoothstep(0.0, 0.36, at_t)
+				var at_pos: Vector3 = r.get("drink_attach_pos", wg_grip_pos)
+				var at_basis: Basis = r.get("drink_attach_basis", Basis.IDENTITY)
+				var cur_p := at_pos.lerp(wg_grip_pos, at_u)
+				var cur_q := at_basis.orthonormalized().get_rotation_quaternion().slerp(Quaternion.IDENTITY, at_u)
+				var h_idx_g: int = int(bones["Hand_R"]["idx"])
+				var live_piv_gxf := skel.global_transform * skel.get_bone_global_pose(h_idx_g) * pivot_d.transform
+				if set_blend > 0.001:
+					var home_local := live_piv_gxf.affine_inverse() * Transform3D(Basis.IDENTITY, glass_home_w)
+					cur_p = cur_p.lerp(home_local.origin, set_blend)
+					cur_q = cur_q.slerp(home_local.basis.orthonormalized().get_rotation_quaternion(), set_blend)
+				# Floor/tabletop safety clamp: glass bottom never sinks below TABLE_Y + 0.002!
+				var world_p := live_piv_gxf * cur_p
+				if world_p.y < TABLE_Y + 0.002:
+					var lift_w := Vector3(0.0, (TABLE_Y + 0.002) - world_p.y, 0.0)
+					cur_p += live_piv_gxf.basis.inverse() * lift_w
+				wg_held.position = cur_p
+				wg_held.basis = Basis(cur_q).orthonormalized()
+				wg_held.scale = Vector3.ONE
 
 		if u >= 1.0:
 			_cancel_ai_social(pid)
@@ -11029,6 +11112,28 @@ func _tick_ai_social_arm(pid: String, r: Dictionary, social_act: String, t: floa
 		if u >= 1.0:
 			_cancel_ai_social(pid)
 
+func _drink_reach_lean(cid: String, t: float) -> float:
+	match cid:
+		"don-porky":
+			return maxf(_trapezoid_beat(t - 0.04, 0.34, 0.16, 0.22), _trapezoid_beat(t - 2.06, 0.26, 0.16, 0.26))
+		"clucky":
+			return maxf(_trapezoid_beat(t - 0.02, 0.30, 0.16, 0.22), _trapezoid_beat(t - 1.96, 0.28, 0.16, 0.26))
+		"madame-foxy":
+			return maxf(_trapezoid_beat(t - 0.02, 0.34, 0.16, 0.22), _trapezoid_beat(t - 2.58, 0.26, 0.16, 0.22))
+		_:
+			return maxf(_trapezoid_beat(t - 0.04, 0.34, 0.16, 0.22), _trapezoid_beat(t - 1.90, 0.28, 0.16, 0.26))
+
+func _drink_sip_focus(cid: String, t: float) -> float:
+	match cid:
+		"don-porky":
+			return _trapezoid_beat(t - 0.72, 0.24, 1.08, 0.24)
+		"clucky":
+			return _trapezoid_beat(t - 0.80, 0.22, 0.96, 0.24)
+		"madame-foxy":
+			return _trapezoid_beat(t - 1.32, 0.26, 1.02, 0.24)
+		_:
+			return _trapezoid_beat(t - 0.24, 0.28, 1.48, 0.24)
+
 func _attach_seat_glass_to_rig(r: Dictionary) -> void:
 	var seat_i: int = int(r["seat"])
 	var pivot: Node3D = r.get("drink_hand_pivot", null)
@@ -11037,13 +11142,27 @@ func _attach_seat_glass_to_rig(r: Dictionary) -> void:
 	var wg: Node3D = seat_glasses[seat_i]
 	if not is_instance_valid(wg):
 		return
+	var prev_gxf := wg.global_transform
 	var par := wg.get_parent()
 	if par != null:
 		par.remove_child(wg)
 	pivot.add_child(wg)
 	Props3D._set_coaster_visible(wg, false)
-	wg.position = Vector3(0.0, -0.026, 0.0)
-	wg.rotation = Vector3.ZERO
-	wg.scale = Vector3(1.12, 1.12, 1.12)
+	var attach_pos := Vector3(0.0, -0.030, 0.0)
+	var attach_basis := Basis.IDENTITY
+	var skel: Skeleton3D = r.get("skel", null)
+	var bones: Dictionary = r.get("bones", {})
+	if skel != null and bones.has("Hand_R"):
+		var h_idx: int = int(bones["Hand_R"]["idx"])
+		var live_piv_gxf := skel.global_transform * skel.get_bone_global_pose(h_idx) * pivot.transform
+		var attach_local := live_piv_gxf.affine_inverse() * prev_gxf
+		attach_pos = attach_local.origin
+		attach_basis = attach_local.basis.orthonormalized()
+	wg.position = attach_pos
+	wg.basis = attach_basis
+	wg.scale = Vector3.ONE
 	wg.visible = true
+	r["drink_attach_pos"] = attach_pos
+	r["drink_attach_basis"] = attach_basis
+	r["drink_attach_t"] = 0.0
 	r["social_holding_glass"] = true
