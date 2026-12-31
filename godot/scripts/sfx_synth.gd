@@ -3,8 +3,8 @@ extends Node
 
 ## High-presence 44.1kHz Stereo Audio Manager for Crook's Bar.
 ## Loads studio-mastered CC0 recorded Foley (cards, casino chips, whiskey glass,
-## brass lighter, wood slams, revolver mechanics), authentic recorded animal vocalizations
-## for all 4 playable characters + Landlord Owl, and seamless 30s Noir Jazz lounge loop
+## brass lighter, wood slams, revolver mechanics), expressive comedic Chinese character
+## voice lines for all 4 playable characters + Landlord Owl, and seamless 30s Noir Jazz lounge loop
 ## from res://assets/audio/*.ogg. Zero robotic formant synth buzzers!
 
 const SAMPLE_RATE := 22050
@@ -256,7 +256,7 @@ func get_char_bark_key(char_id: String, kind: String) -> String:
 
 func play_char_bark(char_id: String, kind: String, vol_offset_db: float = -3.0) -> void:
 	var key := get_char_bark_key(char_id, kind)
-	play_varied(key, vol_offset_db, 0.04)
+	play_varied(key, vol_offset_db, 0.015)
 
 func play_char_bark_delayed(char_id: String, kind: String, delay_sec: float, vol_offset_db: float = -3.0) -> void:
 	if char_id.strip_edges().is_empty():
