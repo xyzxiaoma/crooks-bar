@@ -1,613 +1,601 @@
 class_name GuideOverlay
 extends Control
 
-## Single-Page 3-Second Tavern Cheat-Sheet Card (`酒馆法则`) for Crook's Bar.
-## - Compact centered Style C speakeasy poker card (`CARD_W x CARD_H`).
-## - Zero tabs, zero pagination dots, zero prev/next flipping, zero walls of text.
-## - Top section: 3-Step Core Loop horizontal flow with custom-drawn mini art &
-##   real 6-chamber RevolverCylinderControl.
-## - Bottom section: 2-row visual quick reference with vintage GuideGlyphControl
-##   medallions, real bespoke tarot cards (`card-peek.jpg`, `card-swap.jpg`), and
-##   tactile Cinzel keycaps.
+## Frameless Illustrated 3-Card Tavern Guide (`酒馆法则`) for Crook's Bar.
+## - Showcases 3 bespoke 1920s vintage ink-engraved illustrations (`guide-step-1-bid.jpg`,
+##   `guide-step-2-pass.jpg`, `guide-step-3-rent.jpg`) floating over a soft cinema scrim.
+## - Zero heavy boxy PowerPoint frame, zero empty voids, zero 4-page flipping, zero emojis.
+## - Compact bottom velvet legend strip with real `card-peek.jpg` / `card-swap.jpg` art,
+##   vintage GuideGlyphControl medallions, and tactile Cinzel keycaps.
 ## - Strictly in-bounds with zero clipping across 1280x720, 1600x900, and 1920x1080.
 
 signal close_requested
 signal ui_sfx(key: String)
 
 const PAGE_COUNT := 1
-const CARD_W := 860.0
-const CARD_H := 470.0
+const CARD_W := 960.0
+const CARD_H := 580.0
 const INK_OUTLINE := Color(0.055, 0.028, 0.022, 0.98)
 
-var _card_holder: Control
-var _card: PanelContainer
+const TEX_STEP_1 := "res://assets/ui/guide-step-1-bid.jpg"
+const TEX_STEP_2 := "res://assets/ui/guide-step-2-pass.jpg"
+const TEX_STEP_3 := "res://assets/ui/guide-step-3-rent.jpg"
+
+var _stage_panel: PanelContainer
 var _page_cards: Array[PanelContainer] = []
+var _story_cards: Array[PanelContainer] = []
 var _close_top_btn: Button
 var _cta_btn: Button
 var _current_page := 0
 var _fade_tw: Tween = null
 
 
-## Crisp Style C custom-drawn mini tabletop illustrations for Step 1 & Step 2.
-class _StepMiniArt extends Control:
-	var kind := "BID"
-
-	func _init(p_kind := "BID") -> void:
-		kind = p_kind
-		custom_minimum_size = Vector2(80, 42)
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-
-	func _draw() -> void:
-		var w := size.x
-		var h := size.y
-		var cx := w * 0.5
-		if kind == "BID":
-			# Warm lantern glow behind mystery black box
-			draw_circle(Vector2(cx, h * 0.54), 20.0, Color(0.92, 0.68, 0.24, 0.14))
-			draw_circle(Vector2(cx, h * 0.54), 13.0, Color(0.98, 0.80, 0.36, 0.18))
-
-			# Brass-banded black mystery box
-			var bx := Rect2(cx - 20.0, h * 0.44, 40.0, 21.0)
-			draw_rect(Rect2(bx.position + Vector2(1.5, 2.0), bx.size), Color(0.03, 0.015, 0.012, 0.85), true)
-			draw_rect(bx, Color(0.13, 0.095, 0.09, 1.0), true)
-			draw_rect(bx, INK_OUTLINE, false, 1.8)
-			draw_rect(bx.grow(-1.8), CrooksTheme.BRASS_GOLD, false, 1.1)
-
-			# Mini brass lock clasp
-			var lock_r := Rect2(cx - 4.0, bx.position.y + 5.5, 8.0, 9.0)
-			draw_rect(lock_r, CrooksTheme.BRASS_GOLD, true)
-			draw_rect(lock_r, INK_OUTLINE, false, 1.2)
-			draw_circle(Vector2(cx, lock_r.position.y + 3.6), 1.4, INK_OUTLINE)
-
-			# Cracked-open angled lid + secret gold rays
-			var lid_pts := PackedVector2Array([
-				Vector2(bx.position.x - 1.5, bx.position.y - 1.0),
-				Vector2(bx.end.x + 2.0, bx.position.y - 8.5),
-				Vector2(bx.end.x + 0.8, bx.position.y - 3.2),
-				Vector2(bx.position.x - 0.8, bx.position.y + 1.5),
-			])
-			draw_colored_polygon(lid_pts, Color(0.24, 0.16, 0.12, 1.0))
-			draw_polyline(lid_pts + PackedVector2Array([lid_pts[0]]), CrooksTheme.BRASS_HOT, 1.4, true)
-
-			for ray in [
-				[Vector2(cx - 8.0, bx.position.y - 5.0), Vector2(cx - 13.0, bx.position.y - 14.0)],
-				[Vector2(cx, bx.position.y - 6.5), Vector2(cx, bx.position.y - 16.0)],
-				[Vector2(cx + 8.5, bx.position.y - 7.5), Vector2(cx + 14.0, bx.position.y - 15.5)],
-			]:
-				draw_line(ray[0], ray[1], CrooksTheme.BRASS_HOT, 1.6, true)
-		else:
-			# Step 2: Buy emerald lane / Pass -$50 stepped nodes / Bounce-back crimson arrow
-			var y_buy := h * 0.20
-			var y_pass := h * 0.52
-			var y_back := h * 0.82
-			var x_l := 10.0
-			var x_r := w - 10.0
-
-			# Emerald BUY branch
-			draw_line(Vector2(x_l, y_buy), Vector2(x_r - 5.0, y_buy), CrooksTheme.FELT_SAFE, 2.0, true)
-			draw_colored_polygon(PackedVector2Array([
-				Vector2(x_r, y_buy),
-				Vector2(x_r - 7.0, y_buy - 4.0),
-				Vector2(x_r - 7.0, y_buy + 4.0),
-			]), CrooksTheme.FELT_SAFE)
-			draw_circle(Vector2(x_l + 2.0, y_buy), 3.6, CrooksTheme.FELT_SAFE)
-			draw_arc(Vector2(x_l + 2.0, y_buy), 3.6, 0.0, TAU, 16, INK_OUTLINE, 1.2, true)
-
-			# Brass PASS stepped chain
-			draw_line(Vector2(x_l + 2.0, y_pass), Vector2(x_r - 4.0, y_pass), CrooksTheme.BRASS_GOLD, 1.8, true)
-			for nx in [x_l + 2.0, cx, x_r - 4.0]:
-				draw_circle(Vector2(nx, y_pass), 4.6, Color(0.14, 0.10, 0.09, 1.0))
-				draw_arc(Vector2(nx, y_pass), 4.6, 0.0, TAU, 16, CrooksTheme.BRASS_HOT, 1.4, true)
-				draw_circle(Vector2(nx, y_pass), 1.8, CrooksTheme.BRASS_GOLD)
-
-			# Crimson BOUNCEBACK return to merchant
-			draw_line(Vector2(x_r - 4.0, y_pass + 5.0), Vector2(x_r - 4.0, y_back), CrooksTheme.BLOOD_DANGER, 1.6, true)
-			draw_line(Vector2(x_r - 4.0, y_back), Vector2(x_l + 5.0, y_back), CrooksTheme.BLOOD_DANGER, 2.0, true)
-			draw_colored_polygon(PackedVector2Array([
-				Vector2(x_l - 1.0, y_back),
-				Vector2(x_l + 6.5, y_back - 4.0),
-				Vector2(x_l + 6.5, y_back + 4.0),
-			]), CrooksTheme.BLOOD_DANGER)
-
-
-## Clean etched brass flow chevron connecting the 3 core-loop steps.
-class _FlowChevron extends Control:
-	func _init() -> void:
-		custom_minimum_size = Vector2(18, 28)
-		size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-
-	func _draw() -> void:
-		var cx := size.x * 0.5
-		var cy := size.y * 0.5
-		var dim := Color(CrooksTheme.BRASS_DIM.r, CrooksTheme.BRASS_DIM.g, CrooksTheme.BRASS_DIM.b, 0.65)
-		var hi := Color(CrooksTheme.BRASS_HOT.r, CrooksTheme.BRASS_HOT.g, CrooksTheme.BRASS_HOT.b, 0.92)
-		# Back subtle chevron
-		draw_polyline(PackedVector2Array([
-			Vector2(cx - 6.0, cy - 6.5),
-			Vector2(cx - 0.5, cy),
-			Vector2(cx - 6.0, cy + 6.5),
-		]), dim, 1.8, true)
-		# Front bright brass chevron
-		draw_polyline(PackedVector2Array([
-			Vector2(cx - 0.5, cy - 7.5),
-			Vector2(cx + 6.0, cy),
-			Vector2(cx - 0.5, cy + 7.5),
-		]), hi, 2.2, true)
-
-
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	visible = false
-	theme = CrooksTheme.get_theme()
 	_build_ui()
 
 
-func _make_header_title(text: String, font_size: int, col: Color = CrooksTheme.BRASS_HOT) -> Label:
-	var l := Label.new()
-	l.text = text
-	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	l.add_theme_font_override("font", CrooksTheme.zh_black())
-	l.add_theme_font_size_override("font_size", font_size)
-	l.add_theme_color_override("font_color", col)
-	l.add_theme_color_override("font_outline_color", INK_OUTLINE)
-	l.add_theme_constant_override("outline_size", 2)
-	l.add_theme_color_override("font_shadow_color", Color(0.03, 0.015, 0.01, 0.90))
-	l.add_theme_constant_override("shadow_offset_x", 1)
-	l.add_theme_constant_override("shadow_offset_y", 2)
-	return l
-
-
 func _build_ui() -> void:
-	# Soft dark tabletop scrim blocking background input
+	# Soft cinema scrim letting the candlelit 3D tavern glow gently around the edges (NO heavy outer box!)
 	var scrim := ColorRect.new()
 	scrim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	scrim.color = Color(CrooksTheme.INK_DEEP.r, CrooksTheme.INK_DEEP.g, CrooksTheme.INK_DEEP.b, 0.86)
+	scrim.color = Color(0.032, 0.018, 0.013, 0.86)
 	scrim.mouse_filter = Control.MOUSE_FILTER_STOP
+	scrim.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton and ev.pressed and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+			ui_sfx.emit("back")
+			close_requested.emit()
+	)
 	add_child(scrim)
 
-	var center_veil := CrooksTheme.make_velvet_radial_scrim(CrooksTheme.INK_DEEP, 0.42)
-	center_veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	center_veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(center_veil)
+	# Top-right unobtrusive close pill
+	_close_top_btn = _make_ghost_close_button("关闭  [ESC]")
+	_close_top_btn.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	_close_top_btn.offset_left = -152
+	_close_top_btn.offset_right = -24
+	_close_top_btn.offset_top = 20
+	_close_top_btn.offset_bottom = 54
+	_close_top_btn.pressed.connect(func() -> void:
+		ui_sfx.emit("back")
+		close_requested.emit()
+	)
+	add_child(_close_top_btn)
 
+	# Centered frameless stage container (transparent PanelContainer preserves _page_cards[0] contract)
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(center)
 
-	# Non-layouting holder so open/close vertical slide never fights CenterContainer
-	_card_holder = Control.new()
-	_card_holder.custom_minimum_size = Vector2(CARD_W, CARD_H)
-	_card_holder.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_card_holder.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_card_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	center.add_child(_card_holder)
+	_stage_panel = PanelContainer.new()
+	_stage_panel.custom_minimum_size = Vector2(CARD_W, 0)
+	_stage_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_stage_panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_stage_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var empty_sb := StyleBoxEmpty.new()
+	empty_sb.content_margin_left = 8
+	empty_sb.content_margin_right = 8
+	empty_sb.content_margin_top = 4
+	empty_sb.content_margin_bottom = 4
+	_stage_panel.add_theme_stylebox_override("panel", empty_sb)
+	center.add_child(_stage_panel)
+	_page_cards = [_stage_panel]
 
-	_card = PanelContainer.new()
-	_card.position = Vector2.ZERO
-	_card.size = Vector2(CARD_W, CARD_H)
-	_card.custom_minimum_size = Vector2(CARD_W, CARD_H)
-	_card.clip_contents = true
-	_card.mouse_filter = Control.MOUSE_FILTER_STOP
-	_card.add_theme_stylebox_override("panel", CrooksTheme.make_poker_velvet_style(22.0, 12.0, false))
-	CrooksTheme.attach_poker_frame(_card, CrooksTheme.BRASS_GOLD)
-	_card_holder.add_child(_card)
+	var root_col := VBoxContainer.new()
+	root_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	root_col.add_theme_constant_override("separation", 10)
+	root_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_stage_panel.add_child(root_col)
 
-	_page_cards.clear()
-	_page_cards.append(_card)
+	# 1. Frameless Art-Deco Title Banner
+	root_col.add_child(_build_header())
 
-	var root_v := VBoxContainer.new()
-	root_v.alignment = BoxContainer.ALIGNMENT_BEGIN
-	root_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	root_v.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	root_v.add_theme_constant_override("separation", 6)
-	root_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_card.add_child(root_v)
+	# 2. Three Bespoke Illustrated Story Cards
+	var cards_row := HBoxContainer.new()
+	cards_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	cards_row.add_theme_constant_override("separation", 20)
+	cards_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root_col.add_child(cards_row)
 
-	# 1. Clean Header: Title + 1-line Tagline + Top-Right Close Button
-	root_v.add_child(_build_header())
+	var c1 := _build_story_card(
+		"01",
+		"坐庄叫价",
+		"掌柜暗看黑箱，\n高价坑人或低价诱敌",
+		TEX_STEP_1,
+		CrooksTheme.BRASS_GOLD
+	)
+	var c2 := _build_story_card(
+		"02",
+		"买盒或过牌",
+		"买下开盒，跳过降 $50；\n全员过牌退回掌柜",
+		TEX_STEP_2,
+		CrooksTheme.FELT_SAFE
+	)
+	var c3 := _build_story_card(
+		"03",
+		"开盒与交租",
+		"踩雷或交不起房租，\n立刻扣动左轮扳机",
+		TEX_STEP_3,
+		CrooksTheme.BLOOD_DANGER
+	)
+	cards_row.add_child(c1)
+	cards_row.add_child(c2)
+	cards_row.add_child(c3)
+	_story_cards = [c1, c2, c3]
 
-	var top_rule := CrooksTheme.make_fading_rule(CrooksTheme.BRASS_GOLD, CARD_W - 72.0, 1.5, true, true, 0.72)
-	top_rule.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	root_v.add_child(top_rule)
+	# 3. Single Sleek Velvet Quick-Reference Strip (zero nested boxes!)
+	root_col.add_child(_build_quick_strip())
 
-	# 2. Top Section: 3-Step Core Loop (Horizontal 3-Column Flow)
-	root_v.add_child(_build_core_loop_row())
-
-	var mid_rule := CrooksTheme.make_fading_rule(CrooksTheme.BRASS_DIM, CARD_W - 72.0, 1.0, true, true, 0.55)
-	mid_rule.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	root_v.add_child(mid_rule)
-
-	# 3. Bottom Section: Compact 2-Row Visual Quick Reference
-	var ref_v := VBoxContainer.new()
-	ref_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ref_v.add_theme_constant_override("separation", 6)
-	ref_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ref_v.add_child(_build_box_items_row())
-	ref_v.add_child(_build_cheats_and_keys_row())
-	root_v.add_child(ref_v)
-
-	# 4. Single Bottom Primary CTA
+	# 4. Primary CTA Button
 	var cta_row := HBoxContainer.new()
 	cta_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	cta_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_cta_btn = CrooksTheme.make_primary_brass_cta("知道了 [SPACE]", Vector2(224, 38))
-	_cta_btn.add_theme_font_size_override("font_size", 15)
-	_cta_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_cta_btn.pressed.connect(func() -> void: close_requested.emit())
-	cta_row.add_child(_cta_btn)
-	root_v.add_child(cta_row)
+	root_col.add_child(cta_row)
 
-	_wire_focus()
-
-
-func _build_header() -> HBoxContainer:
-	var header := HBoxContainer.new()
-	header.alignment = BoxContainer.ALIGNMENT_BEGIN
-	header.add_theme_constant_override("separation", 12)
-	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
-
-	var title_lbl := _make_header_title("酒馆法则", 19, CrooksTheme.BRASS_HOT)
-	title_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	header.add_child(title_lbl)
-
-	var vbar := ColorRect.new()
-	vbar.custom_minimum_size = Vector2(2, 16)
-	vbar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	vbar.color = Color(CrooksTheme.BRASS_DIM.r, CrooksTheme.BRASS_DIM.g, CrooksTheme.BRASS_DIM.b, 0.78)
-	vbar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	header.add_child(vbar)
-
-	var tagline := CrooksTheme.make_label("每夜 3 轮 · 赚够房租活下来", 12, CrooksTheme.ASH_MUTED, false, false)
-	tagline.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	header.add_child(tagline)
-
-	var sp := Control.new()
-	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	header.add_child(sp)
-
-	_close_top_btn = CrooksTheme.make_ghost_button("关闭 [ESC]", 12, Vector2(108, 30), CrooksTheme.BRASS_GOLD)
-	_close_top_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_close_top_btn.pressed.connect(func() -> void: close_requested.emit())
-	header.add_child(_close_top_btn)
-
-	return header
-
-
-func _build_core_loop_row() -> HBoxContainer:
-	var row := HBoxContainer.new()
-	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	row.add_theme_constant_override("separation", 6)
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-
-	var cyl := RevolverCylinderControl.new()
-	cyl.custom_minimum_size = Vector2(42, 42)
-	cyl.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	cyl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	cyl.total_chambers = 6
-	cyl.shots_fired = 1
-
-	row.add_child(_make_step_card(
-		"1. 坐庄定价",
-		"掌柜暗看黑箱，\n定高价坑人或低价诱敌",
-		CrooksTheme.BRASS_HOT,
-		_StepMiniArt.new("BID")
-	))
-	row.add_child(_FlowChevron.new())
-	row.add_child(_make_step_card(
-		"2. 买盒或过牌",
-		"买家可买下开盒，\n过牌降 $50；全过退回掌柜",
-		CrooksTheme.BRASS_GOLD,
-		_StepMiniArt.new("PASS")
-	))
-	row.add_child(_FlowChevron.new())
-	row.add_child(_make_step_card(
-		"3. 开盒与交租",
-		"踩雷或交不起房租，\n立刻扣动左轮扳机",
-		CrooksTheme.BLOOD_DANGER,
-		cyl
-	))
-	return row
-
-
-func _make_step_card(title_txt: String, desc_txt: String, accent: Color, icon_ctrl: Control) -> PanelContainer:
-	var p := PanelContainer.new()
-	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	p.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(
-		lerpf(0.105, accent.r, 0.11),
-		lerpf(0.072, accent.g, 0.07),
-		lerpf(0.078, accent.b, 0.07),
-		0.94
+	_cta_btn = _make_cta_button("知道了  [SPACE]")
+	_cta_btn.pressed.connect(func() -> void:
+		ui_sfx.emit("confirm")
+		close_requested.emit()
 	)
-	sb.border_color = Color(accent.r, accent.g, accent.b, 0.56)
-	sb.border_width_top = 3
-	sb.border_width_left = 1
-	sb.border_width_right = 1
-	sb.border_width_bottom = 2
-	sb.set_corner_radius_all(6)
-	sb.content_margin_left = 10.0
-	sb.content_margin_right = 10.0
-	sb.content_margin_top = 7.0
-	sb.content_margin_bottom = 7.0
-	p.add_theme_stylebox_override("panel", sb)
+	cta_row.add_child(_cta_btn)
+
+
+func _build_header() -> Control:
+	var title_row := HBoxContainer.new()
+	title_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	title_row.add_theme_constant_override("separation", 16)
+	title_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	var left_rule := CrooksTheme.make_fading_rule(CrooksTheme.BRASS_GOLD, 140.0, 1.5, true, false, 0.70)
+	left_rule.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	title_row.add_child(left_rule)
+
+	var title := CrooksTheme.make_label("酒馆法则", 22, CrooksTheme.BRASS_HOT, false, true)
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	title.add_theme_constant_override("shadow_offset_x", 0)
+	title.add_theme_constant_override("shadow_offset_y", 2)
+	title_row.add_child(title)
+
+	var dot := CrooksTheme.make_label("·", 16, CrooksTheme.BRASS_DIM, false, true)
+	dot.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	title_row.add_child(dot)
+
+	var sub := CrooksTheme.make_label("每夜 3 轮，赚够房租活下来", 13, CrooksTheme.ASH_MUTED, false, true)
+	sub.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	title_row.add_child(sub)
+
+	var right_rule := CrooksTheme.make_fading_rule(CrooksTheme.BRASS_GOLD, 140.0, 1.5, false, true, 0.70)
+	right_rule.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	title_row.add_child(right_rule)
+
+	return title_row
+
+
+func _build_story_card(step_num: String, title_text: String, desc_text: String, tex_path: String, accent: Color) -> PanelContainer:
+	var card := PanelContainer.new()
+	card.custom_minimum_size = Vector2(292, 276)
+	card.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	card.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	card.mouse_filter = Control.MOUSE_FILTER_PASS
+	card.clip_children = CanvasItem.CLIP_CHILDREN_DISABLED
+
+	var normal_sb := _make_story_card_style(accent, false)
+	var hover_sb := _make_story_card_style(accent, true)
+	card.add_theme_stylebox_override("panel", normal_sb)
 
 	var v := VBoxContainer.new()
-	v.alignment = BoxContainer.ALIGNMENT_CENTER
-	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	v.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_theme_constant_override("separation", 0)
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	p.add_child(v)
+	card.add_child(v)
 
-	var icon_wrap := CenterContainer.new()
-	icon_wrap.custom_minimum_size = Vector2(0, 44)
-	icon_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	icon_wrap.add_child(icon_ctrl)
-	v.add_child(icon_wrap)
-
-	var t_lbl := CrooksTheme.make_label(title_txt, 13, accent, false, true)
-	t_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(t_lbl)
-
-	var d_lbl := CrooksTheme.make_label(desc_txt, 12, CrooksTheme.PARCHMENT, false, false)
-	d_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	d_lbl.add_theme_constant_override("line_spacing", -4)
-	v.add_child(d_lbl)
-
-	return p
-
-
-func _build_box_items_row() -> HBoxContainer:
-	var row := HBoxContainer.new()
-	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_theme_constant_override("separation", 8)
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-
-	var tag_lbl := CrooksTheme.make_label("盒内 4 种货", 12, CrooksTheme.BRASS_GOLD, false, true)
-	tag_lbl.custom_minimum_size = Vector2(76, 0)
-	tag_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	row.add_child(tag_lbl)
-
-	var items := [
-		{"glyph": "GOLD", "name": "纯金", "desc": "赚差价", "col": CrooksTheme.BRASS_HOT},
-		{"glyph": "BOMB", "name": "炸弹", "desc": "扣扳机", "col": CrooksTheme.BLOOD_DANGER},
-		{"glyph": "SNIPE", "name": "借刀", "desc": "指人开枪", "col": CrooksTheme.BRASS_GOLD},
-		{"glyph": "ROBIN_HOOD", "name": "劫富", "desc": "换首富钱", "col": CrooksTheme.FELT_SAFE},
-	]
-	for item in items:
-		row.add_child(_make_item_pill(item["glyph"], item["name"], item["desc"], item["col"]))
-	return row
-
-
-func _make_item_pill(glyph_id: String, name_txt: String, desc_txt: String, accent: Color) -> PanelContainer:
-	var p := PanelContainer.new()
-	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	p.custom_minimum_size = Vector2(0, 40)
-	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.115, 0.082, 0.086, 0.94)
-	sb.border_color = Color(accent.r, accent.g, accent.b, 0.52)
-	sb.border_width_left = 3
-	sb.border_width_top = 1
-	sb.border_width_right = 1
-	sb.border_width_bottom = 2
-	sb.set_corner_radius_all(5)
-	sb.content_margin_left = 8.0
-	sb.content_margin_right = 8.0
-	sb.content_margin_top = 3.0
-	sb.content_margin_bottom = 3.0
-	p.add_theme_stylebox_override("panel", sb)
-
-	var h := HBoxContainer.new()
-	h.alignment = BoxContainer.ALIGNMENT_CENTER
-	h.add_theme_constant_override("separation", 6)
-	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	p.add_child(h)
-
-	var glyph := GuideGlyphControl.new(glyph_id, accent)
-	glyph.custom_minimum_size = Vector2(26, 26)
-	glyph.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	h.add_child(glyph)
-
-	var n_lbl := CrooksTheme.make_label(name_txt, 12, accent, false, true)
-	n_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	h.add_child(n_lbl)
-
-	var d_lbl := CrooksTheme.make_label(desc_txt, 11, CrooksTheme.PARCHMENT, false, false)
-	d_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	h.add_child(d_lbl)
-
-	return p
-
-
-func _build_cheats_and_keys_row() -> PanelContainer:
-	var strip := PanelContainer.new()
-	strip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.085, 0.058, 0.064, 0.92)
-	sb.border_color = Color(CrooksTheme.BRASS_DIM.r, CrooksTheme.BRASS_DIM.g, CrooksTheme.BRASS_DIM.b, 0.55)
-	sb.set_border_width_all(1)
-	sb.border_width_bottom = 2
-	sb.set_corner_radius_all(6)
-	sb.content_margin_left = 10.0
-	sb.content_margin_right = 10.0
-	sb.content_margin_top = 5.0
-	sb.content_margin_bottom = 5.0
-	strip.add_theme_stylebox_override("panel", sb)
-
-	var h := HBoxContainer.new()
-	h.alignment = BoxContainer.ALIGNMENT_CENTER
-	h.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	h.add_theme_constant_override("separation", 12)
-	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	strip.add_child(h)
-
-	# Left: Real bespoke mini tarot cheat cards (single-line compact items)
-	var cheats_row := HBoxContainer.new()
-	cheats_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	cheats_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cheats_row.add_theme_constant_override("separation", 16)
-	cheats_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	cheats_row.add_child(_make_mini_cheat_card(CrooksTheme.TEX_CARD_PEEK, "F", "偷窥", "暗看盒内", CrooksTheme.BRASS_HOT))
-	cheats_row.add_child(_make_mini_cheat_card(CrooksTheme.TEX_CARD_SWAP, "R", "掉包", "暗换炸弹", CrooksTheme.BLOOD_DANGER))
-	h.add_child(cheats_row)
-
-	var vdiv := CrooksTheme.make_vertical_fading_rule(CrooksTheme.BRASS_DIM, 0.48)
-	vdiv.custom_minimum_size = Vector2(2, 32)
-	vdiv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	h.add_child(vdiv)
-
-	# Right: Quick tabletop controls
-	var keys_row := HBoxContainer.new()
-	keys_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	keys_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	keys_row.add_theme_constant_override("separation", 14)
-	keys_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	keys_row.add_child(_make_shortcut_chip("1-5", "表情", CrooksTheme.BRASS_GOLD))
-	keys_row.add_child(_make_shortcut_chip("M", "麦克风", CrooksTheme.FELT_SAFE))
-	keys_row.add_child(_make_shortcut_chip("TAB", "战况", CrooksTheme.BRASS_GOLD))
-	h.add_child(keys_row)
-
-	return strip
-
-
-func _make_mini_keycap(key_txt: String, accent: Color) -> PanelContainer:
-	var cap := PanelContainer.new()
-	cap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var sb := CrooksTheme.make_keycap_style(accent, false)
-	sb.content_margin_left = 6.0
-	sb.content_margin_right = 6.0
-	sb.content_margin_top = 2.0
-	sb.content_margin_bottom = 3.0
-	cap.add_theme_stylebox_override("panel", sb)
-
-	var kl := CrooksTheme.make_label(key_txt, 11, CrooksTheme.BRASS_HOT, true, true)
-	kl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	kl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	cap.add_child(kl)
-	return cap
-
-
-func _make_mini_cheat_card(tex_path: String, key_txt: String, title_txt: String, desc_txt: String, accent: Color) -> HBoxContainer:
-	var h := HBoxContainer.new()
-	h.alignment = BoxContainer.ALIGNMENT_CENTER
-	h.add_theme_constant_override("separation", 6)
-	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
-
-	var fr := PanelContainer.new()
-	fr.custom_minimum_size = Vector2(30, 42)
-	fr.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	fr.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var fsb := StyleBoxFlat.new()
-	fsb.bg_color = CrooksTheme.INK_DEEP
-	fsb.border_color = accent
-	fsb.set_border_width_all(2)
-	fsb.set_corner_radius_all(4)
-	fsb.set_content_margin_all(1)
-	fr.add_theme_stylebox_override("panel", fsb)
+	# Full-bleed top illustration window (288 x 176 -> lush 1920s speakeasy painting fills 64% of card!)
+	var art_wrap := Control.new()
+	art_wrap.custom_minimum_size = Vector2(288, 176)
+	art_wrap.clip_contents = true
+	art_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(art_wrap)
 
 	var art := TextureRect.new()
+	art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	art.texture = CrooksTheme.load_tex(tex_path)
 	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	fr.add_child(art)
-	h.add_child(fr)
+	art_wrap.add_child(art)
 
-	h.add_child(_make_mini_keycap(key_txt, accent))
+	# Smooth dark mahogany gradient melting bottom edge of artwork into nameplate
+	var fade_tex := GradientTexture2D.new()
+	fade_tex.width = 4
+	fade_tex.height = 64
+	fade_tex.fill_from = Vector2(0.5, 0.0)
+	fade_tex.fill_to = Vector2(0.5, 1.0)
+	var grad := Gradient.new()
+	grad.offsets = PackedFloat32Array([0.0, 0.45, 1.0])
+	grad.colors = PackedColorArray([
+		Color(0.085, 0.048, 0.036, 0.0),
+		Color(0.085, 0.048, 0.036, 0.42),
+		Color(0.092, 0.052, 0.040, 0.98),
+	])
+	fade_tex.gradient = grad
+	var art_fade := TextureRect.new()
+	art_fade.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	art_fade.offset_top = -54
+	art_fade.texture = fade_tex
+	art_fade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	art_fade.stretch_mode = TextureRect.STRETCH_SCALE
+	art_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	art_wrap.add_child(art_fade)
 
-	var t_lbl := CrooksTheme.make_label(title_txt, 12, accent, false, true)
-	t_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	h.add_child(t_lbl)
+	# Tactile Cinzel step-number brass seal pinned cleanly at top-left of illustration
+	var seal := PanelContainer.new()
+	seal.position = Vector2(10, 10)
+	seal.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var seal_sb := StyleBoxFlat.new()
+	seal_sb.bg_color = Color(0.065, 0.036, 0.028, 0.90)
+	seal_sb.border_color = Color(accent.r, accent.g, accent.b, 0.92)
+	seal_sb.set_border_width_all(1)
+	seal_sb.set_corner_radius_all(4)
+	seal_sb.content_margin_left = 8
+	seal_sb.content_margin_right = 8
+	seal_sb.content_margin_top = 2
+	seal_sb.content_margin_bottom = 2
+	seal.add_theme_stylebox_override("panel", seal_sb)
+	var num_lbl := CrooksTheme.make_label(step_num, 13, CrooksTheme.BRASS_HOT if accent != CrooksTheme.BLOOD_DANGER else CrooksTheme.BLOOD_DANGER, true, true)
+	seal.add_child(num_lbl)
+	art_wrap.add_child(seal)
 
-	var d_lbl := CrooksTheme.make_label(desc_txt, 11, CrooksTheme.ASH_MUTED, false, false)
-	d_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	h.add_child(d_lbl)
+	# Thin gilded separator rule between artwork and nameplate
+	var rule := ColorRect.new()
+	rule.custom_minimum_size = Vector2(0, 1)
+	rule.color = Color(accent.r, accent.g, accent.b, 0.42)
+	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(rule)
+
+	# Bottom engraved dark-mahogany nameplate (compact, tight vertical rhythm, ZERO void!)
+	var plate := PanelContainer.new()
+	plate.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var plate_sb := StyleBoxFlat.new()
+	plate_sb.bg_color = Color(0.095, 0.054, 0.042, 0.98)
+	plate_sb.corner_radius_bottom_left = 6
+	plate_sb.corner_radius_bottom_right = 6
+	plate_sb.content_margin_left = 12
+	plate_sb.content_margin_right = 12
+	plate_sb.content_margin_top = 4
+	plate_sb.content_margin_bottom = 6
+	plate.add_theme_stylebox_override("panel", plate_sb)
+	v.add_child(plate)
+
+	var pv := VBoxContainer.new()
+	pv.alignment = BoxContainer.ALIGNMENT_CENTER
+	pv.add_theme_constant_override("separation", 0)
+	pv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	plate.add_child(pv)
+
+	var tcol := CrooksTheme.BLOOD_DANGER if accent == CrooksTheme.BLOOD_DANGER else (CrooksTheme.FELT_SAFE if accent == CrooksTheme.FELT_SAFE else CrooksTheme.BRASS_HOT)
+	var tlbl := CrooksTheme.make_label(title_text, 15, tcol, false, true)
+	tlbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	pv.add_child(tlbl)
+
+	var dlbl := CrooksTheme.make_label(desc_text, 12, CrooksTheme.PARCHMENT, false, true)
+	dlbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	dlbl.add_theme_constant_override("line_spacing", -6)
+	pv.add_child(dlbl)
+
+	# Subtle tactile hover lift + brass rim glow
+	card.mouse_entered.connect(func() -> void:
+		card.add_theme_stylebox_override("panel", hover_sb)
+		card.pivot_offset = card.size * 0.5
+		if is_inside_tree():
+			var tw := card.create_tween()
+			tw.tween_property(card, "scale", Vector2(1.022, 1.022), 0.14).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		ui_sfx.emit("hover")
+	)
+	card.mouse_exited.connect(func() -> void:
+		card.add_theme_stylebox_override("panel", normal_sb)
+		if is_inside_tree():
+			var tw := card.create_tween()
+			tw.tween_property(card, "scale", Vector2.ONE, 0.14).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	)
+	return card
+
+
+func _build_quick_strip() -> PanelContainer:
+	# Sleek translucent dark velvet footer ribbon (top/bottom 1px brass hairlines, zero cluttered sub-boxes!)
+	var strip := PanelContainer.new()
+	strip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.068, 0.039, 0.030, 0.88)
+	sb.border_color = Color(CrooksTheme.BRASS_GOLD.r, CrooksTheme.BRASS_GOLD.g, CrooksTheme.BRASS_GOLD.b, 0.42)
+	sb.border_width_top = 1
+	sb.border_width_bottom = 1
+	sb.border_width_left = 0
+	sb.border_width_right = 0
+	sb.set_corner_radius_all(4)
+	sb.content_margin_left = 16
+	sb.content_margin_right = 16
+	sb.content_margin_top = 5
+	sb.content_margin_bottom = 5
+	strip.add_theme_stylebox_override("panel", sb)
+
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 3)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	strip.add_child(v)
+
+	# Row 1: Box items (clean inline icons + crisp labels, no boxes inside boxes!)
+	var row_items := HBoxContainer.new()
+	row_items.alignment = BoxContainer.ALIGNMENT_CENTER
+	row_items.add_theme_constant_override("separation", 20)
+	row_items.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(row_items)
+
+	var items_tag := CrooksTheme.make_label("盒内四货", 12, CrooksTheme.BRASS_GOLD, false, true)
+	row_items.add_child(items_tag)
+
+	row_items.add_child(_make_inline_item("GOLD", "纯金", "赚差价", CrooksTheme.BRASS_HOT))
+	row_items.add_child(_make_inline_item("BOMB", "炸弹", "扣扳机", CrooksTheme.BLOOD_DANGER))
+	row_items.add_child(_make_inline_item("SNIPE", "借刀", "指人开枪", CrooksTheme.BRASS_GOLD))
+	row_items.add_child(_make_inline_item("ROBIN_HOOD", "劫富", "与首富换钱", CrooksTheme.FELT_SAFE))
+
+	# Subtle center hairline between Row 1 and Row 2
+	var mid_div := ColorRect.new()
+	mid_div.custom_minimum_size = Vector2(0, 1)
+	mid_div.color = Color(CrooksTheme.BRASS_DIM.r, CrooksTheme.BRASS_DIM.g, CrooksTheme.BRASS_DIM.b, 0.24)
+	mid_div.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(mid_div)
+
+	# Row 2: Real tarot cheat card thumbnails + compact keycaps
+	var row_keys := HBoxContainer.new()
+	row_keys.alignment = BoxContainer.ALIGNMENT_CENTER
+	row_keys.add_theme_constant_override("separation", 18)
+	row_keys.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(row_keys)
+
+	row_keys.add_child(_make_inline_cheat(CrooksTheme.TEX_CARD_PEEK, "F", "偷窥", "暗看盒内", CrooksTheme.BRASS_HOT))
+	row_keys.add_child(_make_inline_cheat(CrooksTheme.TEX_CARD_SWAP, "R", "掉包", "静默换雷", CrooksTheme.BLOOD_DANGER))
+
+	var vsep := ColorRect.new()
+	vsep.custom_minimum_size = Vector2(1, 20)
+	vsep.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	vsep.color = Color(CrooksTheme.BRASS_DIM.r, CrooksTheme.BRASS_DIM.g, CrooksTheme.BRASS_DIM.b, 0.36)
+	vsep.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row_keys.add_child(vsep)
+
+	row_keys.add_child(_make_key_hint("1-5", "表情", CrooksTheme.BRASS_GOLD))
+	row_keys.add_child(_make_key_hint("M", "麦克风", CrooksTheme.FELT_SAFE))
+	row_keys.add_child(_make_key_hint("TAB", "战况", CrooksTheme.BRASS_GOLD))
+
+	return strip
+
+
+func _make_inline_item(glyph_kind: String, name_txt: String, hint_txt: String, accent: Color) -> HBoxContainer:
+	var h := HBoxContainer.new()
+	h.alignment = BoxContainer.ALIGNMENT_CENTER
+	h.add_theme_constant_override("separation", 6)
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	var glyph := GuideGlyphControl.new(glyph_kind, accent)
+	glyph.custom_minimum_size = Vector2(20, 20)
+	glyph.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(glyph)
+
+	var nl := CrooksTheme.make_label(name_txt, 13, accent, false, true)
+	h.add_child(nl)
+
+	var hl := CrooksTheme.make_label(hint_txt, 12, CrooksTheme.ASH_MUTED, false, true)
+	h.add_child(hl)
 	return h
 
 
-func _make_shortcut_chip(key_txt: String, desc_txt: String, accent: Color) -> HBoxContainer:
+func _make_inline_cheat(tex_path: String, key_txt: String, name_txt: String, hint_txt: String, accent: Color) -> HBoxContainer:
+	var h := HBoxContainer.new()
+	h.alignment = BoxContainer.ALIGNMENT_CENTER
+	h.add_theme_constant_override("separation", 6)
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	var thumb := PanelContainer.new()
+	thumb.custom_minimum_size = Vector2(22, 30)
+	thumb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	thumb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var tsb := StyleBoxFlat.new()
+	tsb.bg_color = CrooksTheme.INK_DEEP
+	tsb.border_color = accent
+	tsb.set_border_width_all(1)
+	tsb.set_corner_radius_all(2)
+	tsb.set_content_margin_all(1)
+	thumb.add_theme_stylebox_override("panel", tsb)
+
+	var img := TextureRect.new()
+	img.texture = CrooksTheme.load_tex(tex_path)
+	img.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	img.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	img.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	thumb.add_child(img)
+	h.add_child(thumb)
+
+	h.add_child(_make_keycap(key_txt, accent))
+	h.add_child(CrooksTheme.make_label(name_txt, 13, accent, false, true))
+	h.add_child(CrooksTheme.make_label(hint_txt, 12, CrooksTheme.ASH_MUTED, false, true))
+	return h
+
+
+func _make_key_hint(key_txt: String, label_txt: String, accent: Color) -> HBoxContainer:
 	var h := HBoxContainer.new()
 	h.alignment = BoxContainer.ALIGNMENT_CENTER
 	h.add_theme_constant_override("separation", 5)
 	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	h.add_child(_make_mini_keycap(key_txt, accent))
-	var d_lbl := CrooksTheme.make_label(desc_txt, 12, CrooksTheme.PARCHMENT, false, false)
-	d_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	h.add_child(d_lbl)
+	h.add_child(_make_keycap(key_txt, accent))
+	h.add_child(CrooksTheme.make_label(label_txt, 12, CrooksTheme.PARCHMENT, false, true))
 	return h
 
 
-func _wire_focus() -> void:
-	_cta_btn.focus_neighbor_top = _close_top_btn.get_path()
-	_close_top_btn.focus_neighbor_bottom = _cta_btn.get_path()
+func _make_keycap(key_txt: String, accent: Color) -> PanelContainer:
+	var cap := PanelContainer.new()
+	cap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.085, 0.056, 0.044, 0.96)
+	sb.border_color = Color(accent.r, accent.g, accent.b, 0.85)
+	sb.set_border_width_all(1)
+	sb.border_width_bottom = 2
+	sb.set_corner_radius_all(4)
+	sb.content_margin_left = 7
+	sb.content_margin_right = 7
+	sb.content_margin_top = 1
+	sb.content_margin_bottom = 1
+	cap.add_theme_stylebox_override("panel", sb)
+
+	var kl := CrooksTheme.make_label(key_txt, 11, CrooksTheme.BRASS_HOT, true, false)
+	kl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cap.add_child(kl)
+	return cap
+
+
+func _make_story_card_style(accent: Color, hovered: bool) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.095, 0.054, 0.042, 0.98)
+	sb.border_color = Color(accent.r, accent.g, accent.b, 0.96 if hovered else 0.72)
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(8)
+	sb.shadow_color = Color(accent.r * 0.25, accent.g * 0.18, accent.b * 0.10, 0.52) if hovered else Color(0.0, 0.0, 0.0, 0.68)
+	sb.shadow_size = 18 if hovered else 14
+	sb.shadow_offset = Vector2(0, 6)
+	sb.set_content_margin_all(0)
+	return sb
+
+
+func _make_ghost_close_button(text: String) -> Button:
+	var btn := Button.new()
+	btn.text = text
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn.add_theme_font_override("font", CrooksTheme.zh_bold())
+	btn.add_theme_font_size_override("font_size", 13)
+	btn.add_theme_color_override("font_color", CrooksTheme.PARCHMENT)
+	btn.add_theme_color_override("font_hover_color", CrooksTheme.BRASS_HOT)
+	btn.add_theme_color_override("font_pressed_color", CrooksTheme.BRASS_GOLD)
+	var n := StyleBoxFlat.new()
+	n.bg_color = Color(0.08, 0.05, 0.04, 0.80)
+	n.border_color = Color(CrooksTheme.BRASS_DIM.r, CrooksTheme.BRASS_DIM.g, CrooksTheme.BRASS_DIM.b, 0.62)
+	n.set_border_width_all(1)
+	n.set_corner_radius_all(4)
+	n.content_margin_left = 12
+	n.content_margin_right = 12
+	n.content_margin_top = 4
+	n.content_margin_bottom = 4
+	var h := n.duplicate() as StyleBoxFlat
+	h.bg_color = Color(0.16, 0.10, 0.07, 0.94)
+	h.border_color = CrooksTheme.BRASS_GOLD
+	btn.add_theme_stylebox_override("normal", n)
+	btn.add_theme_stylebox_override("hover", h)
+	btn.add_theme_stylebox_override("pressed", h)
+	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	return btn
+
+
+func _make_cta_button(text: String) -> Button:
+	var btn := Button.new()
+	btn.text = text
+	btn.custom_minimum_size = Vector2(204, 36)
+	btn.focus_mode = Control.FOCUS_ALL
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn.add_theme_font_override("font", CrooksTheme.zh_bold())
+	btn.add_theme_font_size_override("font_size", 14)
+	btn.add_theme_color_override("font_color", CrooksTheme.PARCHMENT)
+	btn.add_theme_color_override("font_hover_color", Color.WHITE)
+	btn.add_theme_color_override("font_focus_color", Color.WHITE)
+	btn.add_theme_color_override("font_pressed_color", CrooksTheme.BRASS_HOT)
+
+	var n := StyleBoxFlat.new()
+	n.bg_color = Color(0.56, 0.13, 0.11, 0.96)
+	n.border_color = CrooksTheme.BRASS_GOLD
+	n.set_border_width_all(2)
+	n.border_width_bottom = 3
+	n.set_corner_radius_all(6)
+	n.shadow_color = Color(0.0, 0.0, 0.0, 0.55)
+	n.shadow_size = 10
+	n.shadow_offset = Vector2(0, 3)
+	n.content_margin_left = 24
+	n.content_margin_right = 24
+	n.content_margin_top = 4
+	n.content_margin_bottom = 4
+
+	var h := n.duplicate() as StyleBoxFlat
+	h.bg_color = Color(0.68, 0.17, 0.13, 1.0)
+	h.border_color = CrooksTheme.BRASS_HOT
+
+	var p := n.duplicate() as StyleBoxFlat
+	p.bg_color = Color(0.42, 0.09, 0.08, 1.0)
+	p.border_color = CrooksTheme.BRASS_GOLD
+
+	btn.add_theme_stylebox_override("normal", n)
+	btn.add_theme_stylebox_override("hover", h)
+	btn.add_theme_stylebox_override("focus", h)
+	btn.add_theme_stylebox_override("pressed", p)
+	btn.mouse_entered.connect(func() -> void: ui_sfx.emit("hover"))
+	return btn
+
+
+# --- Public API (maintains full compatibility with main.gd & test_ui_layout.gd) ---
+
+func get_page_count() -> int:
+	return PAGE_COUNT
 
 
 func get_current_page() -> int:
 	return _current_page
 
 
-func get_page_count() -> int:
-	return PAGE_COUNT
-
-
-func move_focus(_delta: int) -> void:
-	pass
+func go_to_page(_idx: int, _animate: bool = true) -> void:
+	_current_page = 0
 
 
 func flip_page(_delta: int) -> void:
-	pass
-
-
-func go_to_page(_idx: int, _animate := true) -> void:
 	_current_page = 0
-	if _card != null:
-		_card.visible = true
 
 
-func _clear_tweens() -> void:
+func show_overlay(animate: bool = true) -> void:
+	_current_page = 0
 	if _fade_tw != null and _fade_tw.is_valid():
 		_fade_tw.kill()
-
-
-func show_overlay(animate := true) -> void:
-	_clear_tweens()
 	visible = true
-	_current_page = 0
-	_card.visible = true
-
-	if animate and is_inside_tree():
-		modulate.a = 0.0
-		_card.position = Vector2(0.0, 14.0)
-		_fade_tw = create_tween().set_parallel(true)
-		_fade_tw.tween_property(self, "modulate:a", 1.0, 0.20).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-		_fade_tw.tween_property(_card, "position:y", 0.0, 0.20).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	else:
+	if _cta_btn != null and is_inside_tree():
+		_cta_btn.call_deferred("grab_focus")
+	if not animate or not is_inside_tree():
 		modulate.a = 1.0
-		_card.position = Vector2.ZERO
+		for c in _story_cards:
+			c.modulate.a = 1.0
+			c.scale = Vector2.ONE
+		return
 
-	_cta_btn.grab_focus()
+	modulate.a = 0.0
+	_fade_tw = create_tween()
+	_fade_tw.set_parallel(true)
+	_fade_tw.tween_property(self, "modulate:a", 1.0, 0.20).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	for i in range(_story_cards.size()):
+		var c: PanelContainer = _story_cards[i]
+		c.pivot_offset = c.size * 0.5
+		c.modulate.a = 0.0
+		c.scale = Vector2(0.92, 0.92)
+		var delay := 0.04 + float(i) * 0.06
+		_fade_tw.tween_property(c, "modulate:a", 1.0, 0.22).set_delay(delay).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		_fade_tw.tween_property(c, "scale", Vector2.ONE, 0.24).set_delay(delay).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
-func hide_overlay(animate := true) -> void:
-	_clear_tweens()
-	if animate and visible and is_inside_tree():
-		_fade_tw = create_tween().set_parallel(true)
-		_fade_tw.tween_property(self, "modulate:a", 0.0, 0.14).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
-		_fade_tw.tween_property(_card, "position:y", 10.0, 0.14).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
-		_fade_tw.chain().tween_callback(func() -> void:
-			visible = false
-			_card.position = Vector2.ZERO
-		)
-	else:
+func hide_overlay(animate: bool = true) -> void:
+	if _fade_tw != null and _fade_tw.is_valid():
+		_fade_tw.kill()
+	if not animate or not is_inside_tree():
 		visible = false
-		_card.position = Vector2.ZERO
+		modulate.a = 1.0
+		return
+	_fade_tw = create_tween()
+	_fade_tw.tween_property(self, "modulate:a", 0.0, 0.14).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+	_fade_tw.tween_callback(func() -> void:
+		visible = false
+		modulate.a = 1.0
+	)
