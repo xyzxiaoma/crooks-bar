@@ -92,6 +92,8 @@ func _sample_skinned_verts(char_inst: Node3D, skel: Skeleton3D, stride := 24) ->
 	return out
 
 func _collect_skinned_mesh(node: Node, skel_gx: Transform3D, skin_mats: Array[Transform3D], bone_tags: Array[String], stride: int, out: Array[Dictionary]) -> void:
+	if node is BoneAttachment3D:
+		return
 	if node is MeshInstance3D:
 		var mi := node as MeshInstance3D
 		if mi.visible and mi.mesh != null:

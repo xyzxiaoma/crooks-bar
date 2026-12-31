@@ -1633,6 +1633,58 @@ func rebuild_lineup_stage() -> void:
 		fill.omni_range = 2.2
 		r_root.add_child(fill)
 
+		# Signature 3D Hand Prop per character so EVERY standing hero tells an instant visual story!
+		var stand_cigar: Props3D.LitCigarNode = null
+		var stand_prop: Node3D = null
+		if skel != null and bones.has("Hand_R"):
+			var h_ba := BoneAttachment3D.new()
+			h_ba.bone_name = str(bones["Hand_R"]["raw_name"])
+			skel.add_child(h_ba)
+			match cid:
+				"don-porky":
+					# Smoking Havana Cigar with glowing red ember & live rising wisps!
+					var cpiv := Node3D.new()
+					cpiv.position = CIGAR_HAND_LOCAL_POS + Vector3(-0.018, 0.020, 0.008)
+					cpiv.basis = _cigar_hand_local_basis()
+					h_ba.add_child(cpiv)
+					stand_cigar = Props3D.build_lit_cigar()
+					stand_cigar.position = Vector3(0.0, 0.0, 0.038)
+					stand_cigar.scale = Vector3(1.42, 1.42, 1.42)
+					stand_cigar.set_emitting(cid == _lineup_selected_id)
+					cpiv.add_child(stand_cigar)
+					stand_prop = stand_cigar
+				"clucky":
+					# Gleaming 3D "PEEK" Golden Tarot Cheat Card pinched in his right claw!
+					var card_piv := Node3D.new()
+					card_piv.position = Vector3(-0.018, 0.078, 0.022)
+					card_piv.basis = _drink_hand_local_basis() * Basis(Vector3.UP, 0.35)
+					h_ba.add_child(card_piv)
+					stand_prop = _build_standing_cheat_card("PEEK")
+					card_piv.add_child(stand_prop)
+				"madame-foxy":
+					# Crystal Amber Whiskey Glass held gracefully at chest height!
+					var gpiv := Node3D.new()
+					gpiv.position = DRINK_HAND_LOCAL_POS + Vector3(0.006, 0.012, 0.010)
+					gpiv.basis = _drink_hand_local_basis()
+					h_ba.add_child(gpiv)
+					var wg := Props3D.build_whiskey_glass()
+					Props3D._set_coaster_visible(wg, false)
+					wg.position = Vector3(0.0, -0.026, 0.012)
+					wg.scale = Vector3(1.12, 1.12, 1.12)
+					gpiv.add_child(wg)
+					stand_prop = wg
+				"deadpan-shiba":
+					# Iconic Brass Russian-Roulette Revolver gripped calmly in his right paw!
+					var rpiv := Node3D.new()
+					rpiv.position = REVOLVER_HAND_LOCAL_POS
+					rpiv.basis = _revolver_hand_local_basis()
+					h_ba.add_child(rpiv)
+					var rev := Props3D._instantiate_glb("res://assets/models/revolver.glb")
+					rev.position = Vector3(0.0, 0.074, 0.105)
+					rev.scale = Vector3(0.84, 0.84, 0.84)
+					rpiv.add_child(rev)
+					stand_prop = rev
+
 		lineup_rigs[cid] = {
 			"cid": cid,
 			"slot_idx": i,
@@ -1643,6 +1695,8 @@ func rebuild_lineup_stage() -> void:
 			"blends": blends,
 			"has_legs": has_legs,
 			"fill_light": fill,
+			"stand_cigar": stand_cigar,
+			"stand_prop": stand_prop,
 			"base_pos": base_pos,
 			"base_rot_y": base_rot_y,
 			"cur_step": 1.0 if cid == _lineup_selected_id else 0.0,
@@ -1692,6 +1746,52 @@ func rebuild_lineup_stage() -> void:
 		_lineup_spot_pos_cur = sp + Vector3(0.0, 0.95, 0.24)
 		_lineup_halo_pos_cur = sp + Vector3(0.0, 0.006, 0.24)
 
+func _build_standing_cheat_card(ctype: String) -> Node3D:
+	# Crisp 2-sided gold-trimmed tarot cheat card prop for Clucky's Home Screen sneak-peek gag!
+	var holder := Node3D.new()
+	var cw := 0.115
+	var ch := 0.172
+	var body := MeshInstance3D.new()
+	var bmesh := BoxMesh.new()
+	bmesh.size = Vector3(cw, ch, 0.004)
+	body.mesh = bmesh
+	var rim_mat := StandardMaterial3D.new()
+	rim_mat.albedo_color = Color(0.86, 0.68, 0.28)
+	rim_mat.metallic = 0.65
+	rim_mat.roughness = 0.32
+	body.material_override = rim_mat
+	body.position = Vector3(0.0, ch * 0.42, 0.0)
+	holder.add_child(body)
+
+	var face_tex_path := "res://assets/ui/card-peek.jpg" if ctype == "PEEK" else "res://assets/ui/card-swap.jpg"
+	var face_tex := load(face_tex_path) as Texture2D
+	var fmat := StandardMaterial3D.new()
+	fmat.albedo_texture = face_tex
+	fmat.albedo_color = Color(1.0, 0.96, 0.88)
+	fmat.roughness = 0.35
+	fmat.emission_enabled = true
+	fmat.emission = Color(0.22, 0.16, 0.06)
+	fmat.emission_energy_multiplier = 0.45
+	var fquad := MeshInstance3D.new()
+	var fq := QuadMesh.new()
+	fq.size = Vector2(cw * 0.92, ch * 0.93)
+	fquad.mesh = fq
+	fquad.material_override = fmat
+	fquad.position = Vector3(0.0, ch * 0.42, 0.0026)
+	holder.add_child(fquad)
+
+	var bmat := StandardMaterial3D.new()
+	bmat.albedo_color = Color(0.26, 0.06, 0.09)
+	bmat.roughness = 0.42
+	bmat.metallic = 0.25
+	var bquad := MeshInstance3D.new()
+	bquad.mesh = fq
+	bquad.material_override = bmat
+	bquad.position = Vector3(0.0, ch * 0.42, -0.0026)
+	bquad.rotation.y = PI
+	holder.add_child(bquad)
+	return holder
+
 func _apply_stage_visibility() -> void:
 	var standing_on := (_stage_preset == StagePreset.HOME_HERO or _stage_preset == StagePreset.ROOM_STAGE)
 	var ambient_table_on := (_stage_preset == StagePreset.AMBIENT or _stage_preset == StagePreset.TABLE_WIDE)
@@ -1716,6 +1816,9 @@ func _apply_stage_visibility() -> void:
 				r_root.visible = true
 			else:
 				r_root.visible = false
+			var sc: Props3D.LitCigarNode = lr.get("stand_cigar", null)
+			if is_instance_valid(sc):
+				sc.set_emitting(standing_on and r_root.visible)
 
 	if is_instance_valid(_tavern_table_node):
 		_tavern_table_node.visible = table_props_on
@@ -2535,18 +2638,32 @@ func _tick_lineup_stage(dt: float) -> void:
 
 		var active_step := clampf(step_f, 0.0, 1.0)
 		var stand_blink_extra := 0.0
+		var stand_cigar: Props3D.LitCigarNode = lr.get("stand_cigar", null)
+		if stand_cigar != null:
+			stand_cigar.set_emitting(r_root.visible)
+			stand_cigar.set_inhale(0.22)
+			stand_cigar.tick(dt, elapsed)
+
 		match cid:
 			"don-porky":
-				# Grounded Smug Mob Boss: calm heavy stance + "Trust the Boss" open-palm gesture & weighty belly laugh!
-				var sw_e := sb_env if sb_name == "porky_swagger" else 0.0
+				# SIGNATURE STORY: Mob Boss smoking a real lit Havana Cigar!
+				# - Base: Confidently holds glowing smoking cigar at chest height
+				# - Act 1 (porky_swagger): Deep cigar drag (ember flares bright!) -> tilts head back & exhales smoke with boss grin!
+				# - Act 2 (porky_chuckle): Holds cigar out to side & roars with a hearty golden-tooth belly laugh!
+				var smk_e := sb_env if sb_name == "porky_swagger" else 0.0
 				var ch_e := sb_env if sb_name == "porky_chuckle" else 0.0
 				var ch_heave := sin(sb_u * TAU * 2.5) * ch_e
 				var pick_e := clampf(react_env + ready_f * 0.35, 0.0, 1.0)
 
-				hips_rot = Vector3(-0.02, 0.06 + sway * 0.04, wshift * 0.032)
-				spine_rot = Vector3(-0.04 + breath * 0.024 - 0.06 * pick_e - 0.05 * sw_e - 0.08 * ch_e, -0.04 + sway * 0.03 - 0.08 * sw_e, -wshift * 0.025)
-				chest_rot = Vector3(-0.03 + breath_lag * 0.026 - 0.05 * pick_e - 0.04 * sw_e - 0.06 * ch_e + ch_heave * 0.035, -0.06 * sw_e, 0.0)
-				head_rot = Vector3(-0.05 - 0.03 * hov_f - 0.06 * sw_e - 0.12 * ch_e + ch_heave * 0.07 + 0.08 * sin(clampf(react_u * 1.4, 0.0, 1.0) * PI) * react_env, -sway * 0.06 + 0.14 * sw_e, 0.04 * active_step + 0.07 * sw_e)
+				var drag_w := _trapezoid_beat(sb_u, 0.12, 0.22, 0.12) * smk_e if sb_u < 0.48 else 0.0
+				var exhale_w := _trapezoid_beat(sb_u - 0.48, 0.10, 0.24, 0.16) * smk_e if sb_u >= 0.48 else 0.0
+				if stand_cigar != null:
+					stand_cigar.set_inhale(0.24 + 0.76 * drag_w)
+
+				hips_rot = Vector3(-0.02, 0.06 + sway * 0.04, wshift * 0.030)
+				spine_rot = Vector3(-0.04 + breath * 0.022 - 0.06 * pick_e - 0.07 * exhale_w - 0.09 * ch_e, -0.04 + sway * 0.03 - 0.08 * smk_e, -wshift * 0.024)
+				chest_rot = Vector3(-0.03 + breath_lag * 0.024 - 0.05 * pick_e - 0.06 * exhale_w - 0.06 * ch_e + ch_heave * 0.035, -0.06 * smk_e, 0.0)
+				head_rot = Vector3(-0.05 - 0.03 * hov_f + 0.06 * drag_w - 0.20 * exhale_w - 0.14 * ch_e + ch_heave * 0.07, -sway * 0.06 - 0.10 * drag_w + 0.12 * exhale_w, 0.04 * active_step + 0.06 * exhale_w)
 				sh_l_rot = Vector3(0.0, 0.0, 0.04 * pick_e + maxf(0.0, ch_heave) * 0.09 + breath * 0.02)
 				sh_r_rot = Vector3(0.0, 0.0, -0.04 * pick_e - maxf(0.0, ch_heave) * 0.09 - breath * 0.02)
 				var kw := wshift * 0.035
@@ -2557,45 +2674,50 @@ func _tick_lineup_stage(dt: float) -> void:
 				foot_l_rot = Vector3(-0.01, 0.11, 0.0)
 				foot_r_rot = Vector3(-0.03, -0.11, 0.0)
 
-				# Natural relaxed arms hanging at sides; right arm lifts cleanly forward in a boss gesture on swagger/pick!
-				var r_gest := clampf(maxf(sw_e, pick_e * 0.85), 0.0, 1.0)
+				# Right hand ALWAYS holds his burning Havana cigar clearly! Brings to lips on drag_w, flourishes outward on exhale/laugh/pick!
 				ua_l_rot = Vector3(-0.04 + breath_lag * 0.02, 0.0, 0.04 + 0.05 * ch_e)
 				fa_l_rot = Vector3(-0.14 - 0.16 * ch_e, 0.0, 0.0)
 				ha_l_rot = Vector3(0.04, 0.0, 0.0)
-				ua_r_rot = Vector3(-0.05 - 0.30 * r_gest + breath_lag * 0.02, 0.0, -0.04 - 0.08 * r_gest - 0.05 * ch_e)
-				fa_r_rot = Vector3(-0.16 - 0.78 * r_gest - 0.22 * ch_e, -0.18 * r_gest, 0.0)
-				ha_r_rot = Vector3(0.06 + 0.16 * r_gest, 0.0, -0.14 * r_gest)
+				ua_r_rot = Vector3(-0.05 - 0.30 * drag_w - 0.22 * exhale_w - 0.18 * pick_e, 0.0, -0.04 - 0.08 * drag_w - 0.08 * exhale_w - 0.06 * ch_e)
+				fa_r_rot = Vector3(-0.16 - 0.78 * drag_w - 0.54 * exhale_w - 0.46 * pick_e, -0.18 * drag_w - 0.16 * exhale_w, 0.0)
+				ha_r_rot = Vector3(0.08 + 0.10 * drag_w, 0.0, -0.10 - 0.12 * exhale_w)
 
-				tgt["grip_r"] = lerpf(0.22, 0.55, pick_e)
-				tgt["smirk"] = clampf(0.46 + 0.42 * react_env + 0.12 * active_step + 0.10 * hov_f + 0.36 * sw_e + 0.48 * ch_e, 0.0, 1.0)
-				tgt["jaw_open"] = 0.16 * react_env + maxf(0.0, ch_heave) * 0.36
+				tgt["grip_r"] = 0.42
+				tgt["smirk"] = clampf(0.48 + 0.40 * react_env + 0.12 * active_step + 0.38 * drag_w + 0.44 * exhale_w + 0.48 * ch_e, 0.0, 1.0)
+				tgt["jaw_open"] = clampf(0.16 * react_env + 0.26 * exhale_w + maxf(0.0, ch_heave) * 0.38, 0.0, 0.48)
+				if drag_w > 0.15:
+					stand_blink_extra = maxf(stand_blink_extra, 0.62 * drag_w)
 				if ch_e > 0.18:
 					stand_blink_extra = maxf(stand_blink_extra, (0.48 + 0.22 * maxf(0.0, ch_heave)) * ch_e)
 			"clucky":
-				# Comedic Con-Artist Rooster: crisp discrete bird head-tilts (hold dead still!) + paranoid double-take + "Trust me bro!" shrug!
+				# SIGNATURE STORY: Caught Cheating with a Golden Tarot "PEEK" Card!
+				# - Base: Sneakily clutching his golden cheat card at front-right while nervously twitching his bird head
+				# - Act 1 (clucky_paranoia): Sneaks a gleeful peek at his cheat card -> spots YOU watching (SHOCK!) -> WHIPS the card behind his back & grins innocently!
+				# - Act 2 (clucky_ruffle): Shields his cheat card tight while doing sharp left/right bird double-takes!
 				var sac_yaw := float(lr.get("clucky_cur_yaw", 0.0))
 				var sac_roll := float(lr.get("clucky_cur_roll", 0.0))
-				var par_e := sb_env if sb_name == "clucky_paranoia" else 0.0
-				var ruf_e := sb_env if sb_name == "clucky_ruffle" else 0.0
-				# Clean staged double-take: snap Left (0.08..0.38) -> snap Right (0.42..0.72) -> startled freeze (0.72..0.92)!
-				var par_yaw := 0.0
-				var par_startle := 0.0
-				if par_e > 0.01:
-					if sb_u < 0.40:
-						par_yaw = -0.46 * _trapezoid_beat(sb_u, 0.08, 0.24, 0.08)
-					elif sb_u < 0.74:
-						par_yaw = 0.48 * _trapezoid_beat(sb_u - 0.40, 0.07, 0.20, 0.07)
-					else:
-						par_startle = _trapezoid_beat(sb_u - 0.72, 0.06, 0.12, 0.08)
+				var gag_e := sb_env if sb_name == "clucky_paranoia" else 0.0
+				var guard_e := sb_env if sb_name == "clucky_ruffle" else 0.0
 
-				hips_rot = Vector3(0.03, par_yaw * 0.14, sway * 0.025)
-				spine_rot = Vector3(0.08 + breath * 0.022 - 0.08 * react_env + 0.06 * par_e + 0.09 * ruf_e - 0.08 * par_startle, sac_yaw * 0.16 + par_yaw * 0.28, 0.02 * sway)
-				chest_rot = Vector3(0.05 + breath_lag * 0.020 - 0.06 * react_env + 0.04 * par_e + 0.06 * ruf_e, sac_yaw * 0.12 + par_yaw * 0.20, 0.0)
-				neck_rot = Vector3(0.06 - 0.10 * react_env + 0.06 * par_e + 0.06 * ruf_e, sac_yaw * 0.42 + par_yaw * 0.42, -sac_roll * 0.36)
-				head_rot = Vector3(-0.04 - 0.10 * react_env - 0.03 * hov_f - 0.06 * par_startle, sac_yaw * 0.62 + par_yaw * 0.60, sac_roll + 0.10 - 0.14 * par_yaw)
-				neck_stretch = 1.0 + 0.12 * react_env + 0.04 * absf(sac_yaw) + 0.12 * par_startle + 0.08 * ruf_e
-				sh_l_rot = Vector3(0.0, 0.0, 0.06 + 0.10 * react_env + 0.12 * par_startle + 0.09 * ruf_e)
-				sh_r_rot = Vector3(0.0, 0.0, -0.06 - 0.10 * react_env - 0.12 * par_startle - 0.09 * ruf_e)
+				var peek_w := _trapezoid_beat(sb_u, 0.08, 0.18, 0.08) * gag_e if sb_u < 0.36 else 0.0
+				var caught_w := _trapezoid_beat(sb_u - 0.34, 0.04, 0.12, 0.06) * gag_e if (sb_u >= 0.34 and sb_u < 0.56) else 0.0
+				var hide_w := _trapezoid_beat(sb_u - 0.46, 0.07, 0.32, 0.12) * gag_e if sb_u >= 0.46 else 0.0
+
+				var guard_yaw := 0.0
+				if guard_e > 0.01:
+					if sb_u < 0.48:
+						guard_yaw = -0.50 * _trapezoid_beat(sb_u, 0.08, 0.26, 0.10)
+					else:
+						guard_yaw = 0.52 * _trapezoid_beat(sb_u - 0.48, 0.08, 0.26, 0.10)
+
+				hips_rot = Vector3(0.03, guard_yaw * 0.14 - 0.12 * hide_w, sway * 0.025)
+				spine_rot = Vector3(0.08 + breath * 0.022 - 0.08 * react_env + 0.10 * peek_w - 0.10 * caught_w + 0.05 * guard_e, sac_yaw * 0.16 + guard_yaw * 0.28 - 0.12 * hide_w, 0.02 * sway)
+				chest_rot = Vector3(0.05 + breath_lag * 0.020 - 0.06 * react_env + 0.08 * peek_w - 0.08 * caught_w, sac_yaw * 0.12 + guard_yaw * 0.20, 0.0)
+				neck_rot = Vector3(0.06 - 0.10 * react_env + 0.14 * peek_w - 0.12 * caught_w, sac_yaw * 0.42 + guard_yaw * 0.42 - 0.14 * peek_w, -sac_roll * 0.36)
+				head_rot = Vector3(-0.04 - 0.10 * react_env + 0.20 * peek_w - 0.10 * caught_w, sac_yaw * 0.62 + guard_yaw * 0.60 - 0.22 * peek_w, sac_roll + 0.10 - 0.14 * guard_yaw + 0.14 * hide_w)
+				neck_stretch = 1.0 + 0.12 * react_env + 0.04 * absf(sac_yaw) + 0.16 * caught_w
+				sh_l_rot = Vector3(0.0, 0.0, 0.06 + 0.10 * react_env + 0.14 * caught_w + 0.10 * hide_w)
+				sh_r_rot = Vector3(0.0, 0.0, -0.06 - 0.10 * react_env - 0.14 * caught_w - 0.08 * hide_w)
 				var c_shift := sin(elapsed * 0.30 * TAU + off) * 0.024 * idle_scale
 				thigh_l_rot = Vector3(-0.10 - c_shift, 0.04, 0.03)
 				thigh_r_rot = Vector3(-0.10 + c_shift, -0.04, -0.03)
@@ -2604,34 +2726,40 @@ func _tick_lineup_stage(dt: float) -> void:
 				foot_l_rot = Vector3(-0.10, 0.08, 0.0)
 				foot_r_rot = Vector3(-0.10, -0.08, 0.0)
 
-				# Relaxed natural arms at sides (zero "( )" chicken-wings!); clean palms-up "Trust me bro!" shrug on ruf_e & defensive tuck on startle/pick!
-				var shrug_w := ruf_e
-				var tense_w := clampf(maxf(react_env * 0.85, par_startle), 0.0, 1.0)
-				ua_l_rot = Vector3(-0.06 - 0.18 * shrug_w - 0.22 * tense_w, 0.0, 0.04 + 0.16 * shrug_w + 0.24 * tense_w)
-				fa_l_rot = Vector3(-0.22 - 0.82 * shrug_w - 0.68 * tense_w, 0.22 * shrug_w, 0.0)
-				ha_l_rot = Vector3(0.08 + 0.18 * shrug_w, 0.0, 0.18 * shrug_w)
-				ua_r_rot = Vector3(-0.06 - 0.18 * shrug_w - 0.22 * tense_w, 0.0, -0.04 - 0.16 * shrug_w - 0.24 * tense_w)
-				fa_r_rot = Vector3(-0.22 - 0.82 * shrug_w - 0.68 * tense_w, -0.22 * shrug_w, 0.0)
-				ha_r_rot = Vector3(0.08 + 0.18 * shrug_w, 0.0, -0.18 * shrug_w)
+				# Right hand holds the golden PEEK cheat card: lifts to eyes on peek_w, WHIPS BEHIND BACK on hide_w!
+				# Left hand raises awkwardly in an "I'm innocent!" wave while hiding the card!
+				ua_l_rot = Vector3(-0.06 - 0.26 * hide_w - 0.16 * react_env, 0.0, 0.05 + 0.16 * hide_w + 0.18 * caught_w)
+				fa_l_rot = Vector3(-0.22 - 0.88 * hide_w - 0.45 * guard_e, 0.22 * hide_w, 0.0)
+				ha_l_rot = Vector3(0.08 + 0.22 * hide_w, 0.0, 0.16 * hide_w)
 
-				tgt["grip_r"] = 0.16 + 0.18 * ready_f
-				tgt["panic"] = clampf(0.22 + 0.48 * react_env + 0.36 * par_e + 0.45 * par_startle, 0.0, 1.0)
-				tgt["shock"] = clampf(0.42 * react_env + 0.56 * par_startle, 0.0, 0.78)
-				tgt["smirk"] = clampf(0.76 * shrug_w, 0.0, 1.0)
-				tgt["jaw_open"] = clampf(0.18 * shrug_w + 0.16 * react_env, 0.0, 0.36)
+				ua_r_rot = Vector3(-0.16 - 0.36 * peek_w + 0.72 * hide_w - 0.12 * guard_e, 0.14 * peek_w - 0.16 * hide_w, -0.08 - 0.14 * hide_w)
+				fa_r_rot = Vector3(-1.05 - 0.38 * peek_w + 0.48 * hide_w - 0.25 * guard_e, 0.16 + 0.22 * peek_w, 0.0)
+				ha_r_rot = Vector3(0.08 + 0.12 * peek_w, 0.0, -0.10)
+
+				tgt["grip_r"] = 0.34
+				tgt["panic"] = clampf(0.20 + 0.48 * react_env + 0.72 * caught_w + 0.42 * hide_w + 0.38 * guard_e, 0.0, 1.0)
+				tgt["shock"] = clampf(0.42 * react_env + 0.78 * caught_w, 0.0, 0.80)
+				tgt["smirk"] = clampf(0.84 * peek_w + 0.72 * hide_w, 0.0, 1.0)
+				tgt["jaw_open"] = clampf(0.16 * react_env + 0.14 * hide_w, 0.0, 0.30)
 			"madame-foxy":
-				# Sly Elegant Femme Fatale: silky hip poise + manicure-admire slow wink & coy over-the-shoulder glance!
-				var claw_e := sb_env if sb_name == "foxy_claw_admire" else 0.0
-				var turn_e := sb_env if sb_name == "foxy_shoulder_turn" else 0.0
+				# SIGNATURE STORY: Sultry Speakeasy Proprietress holding a gleaming Amber Whiskey Glass!
+				# - Base: Graceful S-curve hip poise, gently swirling her whiskey glass at chest height
+				# - Act 1 (foxy_claw_admire): Classy CHEERS toast toward camera + slow sultry wink & sly smirk!
+				# - Act 2 (foxy_shoulder_turn): Classy sip from the whiskey glass -> coy over-the-shoulder glance!
+				var toast_e := sb_env if sb_name == "foxy_claw_admire" else 0.0
+				var sip_act := sb_env if sb_name == "foxy_shoulder_turn" else 0.0
+				var sip_w := _trapezoid_beat(sb_u, 0.12, 0.22, 0.12) * sip_act if sb_u < 0.48 else 0.0
+				var turn_w := _trapezoid_beat(sb_u - 0.48, 0.10, 0.24, 0.14) * sip_act if sb_u >= 0.48 else 0.0
 				var hip_wave := sin(elapsed * 0.18 * TAU + off) * 0.032 * idle_scale
+				var glass_swirl := sin(elapsed * 0.65 * TAU + off) * 0.06 * (1.0 - maxf(toast_e, sip_w))
 				var pick_e := clampf(react_env + ready_f * 0.25, 0.0, 1.0)
 
-				hips_rot = Vector3(-0.02, -0.08 + sway * 0.045 - 0.18 * turn_e, 0.08 + hip_wave + 0.04 * claw_e)
-				spine_rot = Vector3(-0.03 + breath * 0.018 - 0.03 * claw_e, 0.06 - 0.06 * pick_e - 0.14 * turn_e, -0.06 - hip_wave * 0.8)
-				chest_rot = Vector3(-0.025 + breath_lag * 0.020, 0.05 - 0.08 * pick_e - 0.12 * turn_e + 0.06 * claw_e, -0.03)
-				head_rot = Vector3(0.02 + 0.04 * pick_e - 0.03 * hov_f + 0.06 * claw_e, -0.07 + 0.12 * pick_e + 0.34 * turn_e - 0.14 * claw_e, -0.10 - 0.06 * pick_e - 0.12 * claw_e + 0.09 * turn_e)
+				hips_rot = Vector3(-0.02, -0.08 + sway * 0.045 - 0.20 * turn_w, 0.08 + hip_wave + 0.04 * toast_e)
+				spine_rot = Vector3(-0.03 + breath * 0.018 - 0.03 * toast_e - 0.04 * sip_w, 0.06 - 0.06 * pick_e - 0.16 * turn_w, -0.06 - hip_wave * 0.8)
+				chest_rot = Vector3(-0.025 + breath_lag * 0.020 - 0.03 * sip_w, 0.05 - 0.08 * pick_e - 0.14 * turn_w, -0.03)
+				head_rot = Vector3(0.02 + 0.03 * pick_e - 0.03 * hov_f - 0.10 * sip_w, -0.07 + 0.12 * pick_e + 0.36 * turn_w, -0.10 - 0.06 * pick_e - 0.12 * toast_e + 0.10 * turn_w)
 				sh_l_rot = Vector3(0.0, 0.0, -0.04 + breath * 0.018)
-				sh_r_rot = Vector3(0.0, 0.0, 0.04 + 0.04 * claw_e - breath * 0.018)
+				sh_r_rot = Vector3(0.0, 0.0, 0.04 + 0.05 * toast_e - breath * 0.018)
 				var fw := hip_wave * 0.70
 				thigh_r_rot = Vector3(0.03 + fw, -0.04, -0.04)
 				shin_r_rot = Vector3(0.02 - fw, 0.0, 0.02)
@@ -2640,23 +2768,29 @@ func _tick_lineup_stage(dt: float) -> void:
 				shin_l_rot = Vector3(0.18 + fw * 1.2, 0.0, -0.03)
 				foot_l_rot = Vector3(-0.04, 0.20, 0.0)
 
-				# Graceful natural FK arms: left arm relaxed cleanly at side, right forearm smoothly lifts to admire claws / greet!
-				var r_admire := clampf(maxf(claw_e, pick_e * 0.65), 0.0, 1.0)
+				# Right hand holds the amber whiskey glass upright (ua + fa ~= -1.40 rad keeps tumbler perfectly level!)
+				var cheers_w := clampf(maxf(toast_e, pick_e * 0.75), 0.0, 1.0)
 				ua_l_rot = Vector3(0.04, 0.0, 0.06)
-				fa_l_rot = Vector3(-0.22, 0.0, 0.0)
-				ha_l_rot = Vector3(0.08, 0.0, -0.12)
-				ua_r_rot = Vector3(-0.06 - 0.36 * r_admire - 0.14 * turn_e, 0.06 * r_admire, -0.05 - 0.07 * r_admire)
-				fa_r_rot = Vector3(-0.24 - 0.90 * r_admire - 0.34 * turn_e, 0.16 * r_admire, 0.0)
-				ha_r_rot = Vector3(0.10 + 0.18 * r_admire, 0.0, 0.16 * r_admire)
+				fa_l_rot = Vector3(-0.20, 0.0, 0.0)
+				ha_l_rot = Vector3(0.08, 0.0, -0.10)
+				ua_r_rot = Vector3(-0.16 - 0.44 * cheers_w - 0.38 * sip_w, 0.14 * sip_w, -0.06 - 0.04 * cheers_w)
+				fa_r_rot = Vector3(-1.24 + 0.30 * cheers_w - 0.24 * sip_w, 0.08 + 0.22 * sip_w, 0.0)
+				ha_r_rot = Vector3(0.04 + 0.16 * sip_w, 0.0, glass_swirl)
 
-				tgt["grip_r"] = 0.12
-				tgt["smirk"] = clampf(0.54 + 0.36 * react_env + 0.12 * active_step + 0.10 * hov_f + 0.34 * claw_e + 0.32 * turn_e, 0.0, 1.0)
-				if claw_e > 0.25 and sb_u >= 0.48 and sb_u <= 0.78:
-					stand_blink_extra = maxf(stand_blink_extra, sin(((sb_u - 0.48) / 0.30) * PI) * 0.70)
+				tgt["grip_r"] = 0.48
+				tgt["smirk"] = clampf(0.56 + 0.36 * react_env + 0.12 * active_step + 0.10 * hov_f + 0.36 * toast_e + 0.34 * turn_w, 0.0, 1.0)
+				tgt["jaw_open"] = 0.16 * sip_w
+				if toast_e > 0.25 and sb_u >= 0.42 and sb_u <= 0.76:
+					stand_blink_extra = maxf(stand_blink_extra, sin(((sb_u - 0.42) / 0.34) * PI) * 0.74)
+				elif sip_w > 0.20:
+					stand_blink_extra = maxf(stand_blink_extra, 0.56 * sip_w)
 			"deadpan-shiba":
-				# Deadpan Noir Detective: rock-solid stillness -> slow deflated sigh OR minimal unimpressed shrug!
+				# SIGNATURE STORY: Stoic Noir Detective gripping the Brass Russian-Roulette Revolver!
+				# - Base: Stone-still trench-coat poise holding the gleaming revolver safely downward at his side
+				# - Act 1 (shiba_sigh): Deep weary detective sigh (gun stays low, shoulders rise then slump in pure exhaustion!)
+				# - Act 2 (shiba_scan): Calmly raises revolver across chest to inspect the brass cylinder & chamber, then lowers it with deadpan calm!
 				var side_eye := _smoothstep(0.66, 0.92, sin(elapsed * 0.22 + off)) * idle_scale
-				var nod_env := clampf(react_env + ready_f * 0.30, 0.0, 1.0)
+				var pick_e := clampf(react_env + ready_f * 0.30, 0.0, 1.0)
 				var sigh_in := 0.0
 				var sigh_slump := 0.0
 				if sb_name == "shiba_sigh":
@@ -2670,16 +2804,15 @@ func _tick_lineup_stage(dt: float) -> void:
 						sigh_slump = du
 					else:
 						sigh_slump = 1.0 - _ease_in_out_cubic((sb_u - 0.80) / 0.20)
-				var scan_e := sb_env if sb_name == "shiba_scan" else 0.0
-				var shiba_shrug := _trapezoid_beat(sb_u - 0.36, 0.12, 0.26, 0.14) * scan_e if sb_u >= 0.36 else 0.0
-				var scan_yaw := 0.28 * _trapezoid_beat(sb_u, 0.14, 0.56, 0.22) * scan_e
+				var inspect_e := sb_env if sb_name == "shiba_scan" else 0.0
+				var gun_check := clampf(maxf(inspect_e, pick_e * 0.70), 0.0, 1.0)
 
 				hips_rot = Vector3(0.0, 0.12 + wshift * 0.02, -0.015 + wshift * 0.014)
-				spine_rot = Vector3(0.02 + breath * 0.012 - 0.055 * sigh_in + 0.08 * sigh_slump, -0.04 + scan_yaw * 0.18, 0.01)
-				chest_rot = Vector3(0.01 + breath_lag * 0.012 - 0.05 * sigh_in + 0.07 * sigh_slump, -0.04 + scan_yaw * 0.22, 0.01)
-				head_rot = Vector3(0.03 - 0.06 * sigh_in + 0.11 * sigh_slump + 0.12 * sin(clampf(react_u * 1.4, 0.0, 1.0) * PI) * react_env, -0.05 - 0.16 * side_eye * (1.0 - active_step) + scan_yaw + 0.04 * hov_f, -0.03 * react_env - 0.06 * shiba_shrug)
-				sh_l_rot = Vector3(0.0, 0.0, 0.09 * sigh_in - 0.05 * sigh_slump + 0.08 * shiba_shrug + breath * 0.014)
-				sh_r_rot = Vector3(0.0, 0.0, -0.09 * sigh_in + 0.05 * sigh_slump - 0.08 * shiba_shrug - breath * 0.014)
+				spine_rot = Vector3(0.02 + breath * 0.012 - 0.055 * sigh_in + 0.08 * sigh_slump, -0.04 + 0.06 * gun_check, 0.01)
+				chest_rot = Vector3(0.01 + breath_lag * 0.012 - 0.05 * sigh_in + 0.07 * sigh_slump, -0.04 + 0.06 * gun_check, 0.01)
+				head_rot = Vector3(0.03 - 0.06 * sigh_in + 0.11 * sigh_slump + 0.14 * gun_check, -0.05 - 0.16 * side_eye * (1.0 - active_step) - 0.16 * gun_check + 0.04 * hov_f, -0.03 * react_env + 0.05 * gun_check)
+				sh_l_rot = Vector3(0.0, 0.0, 0.09 * sigh_in - 0.05 * sigh_slump + breath * 0.014)
+				sh_r_rot = Vector3(0.0, 0.0, -0.09 * sigh_in + 0.05 * sigh_slump - breath * 0.014)
 				thigh_l_rot = Vector3(-0.04, 0.05, 0.04)
 				thigh_r_rot = Vector3(0.04, -0.05, -0.04)
 				shin_l_rot = Vector3(0.05, 0.0, 0.0)
@@ -2687,19 +2820,19 @@ func _tick_lineup_stage(dt: float) -> void:
 				foot_l_rot = Vector3(-0.01, 0.10, 0.0)
 				foot_r_rot = Vector3(-0.03, -0.09, 0.0)
 
-				# Calm relaxed trench-coat arms at sides; tiny deadpan half-shrug on shiba_scan!
-				ua_l_rot = Vector3(-0.03 - 0.10 * shiba_shrug, 0.0, 0.03 + 0.08 * shiba_shrug)
-				fa_l_rot = Vector3(-0.10 - 0.54 * shiba_shrug, 0.12 * shiba_shrug, 0.0)
-				ha_l_rot = Vector3(0.04 + 0.12 * shiba_shrug, 0.0, 0.10 * shiba_shrug)
-				ua_r_rot = Vector3(-0.03 - 0.10 * shiba_shrug - 0.14 * nod_env, 0.0, -0.03 - 0.08 * shiba_shrug)
-				fa_r_rot = Vector3(-0.10 - 0.54 * shiba_shrug - 0.30 * nod_env, -0.12 * shiba_shrug, 0.0)
-				ha_r_rot = Vector3(0.04 + 0.12 * shiba_shrug, 0.0, -0.10 * shiba_shrug)
+				# Right paw grips the brass revolver low at his side; raises smoothly to chest level to inspect cylinder on shiba_scan / pick!
+				ua_l_rot = Vector3(-0.03, 0.0, 0.03)
+				fa_l_rot = Vector3(-0.10, 0.0, 0.0)
+				ha_l_rot = Vector3(0.04, 0.0, 0.0)
+				ua_r_rot = Vector3(-0.03 - 0.22 * gun_check, 0.0, -0.05 - 0.12 * gun_check)
+				fa_r_rot = Vector3(-0.10 - 0.68 * gun_check, 0.0, 0.0)
+				ha_r_rot = Vector3(0.04 + 0.08 * gun_check, 0.0, -0.14 * gun_check)
 
-				tgt["grip_r"] = lerpf(0.24, 0.52, nod_env)
+				tgt["grip_r"] = 0.94
 				tgt["smirk"] = 0.14 * react_env + 0.08 * hov_f
-				tgt["angry"] = 0.16 * scan_e
+				tgt["angry"] = 0.24 * gun_check
 				if sigh_slump > 0.18:
-					stand_blink_extra = maxf(stand_blink_extra, sigh_slump * 0.64)
+					stand_blink_extra = maxf(stand_blink_extra, sigh_slump * 0.66)
 					tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), sigh_slump * 0.16)
 
 		# Room Stage live voice speaking head-nod & jaw lip-sync feedback
