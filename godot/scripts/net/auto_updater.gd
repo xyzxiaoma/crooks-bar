@@ -11,7 +11,7 @@ extends Node
 ## Works identically with zero-CDN self-hosted `/updates/manifest.json` on your game server,
 ## Cloudflare R2 custom domains, or GitHub Releases raw URLs (with multi-source fallback).
 
-const APP_VERSION := "0.2.0"
+const APP_VERSION := "0.2.1"
 const ENGINE_COMPAT := "4.7"
 const UPDATES_DIR := "user://updates"
 const ACTIVE_PATCH_META := "user://updates/active_patch.json"

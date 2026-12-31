@@ -6,12 +6,12 @@
 
 **4 人第一人称 3D 复古酒馆心理博弈 × 俄罗斯轮盘 × 实时 3D 语音派对游戏**
 
-[![Release v0.2.0](https://img.shields.io/badge/Release-v0.2.0-E0B45A?style=for-the-badge)](https://github.com/xyzxiaoma/crooks-bar/releases/latest)
-[![Windows](https://img.shields.io/badge/Windows-x86__64-46B87A?style=for-the-badge&logo=windows)](https://github.com/xyzxiaoma/crooks-bar/releases/download/v0.2.0/CrooksBar-Windows.zip)
-[![macOS](https://img.shields.io/badge/macOS-Universal-E0B45A?style=for-the-badge&logo=apple)](https://github.com/xyzxiaoma/crooks-bar/releases/download/v0.2.0/CrooksBar-macOS.zip)
+[![Release v0.2.1](https://img.shields.io/badge/Release-v0.2.1-E0B45A?style=for-the-badge)](https://github.com/xyzxiaoma/crooks-bar/releases/latest)
+[![Windows](https://img.shields.io/badge/Windows-x86__64-46B87A?style=for-the-badge&logo=windows)](https://github.com/xyzxiaoma/crooks-bar/releases/latest/download/CrooksBar-Windows.zip)
+[![macOS](https://img.shields.io/badge/macOS-Universal-E0B45A?style=for-the-badge&logo=apple)](https://github.com/xyzxiaoma/crooks-bar/releases/latest/download/CrooksBar-macOS.zip)
 [![Godot 4](https://img.shields.io/badge/Godot-4.x_Forward+-478CBF?style=for-the-badge&logo=godotengine&logoColor=white)](https://godotengine.org/)
 
-[**立即免费下载 Windows 版**](https://github.com/xyzxiaoma/crooks-bar/releases/download/v0.2.0/CrooksBar-Windows.zip) · [**立即免费下载 macOS 版**](https://github.com/xyzxiaoma/crooks-bar/releases/download/v0.2.0/CrooksBar-macOS.zip) · [**全部版本 / Releases**](https://github.com/xyzxiaoma/crooks-bar/releases)
+[**立即免费下载 Windows 版**](https://github.com/xyzxiaoma/crooks-bar/releases/latest/download/CrooksBar-Windows.zip) · [**立即免费下载 macOS 版**](https://github.com/xyzxiaoma/crooks-bar/releases/latest/download/CrooksBar-macOS.zip) · [**全部版本 / Releases**](https://github.com/xyzxiaoma/crooks-bar/releases)
 
 </div>
 
@@ -74,8 +74,8 @@
 
 | 平台 | 下载包 | 系统要求 |
 | :--- | :--- | :--- |
-| **Windows** | [CrooksBar-Windows.zip](https://github.com/xyzxiaoma/crooks-bar/releases/download/v0.2.0/CrooksBar-Windows.zip) | Windows 10 / 11 (64-bit x86_64) |
-| **macOS** | [CrooksBar-macOS.zip](https://github.com/xyzxiaoma/crooks-bar/releases/download/v0.2.0/CrooksBar-macOS.zip) | macOS 11+ (Apple Silicon M1–M4) / macOS 10.15+ (Intel) |
+| **Windows** | [CrooksBar-Windows.zip](https://github.com/xyzxiaoma/crooks-bar/releases/latest/download/CrooksBar-Windows.zip) | Windows 10 / 11 (64-bit x86_64) |
+| **macOS** | [CrooksBar-macOS.zip](https://github.com/xyzxiaoma/crooks-bar/releases/latest/download/CrooksBar-macOS.zip) | macOS 11+ (Apple Silicon M1–M4) / macOS 10.15+ (Intel) |
 
 <details>
 <summary><b>Windows / macOS 首次打开提示（必看）</b></summary>

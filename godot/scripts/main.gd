@@ -136,6 +136,12 @@ var _last_phase := ""
 
 func _ready() -> void:
 	AutoUpdater.load_pending_patch()
+	if DisplayServer.get_name().to_lower() != "headless" and ResourceLoader.exists("res://assets/branding/app-icon.png"):
+		var app_icon_tex := load("res://assets/branding/app-icon.png") as Texture2D
+		if app_icon_tex != null:
+			var app_icon_img := app_icon_tex.get_image()
+			if app_icon_img != null and not app_icon_img.is_empty():
+				DisplayServer.set_icon(app_icon_img)
 	user_cfg = UserSettings.load_settings()
 	session_cfg = SessionStore.load_session()
 	var pref_cid: String = str(session_cfg.get("preferred_char_id", SessionStore.DEFAULT_CHAR_ID))

@@ -147,10 +147,11 @@ WIN_SIZE="$(size_file "$RELEASE_DIR/CrooksBar-Windows.zip")"
 MAC_SIZE="$(size_file "$RELEASE_DIR/CrooksBar-macOS.zip")"
 
 PATCH_JSON="null"
+MIN_BASE_VERSION="${MIN_BASE_VERSION:-0.2.0}"
 if [ "${EXPORT_PATCH:-0}" = "1" ]; then
   PATCH_FILE="$RELEASE_DIR/patch-${VERSION}.pck"
-  echo "[release] Exporting standalone resource pack patch-${VERSION}.pck..."
-  "$GODOT_BIN" --headless --path "$GODOT_DIR" --export-pack "Windows Desktop" "$PATCH_FILE"
+  echo "[release] Exporting compact hot-patch pack patch-${VERSION}.pck..."
+  "$GODOT_BIN" --headless --path "$GODOT_DIR" --export-pack "HotPatch" "$PATCH_FILE"
   PATCH_SHA="$(sha256_file "$PATCH_FILE")"
   PATCH_SIZE="$(size_file "$PATCH_FILE")"
   PATCH_JSON=$(cat <<PJSON
@@ -161,7 +162,7 @@ if [ "${EXPORT_PATCH:-0}" = "1" ]; then
     ],
     "sha256": "${PATCH_SHA}",
     "size_bytes": ${PATCH_SIZE},
-    "min_base_version": "${VERSION}"
+    "min_base_version": "${MIN_BASE_VERSION}"
   }
 PJSON
 )
@@ -171,10 +172,10 @@ TODAY="$(date -u +%Y-%m-%d)"
 cat > "$RELEASE_DIR/manifest.json" <<EOF
 {
   "version": "${VERSION}",
-  "min_required_version": "${VERSION}",
+  "min_required_version": "${MIN_REQUIRED_VERSION:-0.2.0}",
   "engine_compat": "${ENGINE_COMPAT}",
   "release_date": "${TODAY}",
-  "notes": "1. 优化多人联机稳定性与高并发抗压能力\\n2. 新增内置一键检查更新与热更新补丁机制\\n3. 正式支持 Windows (x86_64) 与 macOS (Universal) 双端",
+  "notes": "${RELEASE_NOTES:-1. 修复 macOS/Windows 应用图标偏移问题，升级为居中深色酒馆徽章图标\\n2. 优化游戏内徽章透明度与居中对齐\\n3. 验证应用内 .pck 轻量热更新与自动重启流程}",
   "patch": ${PATCH_JSON},
   "downloads": {
     "windows": {
