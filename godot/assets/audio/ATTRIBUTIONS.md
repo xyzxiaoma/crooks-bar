@@ -23,5 +23,5 @@ All 4 playable characters' `[4] 狂笑` signature laughs (`bark_*_laugh.ogg`) an
 - **Don Porky (`bark_porky_laugh.ogg`)**: Freesound CC0 `Pig.ogg` (#536746, joyful rhythmic pig oink-chuckle)
 - **Clucky (`bark_clucky_laugh.ogg`)**: Wikimedia Commons `File:Ayam ketawa v.ogg` (real Indonesian *Ayam Ketawa* laughing rooster)
 - **Madame Foxy (`bark_foxy_laugh.ogg`)**: Freesound CC0 `Cute Arctic White Fox Laughing Vine.mp3` (#527361, trimmed strictly to pure fox laugh vocalization `2.18s–4.35s`)
-- **Deadpan Shiba (`bark_shiba_laugh.ogg`)**: Mixkit SFX #52 (*Big tired dog panting*, Mixkit Sound Effects Free License — real dog rhythmic laugh-pant)
+- **Deadpan Shiba (`bark_shiba_laugh.ogg`)**: Freesound CC0 `Sassy_Husky.wav` (#570959, mocking rhythmic sassy dog vocal laugh — zero panting)
 - **Generic Animal Laugh (`emote_laugh.ogg`)**: Mixkit SFX #419 (*Hyena cartoon laugh*, Mixkit Sound Effects Free License)
