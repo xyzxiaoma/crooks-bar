@@ -114,7 +114,12 @@ static func make_seamless_smoke_noise_texture(sz := 128) -> ImageTexture:
 	_cached_smoke_noise = ImageTexture.create_from_image(out)
 	return _cached_smoke_noise
 
+static var _cached_soft_circles: Dictionary = {}
+
 static func make_soft_circle_texture(tint: Color = Color(1.0, 0.88, 0.62, 1.0)) -> ImageTexture:
+	var key := "%.3f,%.3f,%.3f,%.3f" % [tint.r, tint.g, tint.b, tint.a]
+	if _cached_soft_circles.has(key):
+		return _cached_soft_circles[key]
 	var sz := 64
 	var img := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
 	var c := Vector2(sz * 0.5, sz * 0.5)
@@ -123,4 +128,6 @@ static func make_soft_circle_texture(tint: Color = Color(1.0, 0.88, 0.62, 1.0)) 
 			var d := Vector2(x, y).distance_to(c) / (sz * 0.5)
 			var a := pow(clampf(1.0 - d, 0.0, 1.0), 2.2) * tint.a
 			img.set_pixel(x, y, Color(tint.r, tint.g, tint.b, a))
-	return ImageTexture.create_from_image(img)
+	var tex := ImageTexture.create_from_image(img)
+	_cached_soft_circles[key] = tex
+	return tex

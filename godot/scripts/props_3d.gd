@@ -227,6 +227,8 @@ class MysteryBoxNode extends Node3D:
 		inner_light.omni_range = 1.9
 		inner_light.light_energy = 0.0
 		inner_light.shadow_enabled = false
+		inner_light.light_volumetric_fog_energy = 0.0
+		inner_light.visible = false
 		add_child(inner_light)
 
 		# Transient reveal / swap-shudder burst light (non-shadow)
@@ -234,6 +236,8 @@ class MysteryBoxNode extends Node3D:
 		_fx_light.omni_range = 1.8
 		_fx_light.light_energy = 0.0
 		_fx_light.shadow_enabled = false
+		_fx_light.light_volumetric_fog_energy = 0.0
+		_fx_light.visible = false
 		add_child(_fx_light)
 
 		# --- 4 Sculpted Interior Item Props tucked neatly inside velvet cavity ---
@@ -290,6 +294,8 @@ class MysteryBoxNode extends Node3D:
 		gold_glint_light.omni_range = 0.85
 		gold_glint_light.light_energy = 0.0
 		gold_glint_light.shadow_enabled = false
+		gold_glint_light.light_volumetric_fog_energy = 0.0
+		gold_glint_light.visible = false
 		gold_grp.add_child(gold_glint_light)
 
 		# One-shot celebratory golden sparkle burst on GOLD reveal
@@ -383,6 +389,8 @@ class MysteryBoxNode extends Node3D:
 		bomb_fuse_light.omni_range = 0.75
 		bomb_fuse_light.light_energy = 0.0
 		bomb_fuse_light.shadow_enabled = false
+		bomb_fuse_light.light_volumetric_fog_energy = 0.0
+		bomb_fuse_light.visible = false
 		bomb_grp.add_child(bomb_fuse_light)
 
 		bomb_spark_particles = GPUParticles3D.new()
@@ -838,6 +846,7 @@ class MysteryBoxNode extends Node3D:
 			var sf := _bomb_strobe_timer / 0.92
 			strobe_boost = (0.5 + 0.5 * sin(elapsed * 42.0)) * 3.4 * sf
 		inner_light.light_energy = open_f * (base_energy + sin(elapsed * 9.0) * 0.25 + strobe_boost)
+		inner_light.visible = inner_light.light_energy > 0.005
 
 		# Transient FX light (swap crimson flash, gold warm flash, robin emerald gleam, snipe crimson lock pulse)
 		if _fx_light_timer > 0.0:
@@ -847,8 +856,10 @@ class MysteryBoxNode extends Node3D:
 			if _snipe_pulse_timer > 0.0:
 				fx_e *= (0.55 + 0.45 * absf(sin(elapsed * 26.0)))
 			_fx_light.light_energy = fx_e
+			_fx_light.visible = fx_e > 0.005
 		else:
 			_fx_light.light_energy = 0.0
+			_fx_light.visible = false
 
 		# Animated crackling bomb fuse spark & frantic micro-tremor on reveal
 		var bomb_active := show_inside and (current_item == "BOMB")
@@ -862,6 +873,7 @@ class MysteryBoxNode extends Node3D:
 			bomb_spark_particles.emitting = bomb_active
 		if bomb_fuse_light != null:
 			bomb_fuse_light.light_energy = (1.6 + sin(elapsed * 36.0) * 0.65) * open_f if bomb_active else 0.0
+			bomb_fuse_light.visible = bomb_fuse_light.light_energy > 0.005
 		if item_nodes.has("BOMB"):
 			var shake_amp := (0.0042 if _bomb_strobe_timer > 0.0 else 0.0022) if (bomb_active and not is_peek_only) else 0.0
 			item_nodes["BOMB"].position = bomb_base_pos + Vector3(sin(elapsed * 46.0) * shake_amp, 0.0, cos(elapsed * 39.0) * shake_amp)
@@ -875,7 +887,9 @@ class MysteryBoxNode extends Node3D:
 				sm.emission_energy_multiplier = shimmer if gold_active else 0.0
 		if gold_glint_light != null:
 			gold_glint_light.light_energy = (0.95 + sin(elapsed * 6.4) * 0.45 + reveal_pulse * 1.4) * open_f if gold_active else 0.0
-			gold_glint_light.position = Vector3(sin(elapsed * 2.1) * 0.07, 0.17, cos(elapsed * 2.1) * 0.04)
+			gold_glint_light.visible = gold_glint_light.light_energy > 0.005
+			if gold_glint_light.visible:
+				gold_glint_light.position = Vector3(sin(elapsed * 2.1) * 0.07, 0.17, cos(elapsed * 2.1) * 0.04)
 
 		# SNIPE sharp crimson targeting pulse
 		var snipe_spd := 2.0
@@ -1036,6 +1050,8 @@ class RevolverNode extends Node3D:
 		muzzle_light.omni_range = 5.2
 		muzzle_light.light_energy = 0.0
 		muzzle_light.shadow_enabled = false
+		muzzle_light.light_volumetric_fog_energy = 0.0
+		muzzle_light.visible = false
 		model_root.add_child(muzzle_light)
 
 		# Metallic specular hammer-cock glint (non-shadow, distinct from spin!)
@@ -1047,6 +1063,8 @@ class RevolverNode extends Node3D:
 		_hammer_glint_light.omni_range = 0.55
 		_hammer_glint_light.light_energy = 0.0
 		_hammer_glint_light.shadow_enabled = false
+		_hammer_glint_light.light_volumetric_fog_energy = 0.0
+		_hammer_glint_light.visible = false
 		model_root.add_child(_hammer_glint_light)
 
 		_hammer_glint_mesh = MeshInstance3D.new()
@@ -1218,12 +1236,14 @@ class RevolverNode extends Node3D:
 			_hammer_cock_glint = maxf(0.0, _hammer_cock_glint - dt)
 			var gn := _hammer_cock_glint / 0.22
 			_hammer_glint_light.light_energy = 3.2 * pow(gn, 1.5)
+			_hammer_glint_light.visible = _hammer_glint_light.light_energy > 0.005
 			if _hammer_glint_mesh != null:
 				_hammer_glint_mesh.visible = true
 				var gs := 0.35 + sin(gn * PI) * 1.15
 				_hammer_glint_mesh.scale = Vector3(gs, gs, 1.0)
 		else:
 			_hammer_glint_light.light_energy = 0.0
+			_hammer_glint_light.visible = false
 			if _hammer_glint_mesh != null:
 				_hammer_glint_mesh.visible = false
 
@@ -1251,32 +1271,57 @@ class RevolverNode extends Node3D:
 			light_timer = maxf(0.0, light_timer - dt)
 			var ln := light_timer / 0.18
 			muzzle_light.light_energy = 15.0 * pow(ln, 1.55)
+			muzzle_light.visible = muzzle_light.light_energy > 0.005
 		else:
 			muzzle_light.light_energy = 0.0
+			muzzle_light.visible = false
 
-## ---------- DYNAMIC CHIP STACK ----------
+## ---------- DYNAMIC CHIP STACK (Instanced MultiMesh: 3 draw calls instead of 24 per player!) ----------
 class ChipStackNode extends Node3D:
-	var chips: Array[MeshInstance3D] = []
+	static var _shared_chip_mesh: CylinderMesh = null
+	static var _shared_chip_mats: Array = []
+	var _stack_mms: Array[MultiMesh] = []
+	var _stack_nodes: Array[MultiMeshInstance3D] = []
 
 	func setup(crest_tex: Texture2D = null) -> void:
-		var mats := [
-			Props3D._make_std_mat(Color(0.78, 0.16, 0.20), 0.35, 0.25),
-			Props3D._make_std_mat(Color(0.90, 0.71, 0.28), 0.24, 0.78, crest_tex),
-			Props3D._make_std_mat(Color(0.15, 0.16, 0.20), 0.38, 0.30),
-		]
-		for i in range(24):
-			var stack_i := i / 8
-			var level := i % 8
+		if _shared_chip_mesh == null:
+			_shared_chip_mesh = CylinderMesh.new()
+			_shared_chip_mesh.top_radius = 0.044
+			_shared_chip_mesh.bottom_radius = 0.044
+			_shared_chip_mesh.height = 0.012
+			_shared_chip_mesh.radial_segments = 16
+		if _shared_chip_mats.is_empty():
+			_shared_chip_mats = [
+				Props3D._make_std_mat(Color(0.78, 0.16, 0.20), 0.35, 0.25),
+				Props3D._make_std_mat(Color(0.90, 0.71, 0.28), 0.24, 0.78, crest_tex),
+				Props3D._make_std_mat(Color(0.15, 0.16, 0.20), 0.38, 0.30),
+			]
+		_stack_mms.clear()
+		_stack_nodes.clear()
+		for stack_i in range(3):
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.mesh = _shared_chip_mesh
+			mm.instance_count = 8
+			mm.visible_instance_count = 8
 			var ang := float(stack_i - 1) * 1.05
-			# Realistic casino chip diameter (8.8cm) and compact cluster so chips never clip glasses or hands!
-			var pos := Vector3(sin(ang) * 0.102, 0.007 + level * 0.0135, cos(ang) * 0.058 - 0.035)
-			var m := Props3D._add_cyl(self, 0.044, 0.044, 0.012, pos, mats[stack_i % 3], 18)
-			chips.append(m)
+			for level in range(8):
+				# Realistic casino chip diameter (8.8cm) and compact cluster so chips never clip glasses or hands!
+				var pos := Vector3(sin(ang) * 0.102, 0.007 + level * 0.0135, cos(ang) * 0.058 - 0.035)
+				mm.set_instance_transform(level, Transform3D(Basis.IDENTITY, pos))
+			var mmi := MultiMeshInstance3D.new()
+			mmi.multimesh = mm
+			mmi.material_override = _shared_chip_mats[stack_i]
+			add_child(mmi)
+			_stack_mms.append(mm)
+			_stack_nodes.append(mmi)
 
 	func set_amount(amount: int) -> void:
-		var count: int = clampi(int(ceil(float(amount) / 110.0)), 0, chips.size())
-		for i in range(chips.size()):
-			chips[i].visible = i < count
+		var count: int = clampi(int(ceil(float(amount) / 110.0)), 0, 24)
+		for stack_i in range(_stack_mms.size()):
+			var vis := clampi(count - stack_i * 8, 0, 8)
+			_stack_mms[stack_i].visible_instance_count = vis
+			_stack_nodes[stack_i].visible = vis > 0
 
 ## ---------- PHYSICAL 3D ILLUSTRATED TAROT CHEAT CARD ON TABLE ----------
 class TableCardNode extends Node3D:
@@ -1568,6 +1613,7 @@ class LitCigarNode extends Node3D:
 		ember_light.omni_range = 0.52
 		ember_light.light_energy = 0.18
 		ember_light.shadow_enabled = false
+		ember_light.light_volumetric_fog_energy = 0.0
 		add_child(ember_light)
 
 		# Lightweight rising world-space smoke wisp trailing lazily from the ember tip (texture-driven shader!)
@@ -1686,18 +1732,33 @@ static func _set_coaster_visible(glass_node: Node, vis: bool) -> void:
 	if coaster != null:
 		coaster.visible = vis
 
+static var _fp_arm_shared_mats: Dictionary = {}
+
 static func _lift_fp_arm_visibility(arm_root: Node) -> void:
-	var mats: Array = []
-	_collect_standard_materials(arm_root, mats)
-	for m_raw in mats:
-		var sm := m_raw as StandardMaterial3D
-		if sm == null:
-			continue
-		# Gently lift dark leather/sleeve readability in candlelit Noir speakeasy without washing out PBR contrast
-		sm.rim_enabled = true
-		sm.rim = 0.42
-		sm.rim_tint = 0.55
-		sm.albedo_color = sm.albedo_color.lerp(Color(0.95, 0.86, 0.72), 0.14)
+	_apply_shared_fp_arm_mats(arm_root)
+
+static func _apply_shared_fp_arm_mats(node: Node) -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.mesh != null:
+			for s in range(mi.mesh.get_surface_count()):
+				var mat := mi.get_active_material(s)
+				if mat is StandardMaterial3D:
+					var key := mat.resource_name
+					if not key.is_empty() and _fp_arm_shared_mats.has(key):
+						mi.set_surface_override_material(s, _fp_arm_shared_mats[key])
+					else:
+						var sm := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
+						# Gently lift dark leather/sleeve readability in candlelit Noir speakeasy without washing out PBR contrast
+						sm.rim_enabled = true
+						sm.rim = 0.42
+						sm.rim_tint = 0.55
+						sm.albedo_color = sm.albedo_color.lerp(Color(0.95, 0.86, 0.72), 0.14)
+						if not key.is_empty():
+							_fp_arm_shared_mats[key] = sm
+						mi.set_surface_override_material(s, sm)
+	for ch in node.get_children():
+		_apply_shared_fp_arm_mats(ch)
 
 static func build_fp_cheat_card(ctype: String) -> Node3D:
 	var root := Node3D.new()
@@ -1852,6 +1913,7 @@ static func build_gold_coin(with_trail_glint := false) -> Node3D:
 	glint.omni_range = 0.72 if with_trail_glint else 0.48
 	glint.light_energy = 0.90 if with_trail_glint else 0.36
 	glint.shadow_enabled = false
+	glint.light_volumetric_fog_energy = 0.0
 	root.add_child(glint)
 
 	if with_trail_glint:

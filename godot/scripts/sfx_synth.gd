@@ -121,11 +121,12 @@ func _process(dt: float) -> void:
 		_ambient_player.play()
 	var tgt_db := _ambient_target_db(_ambient_mode)
 	var tgt_pitch := _ambient_target_pitch(_ambient_mode)
-	var k := 1.0 - exp(-dt * 2.4)
-	_ambient_gain_cur_db = lerpf(_ambient_gain_cur_db, tgt_db, k)
-	_ambient_pitch_cur = lerpf(_ambient_pitch_cur, tgt_pitch, k)
-	_ambient_player.volume_db = clampf(_ambient_gain_cur_db + _effective_gain_db(), -80.0, 0.0)
-	_ambient_player.pitch_scale = clampf(_ambient_pitch_cur, 0.80, 1.12)
+	if absf(_ambient_gain_cur_db - tgt_db) > 0.02 or absf(_ambient_pitch_cur - tgt_pitch) > 0.002:
+		var k := 1.0 - exp(-dt * 2.4)
+		_ambient_gain_cur_db = lerpf(_ambient_gain_cur_db, tgt_db, k)
+		_ambient_pitch_cur = lerpf(_ambient_pitch_cur, tgt_pitch, k)
+		_ambient_player.volume_db = clampf(_ambient_gain_cur_db + _effective_gain_db(), -80.0, 0.0)
+		_ambient_player.pitch_scale = clampf(_ambient_pitch_cur, 0.80, 1.12)
 
 func _ambient_target_db(mode: String) -> float:
 	match mode:

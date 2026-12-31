@@ -451,6 +451,16 @@ func _process_mic_capture(delta: float) -> void:
 		_set_speaking(false)
 		return
 
+	var needs_capture: bool = _lobby_mic_test or (_bound_net != null and is_instance_valid(_bound_net) and _bound_net.is_online())
+	if _muted or not needs_capture:
+		if _capture_effect.get_frames_available() > 0:
+			_capture_effect.clear_buffer()
+		if not _pcm_accum.is_empty():
+			_pcm_accum.clear()
+		_update_local_rms(0.0)
+		_set_speaking(false)
+		return
+
 	var avail_frames: int = _capture_effect.get_frames_available()
 	if avail_frames <= 0:
 		# Smoothly decay local RMS when no new frames arrived yet
@@ -462,11 +472,6 @@ func _process_mic_capture(delta: float) -> void:
 		return
 
 	var stereo_buf: PackedVector2Array = _capture_effect.get_buffer(avail_frames)
-	if _muted:
-		_pcm_accum.clear()
-		_update_local_rms(0.0)
-		_set_speaking(false)
-		return
 
 	_append_resampled_mono(stereo_buf)
 

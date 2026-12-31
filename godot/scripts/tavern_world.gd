@@ -160,6 +160,14 @@ var camera := Camera3D.new()
 var fp_roulette_pivot := Node3D.new()
 var fp_arm_holder := Node3D.new()
 var fp_revolver_mount := Node3D.new()
+var _fp_revolver_arm_built := false
+var _fp_drink_arm_built := false
+var _fp_smoke_arm_built := false
+var _fp_point_arm_built := false
+var _fp_coin_arm_built := false
+var _fp_cards_built := false
+var _pbr_mat_cache: Dictionary = {}
+var _upgrade_mat_cache: Dictionary = {}
 var fp_light := OmniLight3D.new()
 var fp_death_smoke := GPUParticles3D.new()
 var fp_raise_t := 0.0
@@ -413,6 +421,11 @@ var _proj_z_cur := 0.48
 
 func _ready() -> void:
 	wood_tex = ProceduralTextures.make_wood_texture()
+	_apply_runtime_render_profile()
+	_update_hidpi_3d_scale()
+	var vp := get_viewport()
+	if vp != null and not vp.size_changed.is_connected(_update_hidpi_3d_scale):
+		vp.size_changed.connect(_update_hidpi_3d_scale)
 
 	_build_environment()
 	_build_tavern_room()
@@ -442,7 +455,45 @@ func _ready() -> void:
 	_build_landlord_owl()
 	call_deferred("_prewarm_particles")
 
+func _apply_runtime_render_profile() -> void:
+	if DisplayServer.get_name().to_lower() == "headless":
+		return
+	var vp: Viewport = get_viewport()
+	if vp != null:
+		vp.msaa_3d = Viewport.MSAA_2X
+		vp.positional_shadow_atlas_size = 2048
+	RenderingServer.environment_set_ssao_quality(RenderingServer.ENV_SSAO_QUALITY_VERY_LOW, true, 0.5, 2, 50.0, 300.0)
+	RenderingServer.positional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_LOW)
+	RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_LOW)
+	RenderingServer.environment_set_volumetric_fog_volume_size(32, 32)
+
+func _update_hidpi_3d_scale() -> void:
+	if DisplayServer.get_name().to_lower() == "headless":
+		return
+	var vp: Viewport = get_viewport()
+	if vp == null:
+		return
+	var sz: Vector2 = Vector2((vp as Window).size) if (vp is Window) else vp.get_visible_rect().size
+	var area: float = maxf(1.0, sz.x) * maxf(1.0, sz.y)
+	# Cap 3D render buffer near 1920x1080 (~2.07M px) on Retina/4K displays while keeping 2D UI & fonts native HiDPI!
+	const MAX_3D_PIXELS := 2073600.0
+	if area > MAX_3D_PIXELS * 1.05:
+		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR
+		vp.fsr_sharpness = 0.2
+		vp.scaling_3d_scale = clampf(sqrt(MAX_3D_PIXELS / area), 0.55, 1.0)
+	else:
+		vp.scaling_3d_scale = 1.0
+
+func _disable_shadow_casting(node: Node) -> void:
+	if node is GeometryInstance3D:
+		(node as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for ch in node.get_children():
+		_disable_shadow_casting(ch)
+
 func _load_pbr_mat(slot: String, tint := Color(1, 1, 1), uv_scale := Vector3.ONE, rough_scale := 1.0, metal := 0.0, normal_scale := 1.0) -> StandardMaterial3D:
+	var key := "%s|%s|%s|%.3f|%.3f|%.3f" % [slot, str(tint), str(uv_scale), rough_scale, metal, normal_scale]
+	if _pbr_mat_cache.has(key):
+		return _pbr_mat_cache[key] as StandardMaterial3D
 	var base := "res://assets/polyhaven/textures/%s/" % slot
 	var m := StandardMaterial3D.new()
 	m.albedo_color = tint
@@ -457,6 +508,7 @@ func _load_pbr_mat(slot: String, tint := Color(1, 1, 1), uv_scale := Vector3.ONE
 		m.normal_scale = normal_scale
 	if ResourceLoader.exists(base + "roughness.jpg"):
 		m.roughness_texture = load(base + "roughness.jpg") as Texture2D
+	_pbr_mat_cache[key] = m
 	return m
 
 func _apply_polyhaven_surface_upgrade(node: Node, slot_rules: Dictionary) -> void:
@@ -470,20 +522,32 @@ func _apply_polyhaven_surface_upgrade(node: Node, slot_rules: Dictionary) -> voi
 					if mname.contains(key) or mi.name.to_lower().contains(key):
 						var cfg: Dictionary = slot_rules[key]
 						if mat is StandardMaterial3D:
-							var sm := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
-							var base := "res://assets/polyhaven/textures/%s/" % str(cfg["slot"])
-							if cfg.get("replace_albedo", true) and ResourceLoader.exists(base + "albedo.jpg"):
-								sm.albedo_texture = load(base + "albedo.jpg") as Texture2D
-								sm.albedo_color = cfg.get("tint", Color.WHITE)
-							if ResourceLoader.exists(base + "normal.jpg"):
-								sm.normal_enabled = true
-								sm.normal_texture = load(base + "normal.jpg") as Texture2D
-								sm.normal_scale = float(cfg.get("normal_scale", 1.0))
-							if ResourceLoader.exists(base + "roughness.jpg"):
-								sm.roughness_texture = load(base + "roughness.jpg") as Texture2D
-								sm.roughness = float(cfg.get("rough", 0.9))
-							if cfg.has("uv_scale"):
-								sm.uv1_scale = cfg["uv_scale"]
+							var cache_key := "%d|%s|%s|%s|%.3f|%.3f|%s" % [
+								mat.get_instance_id(),
+								str(cfg["slot"]),
+								str(cfg.get("replace_albedo", true)),
+								str(cfg.get("tint", Color.WHITE)),
+								float(cfg.get("rough", 0.9)),
+								float(cfg.get("normal_scale", 1.0)),
+								str(cfg.get("uv_scale", Vector3.ONE)),
+							]
+							var sm: StandardMaterial3D = _upgrade_mat_cache.get(cache_key, null) as StandardMaterial3D
+							if sm == null:
+								sm = (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
+								var base := "res://assets/polyhaven/textures/%s/" % str(cfg["slot"])
+								if cfg.get("replace_albedo", true) and ResourceLoader.exists(base + "albedo.jpg"):
+									sm.albedo_texture = load(base + "albedo.jpg") as Texture2D
+									sm.albedo_color = cfg.get("tint", Color.WHITE)
+								if ResourceLoader.exists(base + "normal.jpg"):
+									sm.normal_enabled = true
+									sm.normal_texture = load(base + "normal.jpg") as Texture2D
+									sm.normal_scale = float(cfg.get("normal_scale", 1.0))
+								if ResourceLoader.exists(base + "roughness.jpg"):
+									sm.roughness_texture = load(base + "roughness.jpg") as Texture2D
+									sm.roughness = float(cfg.get("rough", 0.9))
+								if cfg.has("uv_scale"):
+									sm.uv1_scale = cfg["uv_scale"]
+								_upgrade_mat_cache[cache_key] = sm
 							mi.set_surface_override_material(s, sm)
 						break
 	for ch in node.get_children():
@@ -544,105 +608,71 @@ func _build_camera() -> void:
 	fp_roulette_pivot.add_child(fp_arm_holder)
 	fp_roulette_pivot.add_child(fp_revolver_mount)
 
-	var fp_scale := 0.84
-	var fp_mount_pos := Vector3(0.0, 0.088 * fp_scale, 0.125 * fp_scale)
-	var fp_mount_basis := Basis.IDENTITY
-	if ResourceLoader.exists("res://assets/models/rigged/fp_revolver_arm.glb"):
-		var fp_arm := Props3D._instantiate_glb("res://assets/models/rigged/fp_revolver_arm.glb")
-		fp_arm.scale = Vector3(fp_scale, fp_scale, fp_scale)
-		fp_arm_holder.add_child(fp_arm)
-		var mount_node := Props3D._find_named_node3d(fp_arm, ["RevolverMount", "GripAnchor", "HandSocket", "WeaponSocket"])
-		if mount_node != null:
-			var m_xf := Props3D._local_xform_in_ancestor(mount_node, fp_arm)
-			fp_mount_pos = m_xf.origin * fp_arm.scale
-			fp_mount_basis = m_xf.basis.orthonormalized()
-	fp_revolver_mount.position = fp_mount_pos
-	fp_revolver_mount.basis = fp_mount_basis
-
-	# First-Person Drink Rig (sculpted fp_drink_arm.glb gripping cut-crystal whiskey_glass.glb + soft warm amber glow)
+	# First-Person Social & Cheat Card pivots (3D GLB arm rigs are lazy-loaded on first use to save startup RAM/VRAM!)
 	fp_drink_pivot.visible = false
 	fp_drink_pivot.position = _fp_drink_pos_cur
 	fp_drink_pivot.rotation = _fp_drink_rot_cur
 	camera.add_child(fp_drink_pivot)
-	var fp_drink_bundle := Props3D.build_fp_drink_arm()
-	var fp_drink_root: Node3D = fp_drink_bundle["root"]
-	fp_drink_glass = fp_drink_bundle["glass"] as Node3D
-	fp_drink_arm_has_model = bool(fp_drink_bundle["has_arm"])
-	fp_drink_pivot.add_child(fp_drink_root)
 	fp_drink_light.position = Vector3(-0.14, 0.10, 0.14)
 	fp_drink_light.light_color = Color(1.0, 0.68, 0.24)
 	fp_drink_light.omni_range = 0.80
 	fp_drink_light.light_energy = 0.0
+	fp_drink_light.light_volumetric_fog_energy = 0.0
+	fp_drink_light.visible = false
 	fp_drink_pivot.add_child(fp_drink_light)
 
-	# First-Person Smoke Rig (sculpted fp_cigar_arm.glb V-pinching sculpted lit_cigar.glb + warm ember leather-glove glow)
 	fp_smoke_pivot.visible = false
 	fp_smoke_pivot.position = _fp_smoke_pos_cur
 	fp_smoke_pivot.rotation = _fp_smoke_rot_cur
 	camera.add_child(fp_smoke_pivot)
-	var fp_cigar_bundle := Props3D.build_fp_cigar_hand()
-	var fp_cigar_hand: Node3D = fp_cigar_bundle["root"]
-	fp_cigar_node = fp_cigar_bundle["cigar"] as Props3D.LitCigarNode
-	fp_smoke_arm_has_model = bool(fp_cigar_bundle["has_arm"])
-	fp_cigar_node.set_emitting(false)
-	fp_smoke_pivot.add_child(fp_cigar_hand)
 	fp_smoke_light.position = Vector3(-0.08, 0.06, -0.06)
 	fp_smoke_light.light_color = Color(1.0, 0.44, 0.12)
 	fp_smoke_light.omni_range = 0.65
 	fp_smoke_light.light_energy = 0.0
+	fp_smoke_light.light_volumetric_fog_energy = 0.0
+	fp_smoke_light.visible = false
 	fp_smoke_pivot.add_child(fp_smoke_light)
 
-	# First-Person Sculpted Pointing Arm (for [3] slam_point & [4] laugh mocking rim-slap)
 	fp_point_pivot.visible = false
 	fp_point_pivot.position = _fp_point_pos_cur
 	fp_point_pivot.rotation = _fp_point_rot_cur
 	camera.add_child(fp_point_pivot)
-	var fp_point_bundle := Props3D.build_fp_point_arm()
-	fp_point_pivot.add_child(fp_point_bundle["root"])
-	fp_point_arm_has_model = bool(fp_point_bundle["has_arm"])
-	fp_point_index_tip = fp_point_bundle["index_tip"] as Node3D
 	fp_point_light.position = Vector3(-0.10, 0.12, 0.10)
 	fp_point_light.light_color = Color(1.0, 0.80, 0.50)
 	fp_point_light.omni_range = 0.72
 	fp_point_light.light_energy = 0.0
+	fp_point_light.light_volumetric_fog_energy = 0.0
+	fp_point_light.visible = false
 	fp_point_pivot.add_child(fp_point_light)
 
-	# First-Person Sculpted Coin-Flip Arm (for [5] coin_flip with CoinMount + held gold_coin.glb)
 	fp_coin_pivot.visible = false
 	fp_coin_pivot.position = _fp_coin_pos_cur
 	fp_coin_pivot.rotation = _fp_coin_rot_cur
 	camera.add_child(fp_coin_pivot)
-	var fp_coin_bundle := Props3D.build_fp_coin_arm()
-	fp_coin_pivot.add_child(fp_coin_bundle["root"])
-	fp_coin_arm_has_model = bool(fp_coin_bundle["has_arm"])
-	fp_coin_mount = fp_coin_bundle["coin_mount"] as Node3D
-	fp_held_coin = fp_coin_bundle["held_coin"] as Node3D
 	fp_coin_light.position = Vector3(-0.08, 0.14, 0.08)
 	fp_coin_light.light_color = Color(1.0, 0.84, 0.42)
 	fp_coin_light.omni_range = 0.78
 	fp_coin_light.light_energy = 0.0
+	fp_coin_light.light_volumetric_fog_energy = 0.0
+	fp_coin_light.visible = false
 	fp_coin_pivot.add_child(fp_coin_light)
 
-	# First-Person 3D Tarot Cheat Card Rig (glowing physical PEEK / SWAP card flick!)
 	fp_card_pivot.visible = false
 	fp_card_pivot.position = Vector3(0.24, -0.34, -0.44)
 	camera.add_child(fp_card_pivot)
-	fp_card_peek = Props3D.build_fp_cheat_card("PEEK")
-	fp_card_swap = Props3D.build_fp_cheat_card("SWAP")
-	fp_card_peek.visible = false
-	fp_card_swap.visible = false
-	fp_card_pivot.add_child(fp_card_peek)
-	fp_card_pivot.add_child(fp_card_swap)
 	fp_card_light.position = Vector3(0.0, 0.04, 0.08)
 	fp_card_light.light_color = Color(1.0, 0.84, 0.36)
 	fp_card_light.omni_range = 0.65
 	fp_card_light.light_energy = 0.0
+	fp_card_light.light_volumetric_fog_energy = 0.0
+	fp_card_light.visible = false
 	fp_card_pivot.add_child(fp_card_light)
 
 	fp_light.position = Vector3(-0.14, 0.18, -0.28)
 	fp_light.light_color = Color(1.0, 0.82, 0.56)
 	fp_light.light_energy = 0.62
 	fp_light.omni_range = 1.6
+	fp_light.light_volumetric_fog_energy = 0.0
 	fp_light.visible = false
 	camera.add_child(fp_light)
 
@@ -753,6 +783,7 @@ func _build_tavern_room() -> void:
 	plane.size = Vector2(14.0, 14.0)
 	floor_m.mesh = plane
 	floor_m.material_override = floor_mat
+	floor_m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(floor_m)
 
 	# Card Table: deep matte baize felt + rich satin mahogany rim (no blown-out neon specular ring!)
@@ -790,18 +821,21 @@ func _build_tavern_room() -> void:
 	for bx in [-3.0, 0.0, 3.0]:
 		var wb := Props3D._instantiate_glb("res://assets/models/env/tavern_wall_bay.glb")
 		_apply_polyhaven_surface_upgrade(wb, wall_rules)
+		_disable_shadow_casting(wb)
 		wb.position = Vector3(bx, 0.0, -3.75)
 		add_child(wb)
 
 	for bz in [-2.25, 0.75, 3.75]:
 		var wl := Props3D._instantiate_glb("res://assets/models/env/tavern_wall_bay.glb")
 		_apply_polyhaven_surface_upgrade(wl, wall_rules)
+		_disable_shadow_casting(wl)
 		wl.position = Vector3(-4.40, 0.0, bz)
 		wl.rotation.y = PI * 0.5
 		add_child(wl)
 
 		var wr := Props3D._instantiate_glb("res://assets/models/env/tavern_wall_bay.glb")
 		_apply_polyhaven_surface_upgrade(wr, wall_rules)
+		_disable_shadow_casting(wr)
 		wr.position = Vector3(4.40, 0.0, bz)
 		wr.rotation.y = -PI * 0.5
 		add_child(wr)
@@ -810,6 +844,7 @@ func _build_tavern_room() -> void:
 	_apply_polyhaven_surface_upgrade(ceiling, {
 		"wood": {"slot": "wood_floor", "replace_albedo": true, "tint": Color(0.45, 0.34, 0.26), "rough": 0.78, "normal_scale": 1.0},
 	})
+	_disable_shadow_casting(ceiling)
 	ceiling.position = Vector3(0.0, 3.92, 0.0)
 	add_child(ceiling)
 
@@ -817,25 +852,30 @@ func _build_tavern_room() -> void:
 	_apply_polyhaven_surface_upgrade(back_bar, {
 		"mahogany": {"slot": "mahogany", "replace_albedo": true, "tint": Color(0.62, 0.44, 0.36), "rough": 0.46, "normal_scale": 0.8},
 	})
+	_disable_shadow_casting(back_bar)
 	back_bar.position = Vector3(0.0, 0.0, -2.72)
 	add_child(back_bar)
 
 	var art_l := Props3D._instantiate_glb("res://assets/models/env/wall_frame_art.glb")
+	_disable_shadow_casting(art_l)
 	art_l.position = Vector3(-4.26, 2.24, -1.25)
 	art_l.rotation.y = PI * 0.5
 	add_child(art_l)
 
 	var art_r := Props3D._instantiate_glb("res://assets/models/env/wall_frame_art.glb")
+	_disable_shadow_casting(art_r)
 	art_r.position = Vector3(4.26, 2.24, -1.25)
 	art_r.rotation.y = -PI * 0.5
 	add_child(art_r)
 
 	var barrels_l := Props3D._instantiate_glb("res://assets/models/env/oak_barrels.glb")
+	_disable_shadow_casting(barrels_l)
 	barrels_l.position = Vector3(-3.55, 0.0, -2.95)
 	barrels_l.rotation.y = 0.55
 	add_child(barrels_l)
 
 	var barrels_r := Props3D._instantiate_glb("res://assets/models/env/oak_barrels.glb")
+	_disable_shadow_casting(barrels_r)
 	barrels_r.position = Vector3(3.55, 0.0, -2.95)
 	barrels_r.rotation.y = -0.55
 	add_child(barrels_r)
@@ -847,34 +887,31 @@ func _build_tavern_room() -> void:
 		for b in range(5):
 			var bx: float = side * (1.12 + b * 0.34)
 			var bottle := Props3D.build_liquor_bottle(b + (1 if side > 0 else 0))
+			_disable_shadow_casting(bottle)
 			bottle.position = Vector3(bx, 1.565, -3.52)
 			bottle.rotation.y = randf_range(-0.35, 0.35)
 			add_child(bottle)
 		for b2 in range(4):
 			var bx2: float = side * (1.22 + b2 * 0.38)
 			var bottle2 := Props3D.build_liquor_bottle(b2 + 2 + (1 if side < 0 else 0))
+			_disable_shadow_casting(bottle2)
 			bottle2.position = Vector3(bx2, 2.045, -3.52)
 			bottle2.rotation.y = randf_range(-0.35, 0.35)
 			add_child(bottle2)
 
-		# Subtle low-key warm shelf accent (keeps background deep moody noir instead of washed-out orange!)
-		var shelf_glow := OmniLight3D.new()
-		shelf_glow.position = Vector3(side * 1.75, 1.80, -3.10)
-		shelf_glow.light_color = Color(1.0, 0.66, 0.30)
-		shelf_glow.light_energy = 0.24
-		shelf_glow.omni_range = 2.2
-		add_child(shelf_glow)
-
 		# Rebuilt Tripo Victorian wrought-iron & amber glass wall sconce (fallback to Poly Haven)
 		var sc_path := "res://assets/models/props/wall_sconce.glb"
 		var sc := Props3D._instantiate_glb(sc_path if ResourceLoader.exists(sc_path) else "res://assets/polyhaven/models/industrial_wall_sconce.glb")
+		_disable_shadow_casting(sc)
 		sc.position = Vector3(side * 2.48, 2.46, -3.62)
 		add_child(sc)
+		# Consolidated warm back-bar & sconce accent light (zero volumetric fog cost, replaces 2 overlapping OmniLights per side!)
 		var sl := OmniLight3D.new()
-		sl.position = Vector3(side * 2.48, 2.50, -3.32)
+		sl.position = Vector3(side * 2.18, 2.24, -3.22)
 		sl.light_color = Color(1.0, 0.66, 0.30)
-		sl.light_energy = 0.42
-		sl.omni_range = 2.8
+		sl.light_energy = 0.56
+		sl.omni_range = 3.2
+		sl.light_volumetric_fog_energy = 0.0
 		add_child(sl)
 
 	var neon_tex := load("res://assets/branding/logo-neon-tavern.jpg") as Texture2D
@@ -884,6 +921,7 @@ func _build_tavern_room() -> void:
 		quad.size = Vector2(2.36, 1.33)
 		sign_mesh.mesh = quad
 		sign_mesh.position = Vector3(0.0, 2.94, -3.56)
+		sign_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var sh := Shader.new()
 		sh.code = """
 shader_type spatial;
@@ -909,30 +947,33 @@ void fragment() {
 		sign_glow.light_color = Color(1.0, 0.48, 0.18)
 		sign_glow.light_energy = 0.48
 		sign_glow.omni_range = 2.8
+		sign_glow.light_volumetric_fog_energy = 0.0
 		add_child(sign_glow)
 
 	# ONE HERO OVERHEAD PENDANT SPOTLIGHT carving dramatic chiaroscuro onto the poker table & faces!
 	lamp_pivot.position = Vector3(0.0, 3.88, -0.05)
 	add_child(lamp_pivot)
 	var lamp_glb := Props3D._instantiate_glb("res://assets/models/props/pendant_lamp.glb")
+	_disable_shadow_casting(lamp_glb)
 	lamp_pivot.add_child(lamp_glb)
 
 	main_lamp_light.position = Vector3(0, -1.56, 0)
 	main_lamp_light.rotation_degrees = Vector3(-90, 0, 0)
 	main_lamp_light.light_color = Color(1.0, 0.80, 0.52)
 	main_lamp_light.light_energy = 4.4
-	main_lamp_light.light_volumetric_fog_energy = 2.8
+	main_lamp_light.light_volumetric_fog_energy = 2.4
 	main_lamp_light.spot_range = 6.2
 	main_lamp_light.spot_angle = 44.0
 	main_lamp_light.spot_angle_attenuation = 1.15
 	main_lamp_light.shadow_enabled = true
+	main_lamp_light.shadow_bias = 0.04
 	lamp_pivot.add_child(main_lamp_light)
 
 	# Dramatic Crimson Overhead Targeting Spotlight for SNIPE_TARGET / Rent Defaulter!
 	snipe_spotlight.position = Vector3(0.0, 3.10, 0.0)
 	snipe_spotlight.light_color = Color(1.0, 0.22, 0.18)
 	snipe_spotlight.light_energy = 7.5
-	snipe_spotlight.light_volumetric_fog_energy = 3.2
+	snipe_spotlight.light_volumetric_fog_energy = 2.8
 	snipe_spotlight.spot_range = 6.0
 	snipe_spotlight.spot_angle = 20.0
 	snipe_spotlight.spot_angle_attenuation = 1.2
@@ -944,6 +985,7 @@ func _mount_polyhaven_hero_props() -> void:
 	if ResourceLoader.exists("res://assets/polyhaven/models/bar_chair_round_01.glb"):
 		for bx in [-2.30, -1.55, 1.55, 2.30]:
 			var stool := Props3D._instantiate_glb("res://assets/polyhaven/models/bar_chair_round_01.glb")
+			_disable_shadow_casting(stool)
 			stool.position = Vector3(bx, 0.0, -1.92)
 			stool.rotation.y = randf_range(-0.4, 0.4)
 			add_child(stool)
@@ -951,19 +993,15 @@ func _mount_polyhaven_hero_props() -> void:
 	# 2. Vintage brass oil lamp glowing softly on the right side of the serving bar counter (Y=1.04)
 	if ResourceLoader.exists("res://assets/polyhaven/models/vintage_oil_lamp.glb"):
 		var oil := Props3D._instantiate_glb("res://assets/polyhaven/models/vintage_oil_lamp.glb")
+		_disable_shadow_casting(oil)
 		oil.position = Vector3(1.52, 1.04, -2.62)
 		oil.scale = Vector3(0.56, 0.56, 0.56)
 		add_child(oil)
-		var ol := OmniLight3D.new()
-		ol.position = Vector3(1.52, 1.32, -2.55)
-		ol.light_color = Color(1.0, 0.64, 0.22)
-		ol.light_energy = 0.45
-		ol.omni_range = 1.9
-		add_child(ol)
 
 	# 3. Antique ornate wooden mantel clock on the left-center bar counter (clear of cash register & Owl!)
 	if ResourceLoader.exists("res://assets/polyhaven/models/mantel_clock_01.glb"):
 		var clk := Props3D._instantiate_glb("res://assets/polyhaven/models/mantel_clock_01.glb")
+		_disable_shadow_casting(clk)
 		clk.position = Vector3(-0.62, 1.04, -2.62)
 		clk.rotation.y = 0.14
 		add_child(clk)
@@ -975,6 +1013,7 @@ func _mount_polyhaven_hero_props() -> void:
 	if ResourceLoader.exists(side_sc_path):
 		for side in [-1.0, 1.0]:
 			var sw := Props3D._instantiate_glb(side_sc_path)
+			_disable_shadow_casting(sw)
 			sw.position = Vector3(side * 4.26, 2.32, -2.45)
 			sw.rotation.y = -side * PI * 0.5
 			add_child(sw)
@@ -983,6 +1022,7 @@ func _mount_polyhaven_hero_props() -> void:
 			swl.light_color = Color(1.0, 0.66, 0.30)
 			swl.light_energy = 0.30
 			swl.omni_range = 2.8
+			swl.light_volumetric_fog_energy = 0.0
 			add_child(swl)
 
 func _build_particles() -> void:
@@ -1576,6 +1616,7 @@ func _build_landlord_owl() -> void:
 	landlord_light.light_color = Color(1.0, 0.76, 0.36)
 	landlord_light.light_energy = 0.42
 	landlord_light.omni_range = 2.4
+	landlord_light.light_volumetric_fog_energy = 0.0
 	landlord_root.add_child(landlord_light)
 
 ## ---------- LIAR'S BAR-STYLE STANDING CHARACTER LINEUP STAGE (TITLE SCREEN) ----------
@@ -1610,6 +1651,7 @@ func _build_lineup_stage_lights() -> void:
 	lineup_rim_light.light_color = Color(1.0, 0.72, 0.34)
 	lineup_rim_light.light_energy = 2.4
 	lineup_rim_light.omni_range = 2.8
+	lineup_rim_light.light_volumetric_fog_energy = 0.0
 	lineup_rim_light.visible = false
 	add_child(lineup_rim_light)
 
@@ -1617,6 +1659,7 @@ func _build_lineup_stage_lights() -> void:
 	var halo_q := PlaneMesh.new()
 	halo_q.size = Vector2(1.22, 1.22)
 	lineup_floor_halo.mesh = halo_q
+	lineup_floor_halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	lineup_floor_halo.position = Vector3(1.42, 0.006, -0.14)
 	var hsh := Shader.new()
 	hsh.code = """
@@ -1673,6 +1716,7 @@ func rebuild_lineup_stage() -> void:
 		fill.light_color = Color(1.0, 0.82, 0.56)
 		fill.light_energy = 0.55 if cid == _lineup_selected_id else 0.24
 		fill.omni_range = 2.2
+		fill.light_volumetric_fog_energy = 0.0
 		r_root.add_child(fill)
 
 		# Signature 3D Hand Prop per character so EVERY standing hero tells an instant visual story!
@@ -2093,6 +2137,117 @@ func _snap_lineup_rigs_for_preset(preset: int) -> void:
 func get_stage_preset() -> int:
 	return _stage_preset
 
+func _ensure_fp_revolver_arm() -> void:
+	if _fp_revolver_arm_built:
+		return
+	_fp_revolver_arm_built = true
+	var fp_scale := 0.84
+	var fp_mount_pos := Vector3(0.0, 0.088 * fp_scale, 0.125 * fp_scale)
+	var fp_mount_basis := Basis.IDENTITY
+	if ResourceLoader.exists("res://assets/models/rigged/fp_revolver_arm.glb"):
+		var fp_arm := Props3D._instantiate_glb("res://assets/models/rigged/fp_revolver_arm.glb")
+		fp_arm.scale = Vector3(fp_scale, fp_scale, fp_scale)
+		fp_arm_holder.add_child(fp_arm)
+		var mount_node := Props3D._find_named_node3d(fp_arm, ["RevolverMount", "GripAnchor", "HandSocket", "WeaponSocket"])
+		if mount_node != null:
+			var m_xf := Props3D._local_xform_in_ancestor(mount_node, fp_arm)
+			fp_mount_pos = m_xf.origin * fp_arm.scale
+			fp_mount_basis = m_xf.basis.orthonormalized()
+	fp_revolver_mount.position = fp_mount_pos
+	fp_revolver_mount.basis = fp_mount_basis
+
+func _ensure_fp_drink_arm() -> void:
+	if _fp_drink_arm_built:
+		return
+	_fp_drink_arm_built = true
+	var fp_drink_bundle := Props3D.build_fp_drink_arm()
+	var fp_drink_root: Node3D = fp_drink_bundle["root"]
+	fp_drink_glass = fp_drink_bundle["glass"] as Node3D
+	fp_drink_arm_has_model = bool(fp_drink_bundle["has_arm"])
+	fp_drink_pivot.add_child(fp_drink_root)
+
+func _ensure_fp_smoke_arm() -> void:
+	if _fp_smoke_arm_built:
+		return
+	_fp_smoke_arm_built = true
+	var fp_cigar_bundle := Props3D.build_fp_cigar_hand()
+	var fp_cigar_hand: Node3D = fp_cigar_bundle["root"]
+	fp_cigar_node = fp_cigar_bundle["cigar"] as Props3D.LitCigarNode
+	fp_smoke_arm_has_model = bool(fp_cigar_bundle["has_arm"])
+	fp_cigar_node.set_emitting(false)
+	fp_smoke_pivot.add_child(fp_cigar_hand)
+
+func _ensure_fp_point_arm() -> void:
+	if _fp_point_arm_built:
+		return
+	_fp_point_arm_built = true
+	var fp_point_bundle := Props3D.build_fp_point_arm()
+	fp_point_pivot.add_child(fp_point_bundle["root"])
+	fp_point_arm_has_model = bool(fp_point_bundle["has_arm"])
+	fp_point_index_tip = fp_point_bundle["index_tip"] as Node3D
+
+func _ensure_fp_coin_arm() -> void:
+	if _fp_coin_arm_built:
+		return
+	_fp_coin_arm_built = true
+	var fp_coin_bundle := Props3D.build_fp_coin_arm()
+	fp_coin_pivot.add_child(fp_coin_bundle["root"])
+	fp_coin_arm_has_model = bool(fp_coin_bundle["has_arm"])
+	fp_coin_mount = fp_coin_bundle["coin_mount"] as Node3D
+	fp_held_coin = fp_coin_bundle["held_coin"] as Node3D
+
+func _ensure_fp_cheat_cards() -> void:
+	if _fp_cards_built:
+		return
+	_fp_cards_built = true
+	fp_card_peek = Props3D.build_fp_cheat_card("PEEK")
+	fp_card_swap = Props3D.build_fp_cheat_card("SWAP")
+	fp_card_peek.visible = false
+	fp_card_swap.visible = false
+	fp_card_pivot.add_child(fp_card_peek)
+	fp_card_pivot.add_child(fp_card_swap)
+
+func _clear_lineup_stage() -> void:
+	for k in lineup_rigs.keys():
+		var old_root: Node3D = lineup_rigs[k].get("root", null)
+		if is_instance_valid(old_root):
+			old_root.queue_free()
+	lineup_rigs.clear()
+	_lineup_built = false
+
+func _clear_match_players() -> void:
+	_detach_revolver_to_world()
+	_cancel_fp_social()
+	_restore_all_seat_glasses()
+	for ch in players_root.get_children():
+		ch.queue_free()
+	for ch in cards_root.get_children():
+		ch.queue_free()
+	for ch in opponent_cards_root.get_children():
+		ch.queue_free()
+	for ch in card_vfx_root.get_children():
+		ch.queue_free()
+	for ch in social_vfx_root.get_children():
+		ch.queue_free()
+	char_rigs.clear()
+	chip_stacks.clear()
+	nameplates_3d.clear()
+	status_stamps_3d.clear()
+	table_cards.clear()
+	opponent_table_cards.clear()
+	_pending_deal_slots.clear()
+	_pending_opp_deal_slots.clear()
+	_last_seat0_cards.clear()
+	_last_opp_card_counts.clear()
+	_flick_vfx_list.clear()
+	_deal_vfx_list.clear()
+	_deal_deck_node = null
+	_deal_deck_layers.clear()
+	_deal_deck_sink_t = -1.0
+	_smoke_puff_list.clear()
+	_smoke_ring_list.clear()
+	_coin_vfx_list.clear()
+
 func set_stage_preset(preset: int, seats: Array = [], instant := false) -> void:
 	if preset < StagePreset.AMBIENT or preset > StagePreset.SEATED_FPS:
 		preset = StagePreset.AMBIENT
@@ -2107,6 +2262,8 @@ func set_stage_preset(preset: int, seats: Array = [], instant := false) -> void:
 		_cancel_fp_social()
 		set_spectator_mode(false)
 		landlord_rent_mode = false
+		if prev_preset == StagePreset.SEATED_FPS and (not char_rigs.is_empty() or players_root.get_child_count() > 0):
+			_clear_match_players()
 
 	match preset:
 		StagePreset.HOME_HERO:
@@ -2132,6 +2289,8 @@ func set_stage_preset(preset: int, seats: Array = [], instant := false) -> void:
 			_lobby_speaker_rms = [0.0, 0.0, 0.0, 0.0]
 			_lineup_hovered_id = ""
 		StagePreset.SEATED_FPS:
+			if _lineup_built:
+				_clear_lineup_stage()
 			_lobby_seats.clear()
 			_lobby_char_to_seat.clear()
 			_lobby_seat_char_ids = ["", "", "", ""]
@@ -3221,6 +3380,7 @@ func setup_players(players: Array) -> void:
 		rim.light_color = Color(1.0, 0.80, 0.54)
 		rim.light_energy = 0.58 if seat_i != 2 else 0.42
 		rim.omni_range = 2.0
+		rim.light_volumetric_fog_energy = 0.0
 		root.add_child(rim)
 
 		# Diegetic 3D Status Stamp (used for unmistakable Rent Night payout / defaulter badges!)
@@ -3454,6 +3614,7 @@ func _detach_revolver_to_world() -> void:
 
 func _attach_revolver_to_fp() -> void:
 	_cancel_fp_social()
+	_ensure_fp_revolver_arm()
 	if _revolver_in_fp:
 		fp_roulette_pivot.visible = true
 		fp_light.visible = true
@@ -3532,6 +3693,7 @@ func _restore_all_seat_glasses() -> void:
 func play_fp_card_flick(ctype: String) -> void:
 	if is_title_mode:
 		return
+	_ensure_fp_cheat_cards()
 	_fp_card_active = true
 	_fp_card_t = 0.0
 	_fp_card_dur = 0.62
@@ -3541,6 +3703,7 @@ func play_fp_card_flick(ctype: String) -> void:
 	if fp_card_swap != null:
 		fp_card_swap.visible = not is_peek
 	fp_card_light.light_color = Color(1.0, 0.86, 0.36) if is_peek else Color(1.0, 0.28, 0.20)
+	fp_card_light.visible = true
 	fp_card_pivot.position = Vector3(0.24, -0.34, -0.44)
 	fp_card_pivot.rotation = Vector3(-0.35, 0.40, -0.22)
 	fp_card_pivot.scale = Vector3.ONE
@@ -3552,6 +3715,7 @@ func play_fp_box_push(is_slam: bool = true) -> void:
 	if _fp_social_act != "" and _fp_social_act != "box_slam" and _fp_social_act != "box_push":
 		return
 	_cancel_fp_social()
+	_ensure_fp_point_arm()
 	_fp_social_act = "box_slam" if is_slam else "box_push"
 	_fp_social_t = 0.0
 	_fp_social_dur = 0.62 if is_slam else 0.56
@@ -3587,12 +3751,16 @@ func _cancel_fp_social() -> void:
 	_fp_emote_ev3 = false
 	fp_drink_pivot.visible = false
 	fp_drink_light.light_energy = 0.0
+	fp_drink_light.visible = false
 	fp_smoke_pivot.visible = false
 	fp_smoke_light.light_energy = 0.0
+	fp_smoke_light.visible = false
 	fp_point_pivot.visible = false
 	fp_point_light.light_energy = 0.0
+	fp_point_light.visible = false
 	fp_coin_pivot.visible = false
 	fp_coin_light.light_energy = 0.0
+	fp_coin_light.visible = false
 	if fp_held_coin != null:
 		fp_held_coin.visible = false
 	if fp_cigar_node != null:
@@ -3655,45 +3823,55 @@ func play_social_emote(pid: String, emote_id: String, target_yaw: float = 0.0) -
 		_fp_emote_ev3 = false
 		match eid:
 			"drink":
+				_ensure_fp_drink_arm()
 				_fp_social_dur = 3.20
 				_fp_drink_pos_cur = Vector3(0.32, -0.44, -0.50)
 				_fp_drink_rot_cur = Vector3(0.08, -0.22, 0.10)
 				fp_drink_pivot.position = _fp_drink_pos_cur
 				fp_drink_pivot.rotation = _fp_drink_rot_cur
 				fp_drink_pivot.visible = true
+				fp_drink_light.visible = true
 				if seat_glasses.has(0) and is_instance_valid(seat_glasses[0]):
 					seat_glasses[0].visible = false
 			"smoke":
+				_ensure_fp_smoke_arm()
 				_fp_social_dur = 4.00
 				_fp_smoke_pos_cur = Vector3(0.34, -0.44, -0.48)
 				_fp_smoke_rot_cur = Vector3(0.14, -0.34, 0.12)
 				fp_smoke_pivot.position = _fp_smoke_pos_cur
 				fp_smoke_pivot.rotation = _fp_smoke_rot_cur
 				fp_smoke_pivot.visible = true
+				fp_smoke_light.visible = true
 				if fp_cigar_node != null:
 					fp_cigar_node.set_inhale(0.18)
 					fp_cigar_node.set_emitting(true)
 			"slam_point":
+				_ensure_fp_point_arm()
 				_fp_social_dur = 2.20
 				_fp_point_pos_cur = Vector3(0.30, -0.44, -0.46)
 				_fp_point_rot_cur = Vector3(0.14, -0.10, 0.08)
 				fp_point_pivot.position = _fp_point_pos_cur
 				fp_point_pivot.rotation = _fp_point_rot_cur
 				fp_point_pivot.visible = true
+				fp_point_light.visible = true
 			"laugh":
+				_ensure_fp_point_arm()
 				_fp_social_dur = 2.55
 				_fp_point_pos_cur = Vector3(0.30, -0.44, -0.46)
 				_fp_point_rot_cur = Vector3(0.10, -0.14, 0.12)
 				fp_point_pivot.position = _fp_point_pos_cur
 				fp_point_pivot.rotation = _fp_point_rot_cur
 				fp_point_pivot.visible = true
+				fp_point_light.visible = true
 			"coin_flip":
+				_ensure_fp_coin_arm()
 				_fp_social_dur = 2.30
 				_fp_coin_pos_cur = Vector3(0.28, -0.44, -0.46)
 				_fp_coin_rot_cur = Vector3(0.08, -0.12, 0.06)
 				fp_coin_pivot.position = _fp_coin_pos_cur
 				fp_coin_pivot.rotation = _fp_coin_rot_cur
 				fp_coin_pivot.visible = true
+				fp_coin_light.visible = true
 				if fp_held_coin != null:
 					fp_held_coin.visible = true
 		return
@@ -5681,8 +5859,10 @@ func _process(dt: float) -> void:
 		var tag: Label3D = nameplates_3d[pid]
 		tag.visible = (not is_title_mode) and (show_all_tags or pid == _active_actor_id or pid == snipe_highlight_id)
 
-	mystery_box.tick(anim_dt, elapsed)
-	revolver.tick(anim_dt)
+	if mystery_box.visible:
+		mystery_box.tick(anim_dt, elapsed)
+	if revolver.visible:
+		revolver.tick(anim_dt)
 	for tc in table_cards:
 		if is_instance_valid(tc):
 			tc.tick(anim_dt)
@@ -5768,19 +5948,37 @@ func _tick_fp_social(dt: float) -> void:
 		var sc := lerpf(1.0, 0.45, smoothstep(0.55, 1.0, cu))
 		fp_card_pivot.scale = Vector3(sc, sc, sc)
 		fp_card_light.light_energy = sin(cu * PI) * 1.15
+		fp_card_light.visible = fp_card_light.light_energy > 0.005
 		if cu >= 1.0:
 			_fp_card_active = false
 			fp_card_pivot.visible = false
 			fp_card_light.light_energy = 0.0
+			fp_card_light.visible = false
 	if fp_cigar_node != null and fp_smoke_pivot.visible:
 		fp_cigar_node.tick(dt, elapsed)
 
 	if _fp_social_act == "":
 		var fade_k := 1.0 - exp(-dt * 8.0)
-		fp_drink_light.light_energy = lerpf(fp_drink_light.light_energy, 0.0, fade_k)
-		fp_smoke_light.light_energy = lerpf(fp_smoke_light.light_energy, 0.0, fade_k)
-		fp_point_light.light_energy = lerpf(fp_point_light.light_energy, 0.0, fade_k)
-		fp_coin_light.light_energy = lerpf(fp_coin_light.light_energy, 0.0, fade_k)
+		if fp_drink_light.visible:
+			fp_drink_light.light_energy = lerpf(fp_drink_light.light_energy, 0.0, fade_k)
+			if fp_drink_light.light_energy <= 0.005:
+				fp_drink_light.light_energy = 0.0
+				fp_drink_light.visible = false
+		if fp_smoke_light.visible:
+			fp_smoke_light.light_energy = lerpf(fp_smoke_light.light_energy, 0.0, fade_k)
+			if fp_smoke_light.light_energy <= 0.005:
+				fp_smoke_light.light_energy = 0.0
+				fp_smoke_light.visible = false
+		if fp_point_light.visible:
+			fp_point_light.light_energy = lerpf(fp_point_light.light_energy, 0.0, fade_k)
+			if fp_point_light.light_energy <= 0.005:
+				fp_point_light.light_energy = 0.0
+				fp_point_light.visible = false
+		if fp_coin_light.visible:
+			fp_coin_light.light_energy = lerpf(fp_coin_light.light_energy, 0.0, fade_k)
+			if fp_coin_light.light_energy <= 0.005:
+				fp_coin_light.light_energy = 0.0
+				fp_coin_light.visible = false
 		return
 
 	_fp_social_t += dt
@@ -8039,6 +8237,9 @@ func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 	var cid: String = str(r["cid"])
 
 	if r["mood"] == "dead":
+		if bool(r.get("dead_settled", false)) and float(r.get("dead_t", 0.0)) >= 1.0 and float(r.get("dead_delay", 0.0)) <= 0.0 and float(r.get("dead_settled_side", 0.0)) == float(r.get("dead_side_sign", -1.0)):
+			return
+		r["dead_settled"] = false
 		_tick_character_expressions(pid, r, dt)
 		if str(r.get("social_act", "")) != "":
 			_cancel_ai_social(pid)
@@ -8317,7 +8518,14 @@ func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 			_set_bone_euler(skel, bones, "ForeArm_L", Vector3(-0.16 * g, -0.06 * g, -0.14 * g))
 			_set_bone_euler(skel, bones, "Hand_L", Vector3(0.12 * g, 0.0, 0.0))
 		rim.light_energy = lerpf(1.9, 0.24, g)
+		if raw >= 1.0 and d_delay <= 0.0 and float(r["speech_timer"]) <= 0.0 and _revolver_attached_pid != pid:
+			var expr_c: Dictionary = r.get("expr_cur", {})
+			if float(expr_c.get("dead", 0.0)) >= 0.98:
+				r["dead_settled"] = true
+				r["dead_settled_side"] = side_sign
 		return
+
+	r["dead_settled"] = false
 
 	if has_legs:
 		_apply_seated_legs(skel, bones, cid, 0.0)

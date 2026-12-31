@@ -132,10 +132,14 @@ func set_tension(amount: float) -> void:
 
 func trigger_spike(amount := 0.45) -> void:
 	_spike = maxf(_spike, amount)
+	if _spike > 0.001:
+		visible = true
 
 func trigger_flash(col: Color, alpha := 0.45) -> void:
 	_flash_color = col
 	_flash_alpha = maxf(_flash_alpha, alpha)
+	if _flash_alpha > 0.001:
+		visible = true
 
 ## Crisp gunshot / bomb-reveal brief shock pulse (subtle chromatic/blood-edge flash decaying smoothly in 0.35s)
 func trigger_impact_punch(is_lethal: bool = true) -> void:
@@ -173,6 +177,11 @@ func reset_effects() -> void:
 	_push_shader_params()
 
 func step_effect(dt: float, active_roulette: bool) -> void:
+	if not active_roulette and _base_tension <= 0.001 and _spike <= 0.001 and _flash_alpha <= 0.001 and _impact_punch <= 0.001 and _death_burst <= 0.001 and _smoke_alpha <= 0.001 and _intensity <= 0.001:
+		if visible:
+			visible = false
+		return
+
 	_time_sec += dt
 	_spike = maxf(0.0, _spike - dt * 1.3)
 	_flash_alpha = maxf(0.0, _flash_alpha - dt * 2.8)
@@ -191,9 +200,15 @@ func step_effect(dt: float, active_roulette: bool) -> void:
 		pulse = 0.58 + sin(t_sec * TAU * 1.2) * 0.18
 	var target := clampf(maxf(pulse, _base_tension) + _spike, 0.0, 1.0)
 	_intensity = lerpf(_intensity, target, 1.0 - exp(-dt * 5.0))
+	if _intensity < 0.001 and target <= 0.001:
+		_intensity = 0.0
 	_push_shader_params()
 
 func _push_shader_params() -> void:
+	var any_active := (_intensity > 0.001 or _impact_punch > 0.001 or _death_burst > 0.001 or _smoke_alpha > 0.001 or _flash_alpha > 0.001)
+	visible = any_active
+	if not any_active:
+		return
 	var sm := material as ShaderMaterial
 	if sm == null:
 		return
