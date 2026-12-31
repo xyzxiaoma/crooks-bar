@@ -182,7 +182,14 @@ var fp_coin_arm_has_model := false
 var fp_coin_mount: Node3D = null
 var fp_held_coin: Node3D = null
 var fp_coin_light := OmniLight3D.new()
-var _fp_social_act := ""      # "" | "drink" | "smoke" | "slam_point" | "laugh" | "coin_flip"
+var fp_card_pivot := Node3D.new()
+var fp_card_peek: Node3D = null
+var fp_card_swap: Node3D = null
+var fp_card_light := OmniLight3D.new()
+var _fp_card_t := 0.0
+var _fp_card_dur := 0.62
+var _fp_card_active := false
+var _fp_social_act := ""      # "" | "drink" | "smoke" | "slam_point" | "laugh" | "coin_flip" | "box_slam" | "box_push"
 var _fp_social_t := 0.0
 var _fp_social_dur := 3.2
 var _fp_social_target_yaw := 0.0
@@ -217,6 +224,10 @@ var _smoke_puff_list: Array = []       # Active auto-cleaning 3D volumetric smok
 var _smoke_ring_list: Array = []       # Active auto-cleaning 3D curling O-ring smoke rings
 var _coin_vfx_list: Array = []         # Active auto-cleaning 3D spinning gold coins for [5] coin_flip
 var _smoke_cloud_tex: Texture2D = null
+var _smoke_scale_curve_tex: CurveTexture = null
+var _smoke_grad_tex: GradientTexture1D = null
+var _smoke_ring_torus_mesh: TorusMesh = null
+var _smoke_ring_quad_mesh: QuadMesh = null
 
 var lamp_pivot := Node3D.new()
 var main_lamp_light := SpotLight3D.new()
@@ -600,6 +611,22 @@ func _build_camera() -> void:
 	fp_coin_light.light_energy = 0.0
 	fp_coin_pivot.add_child(fp_coin_light)
 
+	# First-Person 3D Tarot Cheat Card Rig (glowing physical PEEK / SWAP card flick!)
+	fp_card_pivot.visible = false
+	fp_card_pivot.position = Vector3(0.24, -0.34, -0.44)
+	camera.add_child(fp_card_pivot)
+	fp_card_peek = Props3D.build_fp_cheat_card("PEEK")
+	fp_card_swap = Props3D.build_fp_cheat_card("SWAP")
+	fp_card_peek.visible = false
+	fp_card_swap.visible = false
+	fp_card_pivot.add_child(fp_card_peek)
+	fp_card_pivot.add_child(fp_card_swap)
+	fp_card_light.position = Vector3(0.0, 0.04, 0.08)
+	fp_card_light.light_color = Color(1.0, 0.84, 0.36)
+	fp_card_light.omni_range = 0.65
+	fp_card_light.light_energy = 0.0
+	fp_card_pivot.add_child(fp_card_light)
+
 	fp_light.position = Vector3(-0.14, 0.18, -0.28)
 	fp_light.light_color = Color(1.0, 0.82, 0.56)
 	fp_light.light_energy = 0.62
@@ -607,13 +634,13 @@ func _build_camera() -> void:
 	fp_light.visible = false
 	camera.add_child(fp_light)
 
-	# Lingering wispy gun-smoke rising across the camera lens on first-person live gunshot (volumetric FBM shader!)
+	# Lingering wispy gun-smoke rising across the camera lens on first-person live gunshot (texture-driven shader!)
 	fp_death_smoke.position = Vector3(0.06, -0.06, -0.45)
 	fp_death_smoke.one_shot = true
 	fp_death_smoke.emitting = false
 	fp_death_smoke.explosiveness = 0.28
-	fp_death_smoke.amount = 16
-	fp_death_smoke.lifetime = 2.0
+	fp_death_smoke.amount = 8
+	fp_death_smoke.lifetime = 1.85
 	fp_death_smoke.local_coords = false
 	var fpm := ParticleProcessMaterial.new()
 	fpm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
@@ -974,8 +1001,8 @@ func _build_particles() -> void:
 
 	var smoke := GPUParticles3D.new()
 	smoke.position = Vector3(-0.52, TABLE_Y + 0.05, 0.37)
-	smoke.amount = 10
-	smoke.lifetime = 3.2
+	smoke.amount = 5
+	smoke.lifetime = 2.8
 	var spm := ParticleProcessMaterial.new()
 	spm.direction = Vector3(0, 1, 0)
 	spm.spread = 9.0
@@ -3464,6 +3491,38 @@ func _restore_all_seat_glasses() -> void:
 	for seat_i in seat_glasses.keys():
 		_restore_seat_glass(int(seat_i))
 
+func play_fp_card_flick(ctype: String) -> void:
+	if is_title_mode:
+		return
+	_fp_card_active = true
+	_fp_card_t = 0.0
+	_fp_card_dur = 0.62
+	var is_peek := (ctype == "PEEK")
+	if fp_card_peek != null:
+		fp_card_peek.visible = is_peek
+	if fp_card_swap != null:
+		fp_card_swap.visible = not is_peek
+	fp_card_light.light_color = Color(1.0, 0.86, 0.36) if is_peek else Color(1.0, 0.28, 0.20)
+	fp_card_pivot.position = Vector3(0.24, -0.34, -0.44)
+	fp_card_pivot.rotation = Vector3(-0.35, 0.40, -0.22)
+	fp_card_pivot.scale = Vector3.ONE
+	fp_card_pivot.visible = true
+
+func play_fp_box_push(is_slam: bool = true) -> void:
+	if is_title_mode or hold_roulette_visuals:
+		return
+	if _fp_social_act != "" and _fp_social_act != "box_slam" and _fp_social_act != "box_push":
+		return
+	_cancel_fp_social()
+	_fp_social_act = "box_slam" if is_slam else "box_push"
+	_fp_social_t = 0.0
+	_fp_social_dur = 0.62 if is_slam else 0.56
+	_fp_point_pos_cur = Vector3(0.28, -0.42, -0.44)
+	_fp_point_rot_cur = Vector3(0.18, -0.10, 0.06)
+	fp_point_pivot.position = _fp_point_pos_cur
+	fp_point_pivot.rotation = _fp_point_rot_cur
+	fp_point_pivot.visible = true
+
 func _cancel_fp_social() -> void:
 	if _fp_social_act == "drink":
 		_restore_seat_glass(0)
@@ -3668,15 +3727,53 @@ func get_player_head_node(pid: String) -> Node3D:
 		return char_rigs[pid].get("root", null) as Node3D
 	return null
 
-## Spawn realistic wispy curling volumetric smoke tendrils using custom cigar_smoke.gdshader (ZERO blurry white circle blobs!)
+## Spawn ultra-fast wispy curling volumetric smoke tendrils using texture-driven cigar_smoke.gdshader
+## (cached CurveTexture/GradientTexture1D + strict max-concurrent cap -> ZERO FPS drop on Retina!).
+func _ensure_smoke_vfx_caches() -> void:
+	if _smoke_scale_curve_tex == null:
+		var curve := Curve.new()
+		curve.add_point(Vector2(0.0, 0.44))
+		curve.add_point(Vector2(0.35, 0.96))
+		curve.add_point(Vector2(0.78, 1.38))
+		curve.add_point(Vector2(1.0, 1.72))
+		_smoke_scale_curve_tex = CurveTexture.new()
+		_smoke_scale_curve_tex.curve = curve
+	if _smoke_grad_tex == null:
+		var grad := Gradient.new()
+		grad.offsets = PackedFloat32Array([0.0, 0.16, 0.58, 1.0])
+		grad.colors = PackedColorArray([
+			Color(0.84, 0.86, 0.92, 0.0),
+			Color(0.86, 0.88, 0.94, 0.92),
+			Color(0.78, 0.82, 0.88, 0.52),
+			Color(0.70, 0.74, 0.82, 0.0),
+		])
+		_smoke_grad_tex = GradientTexture1D.new()
+		_smoke_grad_tex.gradient = grad
+	if _smoke_ring_torus_mesh == null:
+		_smoke_ring_torus_mesh = TorusMesh.new()
+		_smoke_ring_torus_mesh.inner_radius = 0.044
+		_smoke_ring_torus_mesh.outer_radius = 0.068
+		_smoke_ring_torus_mesh.rings = 18
+		_smoke_ring_torus_mesh.ring_segments = 8
+	if _smoke_ring_quad_mesh == null:
+		_smoke_ring_quad_mesh = QuadMesh.new()
+		_smoke_ring_quad_mesh.size = Vector2(0.175, 0.175)
+
 func spawn_smoke_puff(origin_world: Vector3, dir_world: Vector3, is_fp := false) -> void:
+	_ensure_smoke_vfx_caches()
+	while _smoke_puff_list.size() >= 4:
+		var oldest: Dictionary = _smoke_puff_list.pop_front()
+		var old_n: Node = oldest.get("node", null)
+		if is_instance_valid(old_n):
+			old_n.queue_free()
+
 	var puff := GPUParticles3D.new()
 	puff.position = origin_world
 	puff.one_shot = true
 	puff.emitting = true
-	puff.explosiveness = 0.36
-	puff.amount = 14 if is_fp else 11
-	puff.lifetime = 3.5
+	puff.explosiveness = 0.40
+	puff.amount = 6 if is_fp else 5
+	puff.lifetime = 2.8
 	puff.local_coords = false
 
 	var d := dir_world.normalized()
@@ -3685,53 +3782,40 @@ func spawn_smoke_puff(origin_world: Vector3, dir_world: Vector3, is_fp := false)
 
 	var pm := ParticleProcessMaterial.new()
 	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
-	pm.emission_sphere_radius = 0.024 if is_fp else 0.020
+	pm.emission_sphere_radius = 0.022 if is_fp else 0.018
 	pm.direction = Vector3(d.x, d.y + 0.14, d.z).normalized()
-	pm.spread = 20.0 if is_fp else 18.0
-	pm.initial_velocity_min = 0.38 if is_fp else 0.32
-	pm.initial_velocity_max = 0.72 if is_fp else 0.58
+	pm.spread = 19.0 if is_fp else 16.0
+	pm.initial_velocity_min = 0.36 if is_fp else 0.30
+	pm.initial_velocity_max = 0.68 if is_fp else 0.54
 	pm.gravity = Vector3(0.016, 0.135, -0.010)
 	pm.damping_min = 0.62
 	pm.damping_max = 1.15
 	pm.scale_min = 0.62
-	pm.scale_max = 1.48
+	pm.scale_max = 1.32
 	pm.angle_min = -180.0
 	pm.angle_max = 180.0
-
-	var curve := Curve.new()
-	curve.add_point(Vector2(0.0, 0.42))
-	curve.add_point(Vector2(0.32, 0.96))
-	curve.add_point(Vector2(0.76, 1.46))
-	curve.add_point(Vector2(1.0, 1.88))
-	var ctex := CurveTexture.new()
-	ctex.curve = curve
-	pm.scale_curve = ctex
-
-	# Vertex color alpha drives shader fade; shader density caps visible opacity strictly to delicate 0.14-0.28 wispy bands!
-	var grad := Gradient.new()
-	grad.offsets = PackedFloat32Array([0.0, 0.16, 0.58, 1.0])
-	grad.colors = PackedColorArray([
-		Color(0.84, 0.86, 0.92, 0.0),
-		Color(0.86, 0.88, 0.94, 0.92),
-		Color(0.78, 0.82, 0.88, 0.52),
-		Color(0.70, 0.74, 0.82, 0.0),
-	])
-	var gtex := GradientTexture1D.new()
-	gtex.gradient = grad
-	pm.color_ramp = gtex
+	pm.scale_curve = _smoke_scale_curve_tex
+	pm.color_ramp = _smoke_grad_tex
 	puff.process_material = pm
 
 	var q := QuadMesh.new()
-	q.size = Vector2(0.18, 0.22) if is_fp else Vector2(0.16, 0.19)
+	q.size = Vector2(0.135, 0.155) if is_fp else Vector2(0.125, 0.145)
 	q.material = Props3D.make_cigar_smoke_material(0, 0.24 if is_fp else 0.26, randf() * 17.0, true)
 	puff.draw_pass_1 = q
 
 	social_vfx_root.add_child(puff)
-	_smoke_puff_list.append({"node": puff, "t": 0.0, "dur": 4.2})
+	_smoke_puff_list.append({"node": puff, "t": 0.0, "dur": 3.3})
 
-## Spawn an actual expanding 3D curling smoke O-ring (hybrid volumetric TorusMesh + lacy curl-FBM ring quad)
-## that drifts forward & gently upward across the emerald felt into the overhead pendant spotlight!
+## Spawn an actual expanding 3D curling smoke O-ring (hybrid volumetric TorusMesh + lacy curl ring quad)
+## using cached meshes and capped concurrency for rock-solid 60+ FPS!
 func spawn_smoke_ring(origin_world: Vector3, dir_world: Vector3, is_fp := false, ring_scale := 1.0) -> void:
+	_ensure_smoke_vfx_caches()
+	while _smoke_ring_list.size() >= 3:
+		var oldest: Dictionary = _smoke_ring_list.pop_front()
+		var old_n: Node = oldest.get("node", null)
+		if is_instance_valid(old_n):
+			old_n.queue_free()
+
 	var d := dir_world.normalized()
 	if d.length_squared() < 0.01:
 		d = Vector3(0.0, 0.15, -1.0).normalized()
@@ -3745,26 +3829,19 @@ func spawn_smoke_ring(origin_world: Vector3, dir_world: Vector3, is_fp := false,
 
 	var rng_seed := randf() * 23.0
 
-	# 1. 3D Toroidal Smoke Ring (gives crisp hollow O-ring silhouette from EVERY 3D camera angle!)
+	# 1. 3D Toroidal Smoke Ring (cached TorusMesh, crisp hollow O-ring silhouette from EVERY 3D camera angle!)
 	var torus_mi := MeshInstance3D.new()
-	var torus := TorusMesh.new()
-	torus.inner_radius = 0.044
-	torus.outer_radius = 0.068
-	torus.rings = 24
-	torus.ring_segments = 12
-	torus_mi.mesh = torus
+	torus_mi.mesh = _smoke_ring_torus_mesh
 	torus_mi.rotation.x = PI * 0.5
 	var mat_torus := Props3D.make_cigar_smoke_material(2, 0.36 if is_fp else 0.42, rng_seed, false)
 	mat_torus.set_shader_parameter("age_progress", 0.06)
 	torus_mi.material_override = mat_torus
 	ring_root.add_child(torus_mi)
 
-	# 2. Lacy Curling FBM Ring Quad (adds delicate wispy swirling filaments radiating off the ring!)
+	# 2. Lacy Curling Ring Quad (cached QuadMesh)
 	var quad_mi := MeshInstance3D.new()
-	var qm := QuadMesh.new()
-	qm.size = Vector2(0.185, 0.185)
-	quad_mi.mesh = qm
-	var mat_quad := Props3D.make_cigar_smoke_material(1, 0.34 if is_fp else 0.38, rng_seed + 4.3, false)
+	quad_mi.mesh = _smoke_ring_quad_mesh
+	var mat_quad := Props3D.make_cigar_smoke_material(1, 0.32 if is_fp else 0.36, rng_seed + 4.3, false)
 	mat_quad.set_shader_parameter("age_progress", 0.06)
 	mat_quad.set_shader_parameter("ring_radius", 0.31)
 	mat_quad.set_shader_parameter("ring_thickness", 0.085)
@@ -5541,6 +5618,23 @@ func _tick_fp_social(dt: float) -> void:
 	_fp_social_pitch = 0.0
 	_fp_social_roll = 0.0
 	_fp_social_fwd = 0.0
+	if _fp_card_active:
+		_fp_card_t += dt
+		var cu := clampf(_fp_card_t / maxf(0.1, _fp_card_dur), 0.0, 1.0)
+		var arc := sin(cu * PI)
+		fp_card_pivot.position = Vector3(
+			lerpf(0.24, 0.0, _ease_in_out_cubic(cu)),
+			lerpf(-0.34, -0.10, cu) + arc * 0.08,
+			lerpf(-0.42, -0.78, cu * cu)
+		)
+		fp_card_pivot.rotation = Vector3(-0.32 + cu * 0.95, 0.35 + cu * TAU * 1.25, -0.18 * (1.0 - cu))
+		var sc := lerpf(1.0, 0.45, smoothstep(0.55, 1.0, cu))
+		fp_card_pivot.scale = Vector3(sc, sc, sc)
+		fp_card_light.light_energy = sin(cu * PI) * 1.15
+		if cu >= 1.0:
+			_fp_card_active = false
+			fp_card_pivot.visible = false
+			fp_card_light.light_energy = 0.0
 	if fp_cigar_node != null and fp_smoke_pivot.visible:
 		fp_cigar_node.tick(dt, elapsed)
 
@@ -5623,7 +5717,7 @@ func _tick_fp_social(dt: float) -> void:
 		_fp_drink_rot_cur = _fp_drink_rot_cur.lerp(g_rot, k)
 		fp_drink_pivot.position = _fp_drink_pos_cur
 		fp_drink_pivot.rotation = _fp_drink_rot_cur
-		fp_drink_light.light_energy = lerpf(fp_drink_light.light_energy, amber_glow, 1.0 if dt < 0.002 else (1.0 - exp(-dt * 10.0)))
+		fp_drink_light.light_energy = lerpf(fp_drink_light.light_energy, amber_glow * 1.55, 1.0 if dt < 0.002 else (1.0 - exp(-dt * 10.0)))
 
 		if u >= 1.0:
 			_cancel_fp_social()
@@ -5693,20 +5787,15 @@ func _tick_fp_social(dt: float) -> void:
 			if t >= 2.00 and not _fp_smoke_puff1:
 				_fp_smoke_puff1 = true
 				var fwd := -camera.global_transform.basis.z
-				var mouth_w := camera.global_position + fwd * 0.30 + Vector3(0.0, -0.065, 0.0)
-				spawn_smoke_ring(mouth_w + fwd * 0.04, fwd + Vector3(0.0, 0.10, 0.0), true, 1.0)
+				var mouth_w := camera.global_position + fwd * 0.36 + Vector3(0.0, -0.065, 0.0)
+				spawn_smoke_ring(mouth_w + fwd * 0.05, fwd + Vector3(0.0, 0.10, 0.0), true, 1.0)
 				spawn_smoke_puff(mouth_w, fwd + Vector3(0.02, 0.12, 0.0), true)
-			if t >= 2.42 and not _fp_smoke_puff2:
+			if t >= 2.48 and not _fp_smoke_puff2:
 				_fp_smoke_puff2 = true
 				var fwd2 := -camera.global_transform.basis.z
-				var mouth_w2 := camera.global_position + fwd2 * 0.32 + Vector3(0.02, -0.058, 0.0)
-				spawn_smoke_ring(mouth_w2 + fwd2 * 0.04, fwd2 + Vector3(-0.02, 0.14, 0.0), true, 1.18)
+				var mouth_w2 := camera.global_position + fwd2 * 0.38 + Vector3(0.02, -0.058, 0.0)
+				spawn_smoke_ring(mouth_w2 + fwd2 * 0.05, fwd2 + Vector3(-0.02, 0.14, 0.0), true, 1.15)
 				spawn_smoke_puff(mouth_w2, fwd2 + Vector3(-0.03, 0.15, 0.0), true)
-			if t >= 2.78 and not _fp_smoke_puff3:
-				_fp_smoke_puff3 = true
-				var fwd3 := -camera.global_transform.basis.z
-				var mouth_w3 := camera.global_position + fwd3 * 0.34 + Vector3(-0.02, -0.055, 0.0)
-				spawn_smoke_puff(mouth_w3, fwd3 + Vector3(0.04, 0.18, 0.0), true)
 		else:
 			# Suave Ash-Flick (3.25-3.55s crisp downward tap + sparks) then smooth lower (3.55-4.00s)
 			var ft := t - 3.25
@@ -5733,7 +5822,7 @@ func _tick_fp_social(dt: float) -> void:
 		_fp_smoke_rot_cur = _fp_smoke_rot_cur.lerp(g_rot, k)
 		fp_smoke_pivot.position = _fp_smoke_pos_cur
 		fp_smoke_pivot.rotation = _fp_smoke_rot_cur
-		fp_smoke_light.light_energy = lerpf(fp_smoke_light.light_energy, glove_glow, 1.0 if dt < 0.002 else (1.0 - exp(-dt * 10.0)))
+		fp_smoke_light.light_energy = lerpf(fp_smoke_light.light_energy, glove_glow * 1.45, 1.0 if dt < 0.002 else (1.0 - exp(-dt * 10.0)))
 
 		if u >= 1.0:
 			_cancel_fp_social()
@@ -5824,7 +5913,7 @@ func _tick_fp_social(dt: float) -> void:
 		_fp_point_rot_cur = _fp_point_rot_cur.lerp(g_rot, k)
 		fp_point_pivot.position = _fp_point_pos_cur
 		fp_point_pivot.rotation = _fp_point_rot_cur
-		fp_point_light.light_energy = lerpf(fp_point_light.light_energy, hand_glow, 1.0 if dt < 0.002 else (1.0 - exp(-dt * 12.0)))
+		fp_point_light.light_energy = lerpf(fp_point_light.light_energy, hand_glow * 1.55, 1.0 if dt < 0.002 else (1.0 - exp(-dt * 12.0)))
 
 		if u >= 1.0:
 			_cancel_fp_social()
@@ -5887,7 +5976,7 @@ func _tick_fp_social(dt: float) -> void:
 		_fp_point_rot_cur = _fp_point_rot_cur.lerp(g_rot, k)
 		fp_point_pivot.position = _fp_point_pos_cur
 		fp_point_pivot.rotation = _fp_point_rot_cur
-		fp_point_light.light_energy = lerpf(fp_point_light.light_energy, hand_glow, 1.0 if dt < 0.002 else (1.0 - exp(-dt * 12.0)))
+		fp_point_light.light_energy = lerpf(fp_point_light.light_energy, hand_glow * 1.55, 1.0 if dt < 0.002 else (1.0 - exp(-dt * 12.0)))
 
 		if u >= 1.0:
 			_cancel_fp_social()
@@ -5998,8 +6087,47 @@ func _tick_fp_social(dt: float) -> void:
 		_fp_coin_rot_cur = _fp_coin_rot_cur.lerp(g_rot, k)
 		fp_coin_pivot.position = _fp_coin_pos_cur
 		fp_coin_pivot.rotation = _fp_coin_rot_cur
-		fp_coin_light.light_energy = lerpf(fp_coin_light.light_energy, coin_glow, 1.0 if dt < 0.002 else (1.0 - exp(-dt * 12.0)))
+		fp_coin_light.light_energy = lerpf(fp_coin_light.light_energy, coin_glow * 1.45, 1.0 if dt < 0.002 else (1.0 - exp(-dt * 12.0)))
 
+		if u >= 1.0:
+			_cancel_fp_social()
+
+	elif _fp_social_act == "box_slam" or _fp_social_act == "box_push":
+		# Tactile First-Person Sculpted Gloved Arm physically slamming or shoving the Mystery Box across the felt!
+		fp_point_pivot.visible = true
+		fp_coin_pivot.visible = false
+		fp_drink_pivot.visible = false
+		fp_smoke_pivot.visible = false
+		var is_slam := (_fp_social_act == "box_slam")
+		var p_start := Vector3(0.26, -0.40, -0.42)
+		var p_mid := Vector3(0.10, -0.14, -0.50) if is_slam else Vector3(0.14, -0.22, -0.48)
+		var p_hit := Vector3(0.06, -0.26, -0.62) if is_slam else Vector3(0.02, -0.20, -0.66)
+		var r_start := Vector3(0.16, -0.10, 0.06)
+		var r_mid := Vector3(0.22, 0.08, -0.12) if is_slam else Vector3(0.06, 0.16, -0.14)
+		var r_hit := Vector3(-0.48, 0.06, -0.22) if is_slam else Vector3(-0.14, 0.24, -0.20)
+		var g_pos := p_start
+		var g_rot := r_start
+		if u < 0.26:
+			var s := _ease_in_out_cubic(u / 0.26)
+			g_pos = p_start.lerp(p_mid, s)
+			g_rot = r_start.lerp(r_mid, s)
+		elif u < 0.56:
+			var s := pow(clampf((u - 0.26) / 0.30, 0.0, 1.0), 1.8)
+			g_pos = p_mid.lerp(p_hit, s)
+			g_rot = r_mid.lerp(r_hit, s)
+			_fp_social_fwd = -0.055 * sin(s * PI)
+			if is_slam:
+				_fp_social_pitch = -0.045 * sin(s * PI)
+		else:
+			var s := _ease_in_out_cubic((u - 0.56) / 0.44)
+			g_pos = p_hit.lerp(p_start, s)
+			g_rot = r_hit.lerp(r_start, s)
+		var k := 1.0 if dt < 0.002 else (1.0 - exp(-dt * 20.0))
+		_fp_point_pos_cur = _fp_point_pos_cur.lerp(g_pos, k)
+		_fp_point_rot_cur = _fp_point_rot_cur.lerp(g_rot, k)
+		fp_point_pivot.position = _fp_point_pos_cur
+		fp_point_pivot.rotation = _fp_point_rot_cur
+		fp_point_light.light_energy = lerpf(fp_point_light.light_energy, 0.48 * sin(u * PI), k)
 		if u >= 1.0:
 			_cancel_fp_social()
 

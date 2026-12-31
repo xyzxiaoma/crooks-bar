@@ -71,6 +71,9 @@ var _impact_ornament: _ImpactOrnament
 var _impact_sub_lbl: Label
 
 var _tween: Tween = null
+var _active_priority: int = 0
+var _active_started_ms: int = 0
+var _pending_banner: Dictionary = {}
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -196,7 +199,14 @@ func _is_ascii_only(s: String) -> bool:
 			return false
 	return true
 
-func show_banner(text: String, accent: Color = CrooksTheme.BRASS_GOLD, hold_dur: float = 2.0) -> void:
+func show_banner(text: String, accent: Color = CrooksTheme.BRASS_GOLD, hold_dur: float = 2.6, priority: int = 1) -> void:
+	var now_ms := Time.get_ticks_msec()
+	if visible and _active_priority > priority and (now_ms - _active_started_ms) < 1650:
+		_pending_banner = {"kind": "banner", "text": text, "accent": accent, "hold": hold_dur, "priority": priority}
+		return
+	_pending_banner = {}
+	_active_priority = priority
+	_active_started_ms = now_ms
 	if _tween != null and _tween.is_valid():
 		_tween.kill()
 
@@ -219,7 +229,7 @@ func show_banner(text: String, accent: Color = CrooksTheme.BRASS_GOLD, hold_dur:
 	_headline.scale = Vector2(1.06, 1.06)
 	_ribbon_div.scale = Vector2(0.30, 1.0)
 
-	var clamped_hold := clampf(hold_dur, 1.6, 2.4)
+	var clamped_hold := clampf(hold_dur, 2.2, 4.0)
 	_tween = create_tween()
 	var enter := _tween.set_parallel(true)
 	enter.tween_property(_ribbon, "modulate:a", 1.0, 0.18).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
@@ -237,10 +247,19 @@ func show_banner(text: String, accent: Color = CrooksTheme.BRASS_GOLD, hold_dur:
 	_tween.chain().tween_callback(func() -> void:
 		_ribbon.visible = false
 		visible = false
+		_active_priority = 0
+		_flush_pending()
 	)
 
 ## Frameless high-contrast Art-Deco impact callout with outward flaring rules
-func show_impact(headline: String, subline: String = "", accent: Color = CrooksTheme.BLOOD_DANGER, hold_dur: float = 1.45) -> void:
+func show_impact(headline: String, subline: String = "", accent: Color = CrooksTheme.BLOOD_DANGER, hold_dur: float = 2.4, priority: int = 2) -> void:
+	var now_ms := Time.get_ticks_msec()
+	if visible and _active_priority > priority and (now_ms - _active_started_ms) < 1400:
+		_pending_banner = {"kind": "impact", "headline": headline, "subline": subline, "accent": accent, "hold": hold_dur, "priority": priority}
+		return
+	_pending_banner = {}
+	_active_priority = priority
+	_active_started_ms = now_ms
 	if _tween != null and _tween.is_valid():
 		_tween.kill()
 
@@ -295,7 +314,7 @@ func show_impact(headline: String, subline: String = "", accent: Color = CrooksT
 	_impact_ornament.scale = Vector2(0.32, 1.0)
 	_impact_ornament.modulate.a = 0.0
 
-	var clamped_hold := clampf(hold_dur, 0.9, 2.4)
+	var clamped_hold := clampf(hold_dur, 2.1, 3.6)
 	_tween = create_tween()
 	var enter := _tween.set_parallel(true)
 	enter.tween_property(_impact_band, "modulate:a", 1.0, 0.14).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
@@ -322,11 +341,25 @@ func show_impact(headline: String, subline: String = "", accent: Color = CrooksT
 		_impact_stack.scale = Vector2.ONE
 		_impact_root.modulate.a = 1.0
 		visible = false
+		_active_priority = 0
+		_flush_pending()
 	)
+
+func _flush_pending() -> void:
+	if _pending_banner.is_empty():
+		return
+	var next := _pending_banner
+	_pending_banner = {}
+	if str(next.get("kind", "")) == "impact":
+		show_impact(str(next.get("headline", "")), str(next.get("subline", "")), next.get("accent", CrooksTheme.BLOOD_DANGER), float(next.get("hold", 2.4)), int(next.get("priority", 2)))
+	else:
+		show_banner(str(next.get("text", "")), next.get("accent", CrooksTheme.BRASS_GOLD), float(next.get("hold", 2.6)), int(next.get("priority", 1)))
 
 func clear_immediately() -> void:
 	if _tween != null and _tween.is_valid():
 		_tween.kill()
+	_pending_banner = {}
+	_active_priority = 0
 	visible = false
 	_ribbon.visible = false
 	_impact_root.visible = false

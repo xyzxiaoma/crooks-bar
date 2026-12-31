@@ -776,19 +776,19 @@ func act_buy_box(pid: String) -> bool:
 	if item == "GOLD":
 		b["chips"] = int(b["chips"]) + gval
 		var net := gval - asking_price
-		headline = "%s 花 $%d 开出纯金筹码 +$%d（净赚 %s$%d）" % [b["name"], asking_price, gval, "+" if net >= 0 else "-", abs(net)]
+		headline = "%s 开出 $%d 金条（%s$%d）" % [b["name"], gval, "+" if net >= 0 else "-", abs(net)]
 	elif item == "BOMB":
 		m["swindles"] = int(m["swindles"]) + 1
 		if swapped_by != "" and swapped_by != merchant_id:
 			var swp := get_player(swapped_by)
 			var swp_name: String = str(swp.get("name", swapped_by))
-			headline = "%s 花 $%d 买到一颗定时炸弹！（遭 %s 暗中掉包！）" % [b["name"], asking_price, swp_name]
+			headline = "%s 踩雷！（%s 暗换）" % [b["name"], swp_name]
 		elif swapped_by == merchant_id:
-			headline = "%s 花 $%d 买到一颗定时炸弹！（掌柜暗中掉包！）" % [b["name"], asking_price]
+			headline = "%s 踩雷！（掌柜暗换）" % b["name"]
 		else:
-			headline = "%s 花 $%d 买到一颗定时炸弹！" % [b["name"], asking_price]
+			headline = "%s 花 $%d 踩雷！" % [b["name"], asking_price]
 	elif item == "SNIPE":
-		headline = "%s 开出【借刀杀人】，可指定任意一人立刻开枪！" % b["name"]
+		headline = "%s 开出借刀 · 选人开枪" % b["name"]
 	elif item == "ROBIN_HOOD":
 		var richest := b
 		for p in get_alive_players():
@@ -798,9 +798,9 @@ func act_buy_box(pid: String) -> bool:
 			var tmp: int = int(b["chips"])
 			b["chips"] = int(richest["chips"])
 			richest["chips"] = tmp
-			headline = "%s 触发【劫富济贫】，与首富 %s 互换全部筹码！" % [b["name"], richest["name"]]
+			headline = "劫富济贫！%s ↔ %s 互换筹码" % [b["name"], richest["name"]]
 		else:
-			headline = "%s 自己就是首富，劫富济贫换了个寂寞……" % b["name"]
+			headline = "%s 已是首富 · 劫富落空" % b["name"]
 
 	last_resolution = {
 		"kind": "BOUGHT",
@@ -846,11 +846,11 @@ func _pass_box_internal(pid: String, from_swap: bool) -> bool:
 		if swapped_by != "" and swapped_by != merchant_id:
 			var swp := get_player(swapped_by)
 			var swp_name: String = str(swp.get("name", swapped_by))
-			headline = "无人上钩！%s 暗中掉包的炸弹退回掌柜 %s 手中，必须开枪！" % [swp_name, m["name"]]
+			headline = "流拍退回！%s 暗换炸弹反噬 %s" % [swp_name, m["name"]]
 		else:
-			headline = "无人上钩！炸弹退回掌柜 %s 手中，自作自受必须开枪！" % m["name"]
+			headline = "全员过牌！炸弹退回 %s 手中" % m["name"]
 	else:
-		headline = "全员流拍！盒内 %s 被酒馆没收，%s 颗粒无收" % [get_item_label(item, int(box["gold_value"])), m["name"]]
+		headline = "全员流拍 · %s 没收" % get_item_label(item, int(box["gold_value"]))
 
 	last_resolution = {
 		"kind": "UNSOLD",

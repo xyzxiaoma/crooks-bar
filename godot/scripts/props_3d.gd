@@ -1458,6 +1458,7 @@ static func make_cigar_smoke_material(mode: int = 0, density_val: float = 0.24, 
 	var smat := ShaderMaterial.new()
 	if _cached_smoke_shader != null:
 		smat.shader = _cached_smoke_shader
+	smat.set_shader_parameter("noise_tex", ProceduralTextures.make_seamless_smoke_noise_texture())
 	smat.set_shader_parameter("smoke_mode", mode)
 	smat.set_shader_parameter("use_billboard", use_bb)
 	smat.set_shader_parameter("smoke_color_cool", Color(0.74, 0.78, 0.86))
@@ -1569,10 +1570,10 @@ class LitCigarNode extends Node3D:
 		ember_light.shadow_enabled = false
 		add_child(ember_light)
 
-		# Gossamer rising world-space smoke wisp trailing lazily from the ember tip (volumetric FBM shader!)
+		# Lightweight rising world-space smoke wisp trailing lazily from the ember tip (texture-driven shader!)
 		wisp_particles.position = ember_pos + Vector3(0.0, 0.004, 0.002)
-		wisp_particles.amount = 14
-		wisp_particles.lifetime = 2.15
+		wisp_particles.amount = 6
+		wisp_particles.lifetime = 1.85
 		wisp_particles.local_coords = false
 		wisp_particles.emitting = true
 
@@ -1605,7 +1606,7 @@ class LitCigarNode extends Node3D:
 		wisp_particles.process_material = pm
 
 		var wq := QuadMesh.new()
-		wq.size = Vector2(0.078, 0.092)
+		wq.size = Vector2(0.058, 0.068)
 		wq.material = Props3D.make_cigar_smoke_material(0, 0.21, 1.7, true)
 		wisp_particles.draw_pass_1 = wq
 		add_child(wisp_particles)
@@ -1685,6 +1686,50 @@ static func _set_coaster_visible(glass_node: Node, vis: bool) -> void:
 	if coaster != null:
 		coaster.visible = vis
 
+static func _lift_fp_arm_visibility(arm_root: Node) -> void:
+	var mats: Array = []
+	_collect_standard_materials(arm_root, mats)
+	for m_raw in mats:
+		var sm := m_raw as StandardMaterial3D
+		if sm == null:
+			continue
+		# Gently lift dark leather/sleeve readability in candlelit Noir speakeasy without washing out PBR contrast
+		sm.rim_enabled = true
+		sm.rim = 0.42
+		sm.rim_tint = 0.55
+		sm.albedo_color = sm.albedo_color.lerp(Color(0.95, 0.86, 0.72), 0.14)
+
+static func build_fp_cheat_card(ctype: String) -> Node3D:
+	var root := Node3D.new()
+	var is_peek := (ctype == "PEEK")
+	var accent := Color(1.0, 0.84, 0.34) if is_peek else Color(0.96, 0.26, 0.22)
+	var border_mat := _make_std_mat(Color(0.90, 0.72, 0.30), 0.22, 0.88, null, accent, 0.75)
+	_add_box(root, Vector3(0.088, 0.132, 0.004), Vector3.ZERO, border_mat)
+
+	var tex_path := "res://assets/cards/card-peek.jpg" if is_peek else "res://assets/cards/card-swap.jpg"
+	var art_tex: Texture2D = null
+	if ResourceLoader.exists(tex_path):
+		art_tex = load(tex_path) as Texture2D
+	var face_mat := _make_std_mat(Color(0.98, 0.94, 0.86), 0.32, 0.08, art_tex, accent, 0.28)
+	var f_quad := MeshInstance3D.new()
+	var fq := QuadMesh.new()
+	fq.size = Vector2(0.080, 0.122)
+	f_quad.mesh = fq
+	f_quad.position = Vector3(0.0, 0.0, 0.0024)
+	f_quad.material_override = face_mat
+	root.add_child(f_quad)
+
+	var back_mat := _make_std_mat(Color(0.18, 0.06, 0.07), 0.45, 0.28, null, Color(0.75, 0.54, 0.18), 0.16)
+	var b_quad := MeshInstance3D.new()
+	var bq := QuadMesh.new()
+	bq.size = Vector2(0.080, 0.122)
+	b_quad.mesh = bq
+	b_quad.position = Vector3(0.0, 0.0, -0.0024)
+	b_quad.rotation.y = PI
+	b_quad.material_override = back_mat
+	root.add_child(b_quad)
+	return root
+
 ## First-Person Sculpted Drink Arm: loads res://assets/models/rigged/fp_drink_arm.glb and mounts
 ## the cut-crystal whiskey_glass.glb directly inside its GlassMount anchor (safe standalone fallback if GLB not landed yet).
 static func build_fp_drink_arm() -> Dictionary:
@@ -1694,6 +1739,7 @@ static func build_fp_drink_arm() -> Dictionary:
 	var arm_path := "res://assets/models/rigged/fp_drink_arm.glb"
 	if ResourceLoader.exists(arm_path):
 		var fp_arm := _instantiate_glb(arm_path)
+		_lift_fp_arm_visibility(fp_arm)
 		# Match fp_revolver_arm.glb frame: sleeve extends to glTF -Z -> rotate Y by PI so sleeve extends to +Z (off-camera right shoulder)
 		fp_arm.rotation.y = PI
 		fp_arm.scale = Vector3(0.84, 0.84, 0.84)
@@ -1722,6 +1768,7 @@ static func build_fp_cigar_hand() -> Dictionary:
 	var arm_path := "res://assets/models/rigged/fp_cigar_arm.glb"
 	if ResourceLoader.exists(arm_path):
 		var fp_arm := _instantiate_glb(arm_path)
+		_lift_fp_arm_visibility(fp_arm)
 		# Match fp_revolver_arm.glb frame: sleeve extends to glTF -Z -> rotate Y by PI so sleeve extends to +Z (off-camera right shoulder)
 		fp_arm.rotation.y = PI
 		fp_arm.scale = Vector3(0.84, 0.84, 0.84)
@@ -1850,6 +1897,7 @@ static func build_fp_point_arm() -> Dictionary:
 	var arm_path := "res://assets/models/rigged/fp_point_arm.glb"
 	if ResourceLoader.exists(arm_path):
 		var fp_arm := _instantiate_glb(arm_path)
+		_lift_fp_arm_visibility(fp_arm)
 		# Match fp_drink_arm/fp_cigar_arm frame: sleeve extends to glTF -Z -> rotate Y by PI so fingers point along -Z forward!
 		fp_arm.rotation.y = PI
 		fp_arm.scale = Vector3(0.84, 0.84, 0.84)
@@ -1866,6 +1914,7 @@ static func build_fp_coin_arm() -> Dictionary:
 	var arm_path := "res://assets/models/rigged/fp_coin_arm.glb"
 	if ResourceLoader.exists(arm_path):
 		var fp_arm := _instantiate_glb(arm_path)
+		_lift_fp_arm_visibility(fp_arm)
 		# Match fp_drink_arm/fp_cigar_arm frame: sleeve extends to glTF -Z -> rotate Y by PI so palm faces forward/up cleanly!
 		fp_arm.rotation.y = PI
 		fp_arm.scale = Vector3(0.84, 0.84, 0.84)
