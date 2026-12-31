@@ -7425,7 +7425,7 @@ func _tick_table_choreography(dt: float) -> void:
 ## Pick a character-specific autonomous seated micro-action (avoiding immediate repeats).
 func _pick_seated_micro_act(cid: String, r: Dictionary) -> Dictionary:
 	var last_k := str(r.get("_micro_act_last", ""))
-	var choices: Array = []
+	var choices: Array[Dictionary] = []
 	match cid:
 		"don-porky":
 			choices = [
@@ -7458,7 +7458,7 @@ func _pick_seated_micro_act(cid: String, r: Dictionary) -> Dictionary:
 				{"kind": "hat_brim_adjust", "dur": 2.65},
 				{"kind": "suspicious_squint", "dur": 2.60},
 			]
-	var pool: Array = []
+	var pool: Array[Dictionary] = []
 	for item in choices:
 		if str(item["kind"]) != last_k:
 			pool.append(item)
@@ -8314,10 +8314,10 @@ func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 	r["_micro_ear_l_extra"] = Vector3.ZERO
 	r["_micro_ear_r_extra"] = Vector3.ZERO
 	r["_micro_comb_extra"] = Vector3.ZERO
-	var micro_can_run := (
+	var micro_can_run: bool = (
 		_stage_preset == StagePreset.SEATED_FPS
 		and not is_title_mode
-		and r["mood"] == "idle"
+		and str(r.get("mood", "")) == "idle"
 		and social_act == ""
 		and idle_act == "none"
 		and _revolver_attached_pid != pid
