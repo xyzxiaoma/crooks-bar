@@ -522,6 +522,32 @@ func _initialize() -> void:
 			_fail("GuideOverlay single card exploded to %s (max %sx%s) at %s" % [
 				card_ctrl.size, GuideOverlay.CARD_W, GuideOverlay.CARD_H, size
 			])
+		if card_ctrl.size.y > float(size.y) - 48.0:
+			_fail("GuideOverlay leaves <24px vertical breathing room at %s: height=%.1f" % [size, card_ctrl.size.y])
+		if guide._story_cards.size() != 3 or guide._flow_arrows.size() != 2:
+			_fail("GuideOverlay must display 3 story cards and 2 flow arrows, got %d cards / %d arrows" % [
+				guide._story_cards.size(), guide._flow_arrows.size()
+			])
+		else:
+			var flow_chain: Array[Control] = [
+				guide._story_cards[0],
+				guide._flow_arrows[0],
+				guide._story_cards[1],
+				guide._flow_arrows[1],
+				guide._story_cards[2],
+			]
+			for fi in range(flow_chain.size() - 1):
+				var r_left := flow_chain[fi].get_global_rect()
+				var r_right := flow_chain[fi + 1].get_global_rect()
+				if r_left.intersects(r_right) or r_left.end.x > r_right.position.x + 1.0:
+					_fail("GuideOverlay story card / arrow flow overlap at idx %d (%s vs %s) at %s" % [fi, r_left, r_right, size])
+		if guide._header_row != null and guide._close_top_btn != null:
+			if guide._header_row.get_global_rect().intersects(guide._close_top_btn.get_global_rect()):
+				_fail("GuideOverlay header overlaps top-right close button at %s" % size)
+		if not _has_visible_text_matching(guide, "活到最后即胜"):
+			_fail("GuideOverlay missing hero win-condition subtitle at %s" % size)
+		if not _has_visible_text_matching(guide, "偷窥/掉包"):
+			_fail("GuideOverlay missing accurate [F] 偷窥/掉包 cheat badge at %s" % size)
 		var card_rect := card_ctrl.get_global_rect().grow(2.0)
 		for child_node in card_ctrl.find_children("*", "Control", true, false):
 			var cc := child_node as Control
