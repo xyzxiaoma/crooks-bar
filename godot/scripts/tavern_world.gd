@@ -201,8 +201,10 @@ var _fp_emote_ev1 := false
 var _fp_emote_ev2 := false
 var _fp_emote_ev3 := false
 var _fp_social_pitch := 0.0
+var _fp_social_yaw := 0.0
 var _fp_social_roll := 0.0
 var _fp_social_fwd := 0.0
+var local_char_id: String = "deadpan-shiba"
 var _fp_drink_pos_cur := Vector3(0.32, -0.44, -0.50)
 var _fp_drink_rot_cur := Vector3(0.08, -0.22, 0.10)
 var _fp_smoke_pos_cur := Vector3(0.34, -0.44, -0.48)
@@ -380,6 +382,7 @@ var _fp_stage_t := 0.0
 var _fp_recoil := 0.0
 var _fp_head_roll := 0.0
 var _fp_head_pitch := 0.0
+var _fp_head_yaw := 0.0
 var _fp_cam_drop := 0.0
 var _fp_cam_side := 0.0
 var _fp_cam_fwd := 0.0
@@ -1957,6 +1960,7 @@ func _snap_camera_to_stage_preset(preset: int) -> void:
 		current_fov = 54.0
 		_fp_head_roll = 0.0
 		_fp_head_pitch = 0.0
+		_fp_head_yaw = 0.0
 		if is_instance_valid(camera):
 			camera.position = current_cam_pos
 			camera.rotation = Vector3(current_pitch, current_yaw, 0.0)
@@ -1972,6 +1976,7 @@ func _snap_camera_to_stage_preset(preset: int) -> void:
 	current_fov = float(goal["fov"])
 	_fp_head_roll = 0.0
 	_fp_head_pitch = 0.0
+	_fp_head_yaw = 0.0
 	if is_instance_valid(camera):
 		camera.position = current_cam_pos
 		camera.rotation = Vector3(current_pitch, current_yaw, 0.0)
@@ -3016,7 +3021,9 @@ func setup_players(players: Array) -> void:
 	_fp_cam_fwd = 0.0
 	_fp_head_roll = 0.0
 	_fp_head_pitch = 0.0
+	_fp_head_yaw = 0.0
 	_fp_social_pitch = 0.0
+	_fp_social_yaw = 0.0
 	_fp_social_roll = 0.0
 	_fp_arc_t = 1.0
 	_fp_relief_exhale_t = 0.0
@@ -3091,6 +3098,7 @@ func setup_players(players: Array) -> void:
 		chip_stacks[p["id"]] = cs
 
 		if seat_i == 0:
+			set_local_character(cid)
 			continue
 
 		var root := Node3D.new()
@@ -3437,6 +3445,7 @@ func _attach_revolver_to_fp() -> void:
 	_fp_recoil = 0.0
 	_fp_head_roll = 0.0
 	_fp_head_pitch = 0.0
+	_fp_head_yaw = 0.0
 	_fp_relief_exhale_t = 0.0
 	_fp_pos_cur = Vector3(0.34, -0.44, -0.48)
 	_fp_rot_cur = Vector3(0.24, -2.72, 0.28)
@@ -3523,12 +3532,22 @@ func play_fp_box_push(is_slam: bool = true) -> void:
 	fp_point_pivot.rotation = _fp_point_rot_cur
 	fp_point_pivot.visible = true
 
+func set_local_character(char_id: String) -> void:
+	var cid := char_id.strip_edges()
+	if cid.is_empty():
+		return
+	if GameCore.CHARACTERS.has(cid):
+		local_char_id = cid
+
 func _cancel_fp_social() -> void:
 	if _fp_social_act == "drink":
 		_restore_seat_glass(0)
 	_fp_social_act = ""
 	_fp_social_t = 0.0
 	_fp_social_target_yaw = 0.0
+	_fp_social_pitch = 0.0
+	_fp_social_yaw = 0.0
+	_fp_social_roll = 0.0
 	_fp_social_fwd = 0.0
 	_fp_smoke_puff1 = false
 	_fp_smoke_puff2 = false
@@ -4100,21 +4119,24 @@ func qa_pose_emote(pid: String, emote_id: String, phase := 0.60, target_yaw := 0
 		var step_dt := target_t / float(steps)
 		for _i in range(steps):
 			_tick_fp_social(step_dt)
-			# Sync FP camera pitch/roll/forward immediately so QA captures match live gameplay 1:1 even with _process off!
+			# Sync FP camera pitch/yaw/roll/forward immediately so QA captures match live gameplay 1:1 even with _process off!
 			_fp_head_pitch = lerpf(_fp_head_pitch, _fp_social_pitch, 1.0 - exp(-step_dt * 10.0))
+			_fp_head_yaw = lerpf(_fp_head_yaw, _fp_social_yaw, 1.0 - exp(-step_dt * 10.0))
 			_fp_head_roll = lerpf(_fp_head_roll, _fp_social_roll, 1.0 - exp(-step_dt * 10.0))
 			_fp_cam_fwd = lerpf(_fp_cam_fwd, _fp_social_fwd, 1.0 - exp(-step_dt * 10.0))
 			camera.position = cam_base_pos + Vector3(0.0, 0.0, _fp_cam_fwd)
-			camera.rotation = Vector3(current_pitch + _fp_head_pitch, current_yaw, _fp_head_roll)
+			camera.rotation = Vector3(current_pitch + _fp_head_pitch, current_yaw + _fp_head_yaw, _fp_head_roll)
 			_tick_smoke_puffs(step_dt)
 			_tick_smoke_rings(step_dt)
 			_tick_coin_vfx(step_dt)
-		if eid == "smoke" and _smoke_ring_list.is_empty() and p >= 0.45:
+		if eid == "smoke" and _smoke_ring_list.is_empty() and _smoke_puff_list.is_empty() and p >= 0.45:
 			var fwd := -camera.global_transform.basis.z
-			spawn_smoke_ring(camera.global_position + fwd * 0.42 + Vector3(-0.04, -0.02, 0.0), fwd + Vector3(0.0, 0.10, 0.0), true, 1.0)
-			spawn_smoke_ring(camera.global_position + fwd * 0.68 + Vector3(0.06, 0.05, 0.0), fwd + Vector3(0.03, 0.14, 0.0), true, 1.18)
-			spawn_smoke_puff(camera.global_position + fwd * 0.34 + Vector3(0.0, -0.05, 0.0), fwd + Vector3(0.0, 0.12, 0.0), true)
-			_tick_smoke_rings(0.42)
+			if local_char_id == "clucky" or local_char_id == "deadpan-shiba":
+				spawn_smoke_puff(camera.global_position + fwd * 0.34 + Vector3(0.0, -0.05, 0.0), fwd + Vector3(0.0, 0.08, 0.0), true)
+			else:
+				spawn_smoke_ring(camera.global_position + fwd * 0.42 + Vector3(-0.04, -0.02, 0.0), fwd + Vector3(0.0, 0.10, 0.0), true, 1.0)
+				spawn_smoke_puff(camera.global_position + fwd * 0.34 + Vector3(0.0, -0.05, 0.0), fwd + Vector3(0.0, 0.12, 0.0), true)
+				_tick_smoke_rings(0.42)
 		if fp_cigar_node != null and eid == "smoke":
 			for _j in range(10):
 				fp_cigar_node.tick(0.05, elapsed)
@@ -4135,16 +4157,19 @@ func qa_pose_emote(pid: String, emote_id: String, phase := 0.60, target_yaw := 0
 		_tick_smoke_puffs(step_ai_dt)
 		_tick_smoke_rings(step_ai_dt)
 		_tick_coin_vfx(step_ai_dt)
-	# Ensure smoke rings are clearly visible mid-flight if captured near exhale!
-	if eid == "smoke" and _smoke_ring_list.is_empty() and p >= 0.45:
+	# Ensure smoke VFX is clearly visible mid-flight if captured near exhale!
+	if eid == "smoke" and _smoke_ring_list.is_empty() and _smoke_puff_list.is_empty() and p >= 0.45:
 		var skel: Skeleton3D = r["skel"]
 		var root: Node3D = r["root"]
+		var r_cid := str(r.get("cid", ""))
 		var mouth_w := skel.global_transform * _get_character_mouth_skel_pos(r, false)
 		var fdir := (root.global_transform.basis.z + Vector3(0.0, 0.14, 0.0)).normalized()
-		spawn_smoke_ring(mouth_w + fdir * 0.18, fdir, false, 1.0)
-		spawn_smoke_ring(mouth_w + fdir * 0.42 + Vector3(0.0, 0.06, 0.0), fdir + Vector3(0.04, 0.10, 0.0), false, 1.15)
-		spawn_smoke_puff(mouth_w + fdir * 0.08, fdir, false)
-		_tick_smoke_rings(0.35)
+		if r_cid == "clucky" or r_cid == "deadpan-shiba":
+			spawn_smoke_puff(mouth_w + fdir * 0.08, fdir, false)
+		else:
+			spawn_smoke_ring(mouth_w + fdir * 0.18, fdir, false, 1.0)
+			spawn_smoke_puff(mouth_w + fdir * 0.08, fdir, false)
+			_tick_smoke_rings(0.35)
 
 func qa_pose_drink(pid: String, progress := 0.50) -> void:
 	qa_pose_emote(pid, "drink", progress, 0.0)
@@ -4201,6 +4226,7 @@ func qa_pose_spectator(target_pid = "") -> void:
 	current_fov = float(goal["fov"])
 	_fp_head_roll = 0.0
 	_fp_head_pitch = 0.0
+	_fp_head_yaw = 0.0
 	camera.position = current_cam_pos
 	camera.rotation = Vector3(current_pitch, current_yaw, 0.0)
 	camera.fov = current_fov
@@ -4540,6 +4566,7 @@ func set_spectator_mode(enabled: bool, target_pid = "") -> void:
 			_fp_cam_fwd = 0.0
 			_fp_head_roll = 0.0
 			_fp_head_pitch = 0.0
+			_fp_head_yaw = 0.0
 			current_cam_pos = cam_base_pos
 			camera.position = current_cam_pos
 			camera.rotation = Vector3(current_pitch, current_yaw, 0.0)
@@ -4696,6 +4723,8 @@ func sync_from_core(core: GameCore, draft_use_swap: bool) -> void:
 	_human_is_sniper = core.phase == "SNIPE_TARGET" and core.snipe_shooter_id == "p0"
 	_human_is_roulette = core.phase == "ROULETTE" and core.roulette_target_id == "p0"
 	var h_pl := core.get_player("p0")
+	if not h_pl.is_empty() and h_pl.has("character_id"):
+		set_local_character(str(h_pl.get("character_id", "")))
 	_human_dead = (not is_title_mode) and (not h_pl.is_empty()) and (not bool(h_pl["alive"]))
 	_any_roulette = (core.phase == "ROULETTE")
 
@@ -5334,6 +5363,7 @@ func _process(dt: float) -> void:
 		current_fov = lerpf(current_fov, goal_fov, ls)
 		_fp_head_roll = lerpf(_fp_head_roll, 0.0, ls)
 		_fp_head_pitch = lerpf(_fp_head_pitch, 0.0, ls)
+		_fp_head_yaw = lerpf(_fp_head_yaw, 0.0, ls)
 		camera.position = current_cam_pos
 		camera.rotation = Vector3(current_pitch, current_yaw, _fp_head_roll)
 		camera.fov = current_fov
@@ -5405,6 +5435,7 @@ func _process(dt: float) -> void:
 		current_pitch = lerpf(current_pitch, float(sgoal["pitch"]), spec_smooth)
 		_fp_head_roll = lerpf(_fp_head_roll, 0.0, spec_smooth)
 		_fp_head_pitch = lerpf(_fp_head_pitch, 0.0, spec_smooth)
+		_fp_head_yaw = lerpf(_fp_head_yaw, 0.0, spec_smooth)
 		current_fov = lerpf(current_fov, float(sgoal["fov"]), 1.0 - exp(-dt * 4.5))
 		camera.position = current_cam_pos
 		camera.rotation = Vector3(current_pitch + trauma_jitter_p * 0.65, current_yaw, _fp_head_roll + trauma_jitter_r * 0.65)
@@ -5448,15 +5479,17 @@ func _process(dt: float) -> void:
 		# Subtle dread head tilt during FP temple aim + Liar's Bar collapsed-on-tabletop camera when dead!
 		var desired_roll := _fp_social_roll
 		var desired_extra_pitch := _fp_social_pitch + exhale_pitch
+		var desired_extra_yaw := 0.0 if is_fp_dead else _fp_social_yaw
 		if is_fp_dead:
 			desired_roll = -0.48
 			desired_extra_pitch = 0.14
 		elif _revolver_in_fp and _fp_stage == "temple":
 			desired_roll = -0.085
 			desired_extra_pitch = 0.03
-		_fp_head_roll = lerpf(_fp_head_roll, desired_roll, 1.0 - exp(-dt * (2.8 if is_fp_dead else 6.5)))
-		_fp_head_pitch = lerpf(_fp_head_pitch, desired_extra_pitch, 1.0 - exp(-dt * (2.8 if is_fp_dead else 6.5)))
-		camera.rotation = Vector3(current_pitch + _fp_head_pitch + trauma_jitter_p, current_yaw, _fp_head_roll + trauma_jitter_r)
+		_fp_head_roll = lerpf(_fp_head_roll, desired_roll, 1.0 - exp(-dt * (2.8 if is_fp_dead else 7.2)))
+		_fp_head_pitch = lerpf(_fp_head_pitch, desired_extra_pitch, 1.0 - exp(-dt * (2.8 if is_fp_dead else 7.2)))
+		_fp_head_yaw = lerpf(_fp_head_yaw, desired_extra_yaw, 1.0 - exp(-dt * (2.8 if is_fp_dead else 9.0)))
+		camera.rotation = Vector3(current_pitch + _fp_head_pitch + trauma_jitter_p, current_yaw + _fp_head_yaw, _fp_head_roll + trauma_jitter_r)
 
 		# Smooth dramatic FOV tighten: 46 ready -> 44 cock -> 40 temple -> 54 normal (smooth exhale release on blank click!)
 		var target_fov := 54.0
@@ -5616,6 +5649,7 @@ func _get_fp_gun_stage_pose(stage: String) -> Dictionary:
 
 func _tick_fp_social(dt: float) -> void:
 	_fp_social_pitch = 0.0
+	_fp_social_yaw = 0.0
 	_fp_social_roll = 0.0
 	_fp_social_fwd = 0.0
 	if _fp_card_active:
@@ -5649,9 +5683,9 @@ func _tick_fp_social(dt: float) -> void:
 	_fp_social_t += dt
 	var t := clampf(_fp_social_t, 0.0, _fp_social_dur)
 	var u := clampf(t / maxf(0.1, _fp_social_dur), 0.0, 1.0)
+	var lcid := local_char_id
 
 	if _fp_social_act == "drink":
-		# Dramatic Chin-Up Gulp + Heavy Glass Slam onto Felt + Satisfied Tipsy Sway (3.20s):
 		fp_drink_pivot.visible = true
 		fp_smoke_pivot.visible = false
 		fp_point_pivot.visible = false
@@ -5662,57 +5696,206 @@ func _tick_fp_social(dt: float) -> void:
 
 		var p_low := Vector3(0.32, -0.44, -0.50)
 		var r_low := Vector3(0.06, -0.14, 0.06)
-		var p_toast := Vector3(0.14, -0.14, -0.38)
-		var r_toast := Vector3(0.06, -0.08, 0.04)
-		var p_sip := Vector3(0.016, -0.114, -0.178)
-		var r_sip := Vector3(0.82, -0.03, 0.04)
-		var p_slam := Vector3(0.24, -0.34, -0.46)
-		var r_slam := Vector3(0.04, -0.12, -0.04)
-
 		var g_pos := p_low
 		var g_rot := r_low
 		var amber_glow := 0.08
+		var drink_spd := 15.0
 
-		if t < 0.45:
-			var s := _ease_in_out_cubic(t / 0.45)
-			g_pos = p_low.lerp(p_toast, s) + Vector3(-0.016 * sin(s * PI), 0.028 * sin(s * PI), 0.0)
-			g_rot = r_low.lerp(r_toast, s)
-			amber_glow = lerpf(0.06, 0.20, s)
-		elif t < 0.78:
-			var s := _ease_in_out_cubic((t - 0.45) / 0.33)
-			g_pos = p_toast + Vector3(0.0, 0.010 * sin(s * PI), 0.0)
-			g_rot = r_toast + Vector3(-0.03 * sin(s * PI), 0.03 * s, 0.0)
-			amber_glow = lerpf(0.20, 0.26, s)
-		elif t < 1.85:
-			# Dramatic chin-up gulp (+8.5 deg upward head pitch!)
-			var sip_env := _trapezoid_beat(t - 0.78, 0.24, 0.58, 0.25)
-			g_pos = p_toast.lerp(p_sip, sip_env)
-			g_rot = r_toast.lerp(r_sip, sip_env)
-			_fp_social_pitch = 0.148 * sip_env
-			_fp_social_roll = -0.028 * sip_env
-			amber_glow = lerpf(0.26, 0.42, sip_env)
-		elif t < 2.22:
-			# Snappy heavy glass slam down onto the emerald felt!
-			var s := pow(clampf((t - 1.85) / 0.37, 0.0, 1.0), 2.1)
-			g_pos = p_toast.lerp(p_slam, s) + Vector3(0.02 * sin(s * PI), 0.04 * sin(s * PI), 0.0)
-			g_rot = r_toast.lerp(r_slam, s)
-			_fp_social_pitch = -0.035 * sin(s * PI)
-			amber_glow = lerpf(0.26, 0.10, s)
-			if t >= 2.12 and not _fp_emote_ev1:
-				_fp_emote_ev1 = true
-				screen_shake = maxf(screen_shake, 0.028)
-		else:
-			# Satisfied tipsy head sway & smooth exit
-			var st := (t - 2.22) / 0.98
-			var s := _ease_in_out_cubic(clampf(st, 0.0, 1.0))
-			g_pos = p_slam.lerp(p_low, s)
-			g_rot = r_slam.lerp(r_low, s)
-			var sway_env := sin(clampf(st, 0.0, 1.0) * PI)
-			_fp_social_roll = sin(st * TAU * 1.1) * 0.058 * sway_env
-			_fp_social_pitch = 0.025 * sway_env
-			amber_glow = lerpf(0.10, 0.0, s)
+		match lcid:
+			"don-porky":
+				# Boisterous forward toast -> huge gulping chin-up chug -> heavy table slam -> proud chest puff!
+				var p_toast := Vector3(0.05, -0.08, -0.45)
+				var r_toast := Vector3(-0.08, -0.04, 0.06)
+				var p_sip := Vector3(0.014, -0.106, -0.174)
+				var r_sip := Vector3(0.98, -0.02, 0.06)
+				var p_slam := Vector3(0.24, -0.35, -0.47)
+				var r_slam := Vector3(0.04, -0.12, -0.06)
+				if t < 0.42:
+					var s := _ease_out_back(t / 0.42, 1.15)
+					g_pos = p_low.lerp(p_toast, clampf(s, 0.0, 1.08))
+					g_rot = r_low.lerp(r_toast, clampf(t / 0.42, 0.0, 1.0))
+					_fp_social_fwd = -0.055 * clampf(t / 0.42, 0.0, 1.0)
+					_fp_social_roll = -0.036 * clampf(t / 0.42, 0.0, 1.0)
+					amber_glow = lerpf(0.08, 0.30, clampf(t / 0.42, 0.0, 1.0))
+				elif t < 0.86:
+					var s := _ease_in_out_cubic((t - 0.42) / 0.44)
+					var thrust := sin(s * PI)
+					g_pos = p_toast + Vector3(-0.03 * thrust, 0.038 * thrust, -0.055 * thrust)
+					g_rot = r_toast + Vector3(-0.12 * thrust, 0.04 * thrust, -0.05 * thrust)
+					_fp_social_fwd = -0.055 - 0.030 * thrust
+					_fp_social_pitch = 0.045 * thrust
+					_fp_social_roll = -0.038
+					amber_glow = 0.34
+				elif t < 1.92:
+					var sip_env := _trapezoid_beat(t - 0.86, 0.20, 0.64, 0.22)
+					var gulp_bob := sin((t - 0.98) * 2.8 * TAU) * 0.5 * sip_env
+					g_pos = p_toast.lerp(p_sip, sip_env) + Vector3(0.0, 0.008 * gulp_bob, 0.0)
+					g_rot = r_toast.lerp(r_sip, sip_env) + Vector3(0.08 * gulp_bob, 0.0, 0.0)
+					_fp_social_pitch = 0.205 * sip_env + 0.022 * gulp_bob
+					_fp_social_roll = -0.042 * sip_env
+					_fp_social_fwd = 0.035 * sip_env
+					amber_glow = lerpf(0.28, 0.46, sip_env)
+				elif t < 2.28:
+					var s := pow(clampf((t - 1.92) / 0.36, 0.0, 1.0), 2.3)
+					g_pos = p_toast.lerp(p_slam, s) + Vector3(0.02 * sin(s * PI), 0.05 * sin(s * PI), 0.0)
+					g_rot = r_toast.lerp(r_slam, s)
+					_fp_social_pitch = -0.068 * sin(s * PI)
+					_fp_social_fwd = -0.048 * sin(s * PI)
+					amber_glow = lerpf(0.26, 0.12, s)
+					if t >= 2.18 and not _fp_emote_ev1:
+						_fp_emote_ev1 = true
+						screen_shake = maxf(screen_shake, 0.042)
+						trigger_table_jolt(0.50)
+						_impulse_lamp_sway(0.11, 0.05)
+						add_camera_trauma(0.24, -0.020, 0.010)
+						var flat_fwd := Vector3(-camera.global_transform.basis.z.x, 0.0, -camera.global_transform.basis.z.z).normalized()
+						var flat_right := Vector3(camera.global_transform.basis.x.x, 0.0, camera.global_transform.basis.x.z).normalized()
+						spawn_table_dust_puff(Vector3(camera.global_position.x, TABLE_Y + 0.015, camera.global_position.z) + flat_fwd * 0.84 + flat_right * 0.28, 0.95)
+				else:
+					# Satisfied proud chest puff!
+					var st := clampf((t - 2.28) / 0.92, 0.0, 1.0)
+					var puff_env := _trapezoid_beat(st, 0.18, 0.44, 0.38)
+					g_pos = p_slam.lerp(p_low, _ease_in_out_cubic(st))
+					g_rot = r_slam.lerp(r_low, _ease_in_out_cubic(st))
+					_fp_social_pitch = 0.082 * puff_env
+					_fp_social_fwd = 0.048 * puff_env
+					_fp_social_roll = sin(st * TAU) * 0.032 * puff_env
+					amber_glow = lerpf(0.12, 0.0, st)
+			"clucky":
+				# Paranoid quick left-right darting glances -> rapid trembling micro-sips -> sudden comical shudder/head-shake!
+				drink_spd = 22.0
+				var p_hold := Vector3(0.15, -0.15, -0.36)
+				var r_hold := Vector3(0.08, -0.10, 0.08)
+				var p_sip := Vector3(0.024, -0.118, -0.186)
+				var r_sip := Vector3(0.62, -0.04, 0.06)
+				var p_drop := Vector3(0.26, -0.35, -0.46)
+				var jitter := Vector3(sin(t * 36.0), cos(t * 42.0), 0.0) * 0.0085
+				if t < 0.88:
+					var s := _ease_in_out_cubic(clampf(t / 0.28, 0.0, 1.0))
+					g_pos = p_low.lerp(p_hold, s) + jitter
+					g_rot = r_low.lerp(r_hold, s) + Vector3(0.0, 0.0, sin(t * 30.0) * 0.06)
+					# Snappy paranoid left-right darting glances!
+					if t < 0.46:
+						var gl := _trapezoid_beat(t - 0.10, 0.08, 0.18, 0.08)
+						_fp_social_yaw = 0.20 * gl
+						_fp_social_roll = 0.035 * gl
+					else:
+						var gr := _trapezoid_beat(t - 0.46, 0.08, 0.20, 0.10)
+						_fp_social_yaw = -0.21 * gr
+						_fp_social_roll = -0.035 * gr
+					amber_glow = lerpf(0.08, 0.22, s)
+				elif t < 1.94:
+					# 3 rapid nervous trembling micro-sips!
+					var sip_u := clampf((t - 0.88) / 1.06, 0.0, 1.0)
+					var env := _trapezoid_beat(t - 0.88, 0.12, 0.80, 0.14)
+					var micro := pow(maxf(0.0, sin(sip_u * 3.0 * TAU)), 1.4)
+					g_pos = p_hold.lerp(p_sip, env * (0.68 + 0.32 * micro)) + jitter * 1.15
+					g_rot = r_hold.lerp(r_sip, env * (0.42 + 0.58 * micro)) + Vector3(0.0, 0.0, sin(t * 34.0) * 0.08)
+					_fp_social_pitch = (0.045 + 0.065 * micro) * env
+					_fp_social_yaw = sin(t * 14.0) * 0.025 * env
+					amber_glow = lerpf(0.22, 0.34, micro)
+				elif t < 2.26:
+					var s := _ease_in_out_cubic((t - 1.94) / 0.32)
+					g_pos = p_sip.lerp(p_drop, s) + jitter * 0.7
+					g_rot = r_sip.lerp(r_low, s)
+					amber_glow = lerpf(0.24, 0.08, s)
+					if t >= 2.18 and not _fp_emote_ev1:
+						_fp_emote_ev1 = true
+						screen_shake = maxf(screen_shake, 0.016)
+				else:
+					# Sudden comical full-head booze shudder / rapid head-shake!
+					var st := clampf((t - 2.26) / 0.94, 0.0, 1.0)
+					var sh_env := _trapezoid_beat(st, 0.08, 0.50, 0.36)
+					g_pos = p_drop.lerp(p_low, _ease_in_out_cubic(st))
+					g_rot = r_low
+					_fp_social_yaw = sin(st * 6.5 * TAU) * 0.145 * sh_env
+					_fp_social_roll = cos(st * 6.5 * TAU) * 0.095 * sh_env
+					_fp_social_pitch = -0.055 * sh_env
+					if st >= 0.12 and not _fp_emote_ev2:
+						_fp_emote_ev2 = true
+						screen_shake = maxf(screen_shake, 0.015)
+					amber_glow = lerpf(0.08, 0.0, st)
+			"madame-foxy":
+				# Slow hypnotic circular glass swirl -> poised elevated cheers -> delicate slow sip with subtle head tilt!
+				drink_spd = 11.0
+				var p_swirl := Vector3(0.14, -0.15, -0.40)
+				var r_swirl := Vector3(0.06, -0.08, 0.04)
+				var p_cheers := Vector3(0.08, -0.09, -0.43)
+				var r_cheers := Vector3(0.02, -0.04, -0.04)
+				var p_sip := Vector3(0.020, -0.118, -0.195)
+				var r_sip := Vector3(0.46, -0.02, -0.08)
+				if t < 1.24:
+					var raise_s := _ease_in_out_cubic(clampf(t / 0.36, 0.0, 1.0))
+					var sw_env := _trapezoid_beat(t - 0.24, 0.16, 0.68, 0.16)
+					var sw_ang := (t - 0.24) * 2.1 * TAU
+					var sw_off := Vector3(cos(sw_ang) * 0.026, sin(sw_ang) * 0.014, sin(sw_ang) * 0.012) * sw_env
+					g_pos = p_low.lerp(p_swirl, raise_s) + sw_off
+					g_rot = r_low.lerp(r_swirl, raise_s) + Vector3(sin(sw_ang) * 0.05, 0.0, cos(sw_ang) * 0.11) * sw_env
+					_fp_social_roll = -0.042 * raise_s + cos(sw_ang) * 0.012 * sw_env
+					amber_glow = lerpf(0.08, 0.28, raise_s)
+				elif t < 1.72:
+					var s := _ease_in_out_cubic((t - 1.24) / 0.48)
+					var c_env := sin(s * PI)
+					g_pos = p_swirl.lerp(p_cheers, s) + Vector3(0.0, 0.012 * c_env, -0.015 * c_env)
+					g_rot = r_swirl.lerp(r_cheers, s)
+					_fp_social_pitch = 0.036 * c_env
+					_fp_social_roll = lerpf(-0.042, -0.058, s)
+					amber_glow = 0.32
+				elif t < 2.54:
+					# Delicate unhurried sip with aristocratic head tilt (NO loud gulp!)
+					var sip_env := _trapezoid_beat(t - 1.72, 0.24, 0.34, 0.24)
+					g_pos = p_cheers.lerp(p_sip, sip_env)
+					g_rot = r_cheers.lerp(r_sip, sip_env)
+					_fp_social_pitch = 0.068 * sip_env
+					_fp_social_roll = -0.060 * (0.65 + 0.35 * sip_env)
+					amber_glow = lerpf(0.30, 0.38, sip_env)
+				else:
+					# Quiet graceful set-down (ZERO table slam!)
+					var s := _ease_in_out_cubic(clampf((t - 2.54) / 0.66, 0.0, 1.0))
+					g_pos = p_cheers.lerp(p_low, s)
+					g_rot = r_cheers.lerp(r_low, s)
+					_fp_social_roll = -0.040 * (1.0 - s)
+					amber_glow = lerpf(0.24, 0.0, s)
+			_:
+				# deadpan-shiba: Zero-enthusiasm utilitarian straight lift -> flat stoic single gulp -> tired heavy set-down & weary head drop!
+				drink_spd = 10.5
+				var p_util := Vector3(0.16, -0.18, -0.36)
+				var r_util := Vector3(0.04, -0.08, 0.02)
+				var p_sip := Vector3(0.022, -0.122, -0.192)
+				var r_sip := Vector3(0.56, -0.02, 0.0)
+				var p_set := Vector3(0.25, -0.34, -0.47)
+				if t < 0.62:
+					var s := _ease_in_out_cubic(t / 0.62)
+					g_pos = p_low.lerp(p_util, s)
+					g_rot = r_low.lerp(r_util, s)
+					amber_glow = lerpf(0.06, 0.16, s)
+				elif t < 1.82:
+					var sip_env := _trapezoid_beat(t - 0.62, 0.24, 0.68, 0.28)
+					g_pos = p_util.lerp(p_sip, sip_env)
+					g_rot = r_util.lerp(r_sip, sip_env)
+					# Flat stoic single gulp — minimal head tilt, zero roll!
+					_fp_social_pitch = 0.040 * sip_env
+					amber_glow = lerpf(0.16, 0.24, sip_env)
+				elif t < 2.28:
+					var s := _ease_in_out_cubic((t - 1.82) / 0.46)
+					g_pos = p_util.lerp(p_set, s)
+					g_rot = r_util.lerp(r_low, s)
+					_fp_social_pitch = -0.024 * sin(s * PI)
+					amber_glow = lerpf(0.16, 0.06, s)
+					if t >= 2.20 and not _fp_emote_ev1:
+						_fp_emote_ev1 = true
+						screen_shake = maxf(screen_shake, 0.014)
+				else:
+					# Deadpan weary head drop!
+					var st := clampf((t - 2.28) / 0.92, 0.0, 1.0)
+					var drop_env := _trapezoid_beat(st, 0.22, 0.44, 0.34)
+					g_pos = p_set.lerp(p_low, _ease_in_out_cubic(st))
+					g_rot = r_low
+					_fp_social_pitch = -0.088 * drop_env
+					_fp_social_fwd = -0.022 * drop_env
+					amber_glow = lerpf(0.06, 0.0, st)
 
-		var k := 1.0 if dt < 0.002 else (1.0 - exp(-dt * 15.0))
+		var k := 1.0 if dt < 0.002 else (1.0 - exp(-dt * drink_spd))
 		_fp_drink_pos_cur = _fp_drink_pos_cur.lerp(g_pos, k)
 		_fp_drink_rot_cur = _fp_drink_rot_cur.lerp(g_rot, k)
 		fp_drink_pivot.position = _fp_drink_pos_cur
@@ -5724,12 +5907,6 @@ func _tick_fp_social(dt: float) -> void:
 			_restore_seat_glass(0)
 
 	elif _fp_social_act == "smoke":
-		# THE VIRAL "销魂" SIGNATURE SMOKING CHOREOGRAPHY (4.00s):
-		# Beat 1 (0.00-0.55s): Suave lift bringing glowing cigar filter to lips
-		# Beat 2 (0.55-1.50s): Slow sensual drag — blazing incandescent orange ember flare & warm glove glow
-		# Beat 3 (1.50-1.95s): Ecstatic "销魂" hold — classy gangster sweep aside + luxurious +9.5 deg head-back tilt
-		# Beat 4 (1.95-3.25s): Blow 2 curling 3D O-ring smoke rings + wispy FBM tendrils right across the table!
-		# Beat 5 (3.25-4.00s): Suave ash-flick wrist tap + glowing ash sparks -> smooth lower!
 		fp_smoke_pivot.visible = true
 		fp_drink_pivot.visible = false
 		fp_point_pivot.visible = false
@@ -5749,75 +5926,244 @@ func _tick_fp_social(dt: float) -> void:
 		var g_rot := r_low
 		var ember_flare := 0.18
 		var glove_glow := 0.08
+		var smoke_spd := 12.0
 
-		if t < 0.55:
-			var s := _ease_in_out_cubic(t / 0.55)
-			g_pos = p_low.lerp(p_drag, s) + Vector3(-0.010 * sin(s * PI), 0.022 * sin(s * PI), 0.0)
-			g_rot = r_low.lerp(r_drag, s)
-			ember_flare = lerpf(0.18, 0.55, s)
-			glove_glow = lerpf(0.08, 0.32, s)
-		elif t < 1.50:
-			# Slow sensual drag at lips + blazing orange ember flare!
-			var drag_env := _trapezoid_beat(t - 0.55, 0.16, 0.65, 0.14)
-			g_pos = p_drag + Vector3(-0.004 * drag_env, 0.004 * drag_env, 0.010 * drag_env)
-			g_rot = r_drag + Vector3(-0.02 * drag_env, 0.03 * drag_env, 0.0)
-			_fp_social_pitch = -0.036 * drag_env
-			ember_flare = lerpf(0.55, 1.0, drag_env)
-			glove_glow = lerpf(0.32, 0.85, drag_env)
-		elif t < 1.95:
-			# Ecstatic "销魂" hold — sweep cigar suavely aside while tilting head luxuriously back!
-			var s := _ease_in_out_cubic((t - 1.50) / 0.45)
-			g_pos = p_drag.lerp(p_corner, s) + Vector3(0.028 * sin(s * PI), -0.008 * sin(s * PI), 0.0)
-			g_rot = r_drag.lerp(r_corner, s) + Vector3(0.0, -0.08 * sin(s * PI), -0.10 * sin(s * PI))
-			_fp_social_pitch = lerpf(-0.02, 0.165, s)
-			_fp_social_roll = -0.058 * s
-			ember_flare = lerpf(0.92, 0.42, s)
-			glove_glow = lerpf(0.68, 0.24, s)
-		elif t < 3.25:
-			# Luxurious exhale: 2 curling 3D O-ring smoke rings + silky FBM wisps straight across the table!
-			var ex_t := t - 1.95
-			var ex_u := clampf(ex_t / 1.30, 0.0, 1.0)
-			var ex_env := 1.0 - _smoothstep(0.62, 1.0, ex_u)
-			g_pos = p_corner + Vector3(0.012 * ex_env, -0.006 * ex_env, 0.0)
-			g_rot = r_corner + Vector3(0.02 * ex_env, -0.06 * ex_env, -0.05 * ex_env)
-			_fp_social_pitch = 0.165 * ex_env
-			_fp_social_roll = -0.058 * ex_env + sin(ex_u * PI) * 0.018
-			ember_flare = lerpf(0.42, 0.24, ex_u)
-			glove_glow = lerpf(0.24, 0.14, ex_u)
-			if t >= 2.00 and not _fp_smoke_puff1:
-				_fp_smoke_puff1 = true
-				var fwd := -camera.global_transform.basis.z
-				var mouth_w := camera.global_position + fwd * 0.36 + Vector3(0.0, -0.065, 0.0)
-				spawn_smoke_ring(mouth_w + fwd * 0.05, fwd + Vector3(0.0, 0.10, 0.0), true, 1.0)
-				spawn_smoke_puff(mouth_w, fwd + Vector3(0.02, 0.12, 0.0), true)
-			if t >= 2.48 and not _fp_smoke_puff2:
-				_fp_smoke_puff2 = true
-				var fwd2 := -camera.global_transform.basis.z
-				var mouth_w2 := camera.global_position + fwd2 * 0.38 + Vector3(0.02, -0.058, 0.0)
-				spawn_smoke_ring(mouth_w2 + fwd2 * 0.05, fwd2 + Vector3(-0.02, 0.14, 0.0), true, 1.15)
-				spawn_smoke_puff(mouth_w2, fwd2 + Vector3(-0.03, 0.15, 0.0), true)
-		else:
-			# Suave Ash-Flick (3.25-3.55s crisp downward tap + sparks) then smooth lower (3.55-4.00s)
-			var ft := t - 3.25
-			if ft < 0.30:
-				var flick := sin((ft / 0.30) * PI)
-				g_pos = p_corner + Vector3(0.02 * flick, -0.038 * flick, 0.0)
-				g_rot = r_corner + Vector3(-0.34 * flick, 0.06 * flick, -0.22 * flick)
-				if ft >= 0.12 and not _fp_smoke_ash_done:
-					_fp_smoke_ash_done = true
-					if fp_cigar_node != null:
-						fp_cigar_node.trigger_ash_flick()
-			else:
-				var s := _ease_in_out_cubic(clampf((ft - 0.30) / 0.45, 0.0, 1.0))
-				g_pos = p_corner.lerp(p_low, s)
-				g_rot = r_corner.lerp(r_low, s)
-			ember_flare = lerpf(0.24, 0.04, clampf(ft / 0.75, 0.0, 1.0))
-			glove_glow = lerpf(0.14, 0.0, clampf(ft / 0.75, 0.0, 1.0))
+		match lcid:
+			"don-porky":
+				# Big greedy mob-boss inhale (bright ember flare) -> dramatic lean-back belly tilt -> blows 2 BIG bold smoke rings proudly!
+				var p_boss_corner := Vector3(0.24, -0.12, -0.34)
+				var r_boss_corner := Vector3(0.10, -0.22, -0.14)
+				if t < 0.50:
+					var s := _ease_in_out_cubic(t / 0.50)
+					g_pos = p_low.lerp(p_drag, s) + Vector3(-0.014 * sin(s * PI), 0.028 * sin(s * PI), 0.0)
+					g_rot = r_low.lerp(r_drag, s)
+					ember_flare = lerpf(0.22, 0.65, s)
+					glove_glow = lerpf(0.10, 0.42, s)
+				elif t < 1.48:
+					var drag_env := _trapezoid_beat(t - 0.50, 0.14, 0.70, 0.14)
+					g_pos = p_drag + Vector3(-0.006 * drag_env, 0.005 * drag_env, 0.014 * drag_env)
+					g_rot = r_drag + Vector3(-0.03 * drag_env, 0.04 * drag_env, 0.0)
+					_fp_social_pitch = -0.048 * drag_env
+					_fp_social_fwd = 0.024 * drag_env
+					ember_flare = lerpf(0.65, 1.0, drag_env)
+					glove_glow = lerpf(0.42, 1.0, drag_env)
+				elif t < 1.96:
+					var s := _ease_in_out_cubic((t - 1.48) / 0.48)
+					g_pos = p_drag.lerp(p_boss_corner, s) + Vector3(0.036 * sin(s * PI), -0.008 * sin(s * PI), 0.0)
+					g_rot = r_drag.lerp(r_boss_corner, s)
+					_fp_social_pitch = lerpf(-0.03, 0.205, s)
+					_fp_social_roll = -0.078 * s
+					_fp_social_fwd = 0.056 * s
+					ember_flare = lerpf(0.96, 0.48, s)
+					glove_glow = lerpf(0.78, 0.30, s)
+				elif t < 3.28:
+					var ex_u := clampf((t - 1.96) / 1.32, 0.0, 1.0)
+					var ex_env := 1.0 - _smoothstep(0.66, 1.0, ex_u)
+					var puff_pulse := exp(-pow((t - 2.08) / 0.09, 2.0)) + exp(-pow((t - 2.62) / 0.09, 2.0))
+					g_pos = p_boss_corner + Vector3(0.015 * ex_env, -0.006 * ex_env, 0.0)
+					g_rot = r_boss_corner + Vector3(0.02 * ex_env, -0.08 * ex_env, -0.06 * ex_env)
+					_fp_social_pitch = 0.205 * ex_env + 0.026 * puff_pulse
+					_fp_social_roll = -0.078 * ex_env
+					_fp_social_fwd = 0.056 * ex_env - 0.014 * puff_pulse
+					ember_flare = lerpf(0.48, 0.26, ex_u)
+					glove_glow = lerpf(0.30, 0.16, ex_u)
+					if t >= 2.02 and not _fp_smoke_puff1:
+						_fp_smoke_puff1 = true
+						var fwd := -camera.global_transform.basis.z
+						var mouth_w := camera.global_position + fwd * 0.36 + Vector3(0.0, -0.060, 0.0)
+						spawn_smoke_ring(mouth_w + fwd * 0.05, fwd + Vector3(0.0, 0.11, 0.0), true, 1.24)
+						spawn_smoke_puff(mouth_w, fwd + Vector3(0.02, 0.12, 0.0), true)
+					if t >= 2.56 and not _fp_smoke_puff2:
+						_fp_smoke_puff2 = true
+						var fwd2 := -camera.global_transform.basis.z
+						var mouth_w2 := camera.global_position + fwd2 * 0.38 + Vector3(0.01, -0.052, 0.0)
+						spawn_smoke_ring(mouth_w2 + fwd2 * 0.05, fwd2 + Vector3(-0.02, 0.15, 0.0), true, 1.38)
+				else:
+					var ft := t - 3.28
+					if ft < 0.30:
+						var flick := sin((ft / 0.30) * PI)
+						g_pos = p_boss_corner + Vector3(0.028 * flick, -0.048 * flick, 0.0)
+						g_rot = r_boss_corner + Vector3(-0.38 * flick, 0.08 * flick, -0.26 * flick)
+						if ft >= 0.12 and not _fp_smoke_ash_done:
+							_fp_smoke_ash_done = true
+							if fp_cigar_node != null:
+								fp_cigar_node.trigger_ash_flick()
+					else:
+						var s := _ease_in_out_cubic(clampf((ft - 0.30) / 0.42, 0.0, 1.0))
+						g_pos = p_boss_corner.lerp(p_low, s)
+						g_rot = r_boss_corner.lerp(r_low, s)
+					ember_flare = lerpf(0.26, 0.04, clampf(ft / 0.72, 0.0, 1.0))
+					glove_glow = lerpf(0.16, 0.0, clampf(ft / 0.72, 0.0, 1.0))
+			"clucky":
+				# HUGE COMEDY BEAT: Clumsy hasty puff -> IMMEDIATELY CHOKES ON THE SMOKE!
+				# Violent comedic coughing spasms, frantic head-shaking, and waving cigar hand wildly in front of face to fan smoke away!
+				smoke_spd = 24.0
+				var p_fan := Vector3(0.08, -0.10, -0.32)
+				var r_fan := Vector3(0.18, 0.16, -0.22)
+				if t < 0.40:
+					var s := _ease_in_out_cubic(t / 0.40)
+					g_pos = p_low.lerp(p_drag, s) + Vector3(sin(t * 28.0) * 0.008, 0.022 * sin(s * PI), 0.0)
+					g_rot = r_low.lerp(r_drag, s)
+					ember_flare = lerpf(0.22, 0.65, s)
+					glove_glow = lerpf(0.10, 0.40, s)
+				elif t < 1.04:
+					# Clumsy hasty greedy puff!
+					var puff_env := _trapezoid_beat(t - 0.40, 0.08, 0.42, 0.14)
+					g_pos = p_drag + Vector3(sin(t * 32.0) * 0.007, 0.005 * puff_env, 0.012 * puff_env)
+					g_rot = r_drag
+					_fp_social_pitch = -0.028 * puff_env
+					ember_flare = lerpf(0.60, 0.96, puff_env)
+					glove_glow = lerpf(0.38, 0.78, puff_env)
+				elif t < 3.46:
+					# VIOLENT COMEDIC COUGHING SPASMS + WILD HAND FANNING!
+					var ch_t := t - 1.04
+					var ch_env := _trapezoid_beat(ch_t, 0.08, 2.02, 0.32)
+					var cough1 := exp(-pow((t - 1.20) / 0.085, 2.0))
+					var cough2 := exp(-pow((t - 1.66) / 0.085, 2.0))
+					var cough3 := exp(-pow((t - 2.16) / 0.095, 2.0))
+					var cough4 := exp(-pow((t - 2.68) / 0.105, 2.0))
+					var cough := cough1 + cough2 + cough3 + cough4
+					var wave := sin(ch_t * 4.8 * TAU) * ch_env
+					g_pos = p_fan + Vector3(0.145 * wave, 0.032 * absf(wave) - 0.024 * cough, -0.035 * cough)
+					g_rot = r_fan + Vector3(-0.24 * cough, 0.46 * wave, -0.58 * wave)
+					_fp_social_pitch = -0.115 * cough - 0.024 * ch_env
+					_fp_social_fwd = -0.068 * cough
+					_fp_social_yaw = sin(ch_t * 3.8 * TAU) * 0.135 * ch_env
+					_fp_social_roll = cos(ch_t * 3.8 * TAU) * 0.088 * ch_env
+					ember_flare = lerpf(0.55, 0.22, clampf(ch_t / 2.42, 0.0, 1.0))
+					glove_glow = 0.26 * ch_env
+					if t >= 1.18 and not _fp_smoke_puff1:
+						_fp_smoke_puff1 = true
+						screen_shake = maxf(screen_shake, 0.024)
+						var fwd := -camera.global_transform.basis.z
+						var right := camera.global_transform.basis.x
+						var mouth_w := camera.global_position + fwd * 0.34 + Vector3(0.0, -0.05, 0.0)
+						spawn_smoke_puff(mouth_w, (fwd + right * 0.22 + Vector3(0.0, 0.06, 0.0)).normalized(), true)
+					if t >= 1.66 and not _fp_smoke_puff2:
+						_fp_smoke_puff2 = true
+						screen_shake = maxf(screen_shake, 0.020)
+						var fwd2 := -camera.global_transform.basis.z
+						var right2 := camera.global_transform.basis.x
+						var mouth_w2 := camera.global_position + fwd2 * 0.34 + Vector3(0.0, -0.06, 0.0)
+						spawn_smoke_puff(mouth_w2, (fwd2 - right2 * 0.24 + Vector3(0.0, 0.10, 0.0)).normalized(), true)
+				else:
+					var s := _ease_in_out_cubic(clampf((t - 3.46) / 0.54, 0.0, 1.0))
+					g_pos = p_fan.lerp(p_low, s)
+					g_rot = r_fan.lerp(r_low, s)
+					_fp_social_pitch = -0.032 * (1.0 - s)
+					ember_flare = lerpf(0.22, 0.04, s)
+					glove_glow = lerpf(0.14, 0.0, s)
+			"madame-foxy":
+				# Graceful poised lift -> slow refined drag -> seductive 3/4 side head-turn exhaling 1 smooth deliberate smoke ring sideways!
+				smoke_spd = 10.0
+				var p_poise := Vector3(0.17, -0.12, -0.34)
+				var r_poise := Vector3(0.14, -0.16, -0.16)
+				if t < 0.62:
+					var s := _ease_in_out_cubic(t / 0.62)
+					g_pos = p_low.lerp(p_drag, s) + Vector3(-0.008 * sin(s * PI), 0.020 * sin(s * PI), 0.0)
+					g_rot = r_low.lerp(r_drag, s)
+					_fp_social_roll = -0.032 * s
+					ember_flare = lerpf(0.18, 0.48, s)
+					glove_glow = lerpf(0.08, 0.26, s)
+				elif t < 1.52:
+					var drag_env := _trapezoid_beat(t - 0.62, 0.18, 0.56, 0.16)
+					g_pos = p_drag + Vector3(-0.003 * drag_env, 0.003 * drag_env, 0.008 * drag_env)
+					g_rot = r_drag
+					_fp_social_pitch = -0.018 * drag_env
+					_fp_social_roll = -0.036 - 0.016 * drag_env
+					ember_flare = lerpf(0.48, 0.84, drag_env)
+					glove_glow = lerpf(0.26, 0.58, drag_env)
+				elif t < 3.30:
+					# Seductive 3/4 side head-turn exhaling ONE smooth deliberate smoke ring sideways!
+					var ex_t := t - 1.52
+					var turn_env := _trapezoid_beat(ex_t, 0.42, 0.96, 0.40)
+					var move_s := _ease_in_out_cubic(clampf(ex_t / 0.48, 0.0, 1.0))
+					g_pos = p_drag.lerp(p_poise, move_s)
+					g_rot = r_drag.lerp(r_poise, move_s)
+					_fp_social_yaw = 0.175 * turn_env
+					_fp_social_pitch = 0.082 * turn_env
+					_fp_social_roll = -0.070 * turn_env
+					ember_flare = lerpf(0.78, 0.26, clampf(ex_t / 1.78, 0.0, 1.0))
+					glove_glow = lerpf(0.48, 0.16, clampf(ex_t / 1.78, 0.0, 1.0))
+					if t >= 2.08 and not _fp_smoke_puff1:
+						_fp_smoke_puff1 = true
+						var fwd := -camera.global_transform.basis.z
+						var right := camera.global_transform.basis.x
+						var side_dir := (fwd * 0.84 - right * 0.54 + Vector3(0.0, 0.11, 0.0)).normalized()
+						var mouth_w := camera.global_position + fwd * 0.36 - right * 0.05 + Vector3(0.0, -0.055, 0.0)
+						spawn_smoke_ring(mouth_w + side_dir * 0.05, side_dir, true, 1.08)
+						spawn_smoke_puff(mouth_w, side_dir, true)
+				else:
+					var ft := t - 3.30
+					if ft < 0.28:
+						var flick := sin((ft / 0.28) * PI)
+						g_pos = p_poise + Vector3(0.012 * flick, -0.024 * flick, 0.0)
+						g_rot = r_poise + Vector3(-0.22 * flick, 0.04 * flick, -0.14 * flick)
+						if ft >= 0.12 and not _fp_smoke_ash_done:
+							_fp_smoke_ash_done = true
+							if fp_cigar_node != null:
+								fp_cigar_node.trigger_ash_flick()
+					else:
+						var s := _ease_in_out_cubic(clampf((ft - 0.28) / 0.42, 0.0, 1.0))
+						g_pos = p_poise.lerp(p_low, s)
+						g_rot = r_poise.lerp(r_low, s)
+					ember_flare = lerpf(0.24, 0.04, clampf(ft / 0.70, 0.0, 1.0))
+					glove_glow = lerpf(0.14, 0.0, clampf(ft / 0.70, 0.0, 1.0))
+			_:
+				# deadpan-shiba: Tired deadpan drag -> flat straight-ahead unbothered exhale (single low drift puff) -> slow indifferent ash tap!
+				smoke_spd = 9.5
+				var p_flat := Vector3(0.20, -0.20, -0.38)
+				var r_flat := Vector3(0.02, -0.10, 0.02)
+				if t < 0.65:
+					var s := _ease_in_out_cubic(t / 0.65)
+					g_pos = p_low.lerp(p_drag, s)
+					g_rot = r_low.lerp(r_drag, s)
+					ember_flare = lerpf(0.16, 0.42, s)
+					glove_glow = lerpf(0.06, 0.22, s)
+				elif t < 1.56:
+					var drag_env := _trapezoid_beat(t - 0.65, 0.20, 0.52, 0.19)
+					g_pos = p_drag
+					g_rot = r_drag
+					_fp_social_pitch = -0.020 * drag_env
+					ember_flare = lerpf(0.42, 0.72, drag_env)
+					glove_glow = lerpf(0.22, 0.44, drag_env)
+				elif t < 3.18:
+					# Flat straight-ahead unbothered exhale (1 single low drift puff, ZERO head-back bliss, ZERO rings!)
+					var ex_t := t - 1.56
+					var move_s := _ease_in_out_cubic(clampf(ex_t / 0.52, 0.0, 1.0))
+					var weary_env := _trapezoid_beat(ex_t, 0.30, 0.85, 0.47)
+					g_pos = p_drag.lerp(p_flat, move_s)
+					g_rot = r_drag.lerp(r_flat, move_s)
+					_fp_social_pitch = -0.030 * weary_env
+					ember_flare = lerpf(0.65, 0.20, clampf(ex_t / 1.62, 0.0, 1.0))
+					glove_glow = lerpf(0.36, 0.10, clampf(ex_t / 1.62, 0.0, 1.0))
+					if t >= 2.12 and not _fp_smoke_puff1:
+						_fp_smoke_puff1 = true
+						var fwd := -camera.global_transform.basis.z
+						var mouth_w := camera.global_position + fwd * 0.38 + Vector3(0.0, -0.075, 0.0)
+						spawn_smoke_puff(mouth_w, (fwd + Vector3(0.0, 0.01, 0.0)).normalized(), true)
+				else:
+					# Slow indifferent ash tap -> flat lower
+					var ft := t - 3.18
+					if ft < 0.42:
+						var tap := sin((ft / 0.42) * PI)
+						g_pos = p_flat + Vector3(0.0, -0.022 * tap, 0.0)
+						g_rot = r_flat + Vector3(-0.18 * tap, 0.0, -0.08 * tap)
+						if ft >= 0.18 and not _fp_smoke_ash_done:
+							_fp_smoke_ash_done = true
+							if fp_cigar_node != null:
+								fp_cigar_node.trigger_ash_flick()
+					else:
+						var s := _ease_in_out_cubic(clampf((ft - 0.42) / 0.40, 0.0, 1.0))
+						g_pos = p_flat.lerp(p_low, s)
+						g_rot = r_flat.lerp(r_low, s)
+					ember_flare = lerpf(0.20, 0.04, clampf(ft / 0.82, 0.0, 1.0))
+					glove_glow = lerpf(0.10, 0.0, clampf(ft / 0.82, 0.0, 1.0))
 
 		if fp_cigar_node != null:
 			fp_cigar_node.set_inhale(ember_flare)
 
-		var k := 1.0 if dt < 0.002 else (1.0 - exp(-dt * 12.0))
+		var k := 1.0 if dt < 0.002 else (1.0 - exp(-dt * smoke_spd))
 		_fp_smoke_pos_cur = _fp_smoke_pos_cur.lerp(g_pos, k)
 		_fp_smoke_rot_cur = _fp_smoke_rot_cur.lerp(g_rot, k)
 		fp_smoke_pivot.position = _fp_smoke_pos_cur
@@ -5828,11 +6174,6 @@ func _tick_fp_social(dt: float) -> void:
 			_cancel_fp_social()
 
 	elif _fp_social_act == "slam_point":
-		# Upgraded [3] 拍桌指人 (2.20s) using sculpted fp_point_arm.glb:
-		# Beat 1 (0.00-0.18): Tight decisive raise windup from lower-right
-		# Beat 2 (0.18-0.32): Fast heavy SLAM onto felt plane + camera dip + felt dust burst!
-		# Beat 3 (0.32-0.82): Snap UP & FORWARD into center-lower frame pointing directly toward target_yaw + 2 crisp accusatory jabs (0.46, 0.64)!
-		# Beat 4 (0.82-1.00): Smooth retract out of frame
 		fp_point_pivot.visible = true
 		fp_coin_pivot.visible = false
 		fp_drink_pivot.visible = false
@@ -5841,74 +6182,200 @@ func _tick_fp_social(dt: float) -> void:
 
 		var aim_yaw := clampf(_fp_social_target_yaw * 0.42, -0.34, 0.34)
 		var aim_x := -aim_yaw * 0.14
-
 		var p_low := Vector3(0.30, -0.44, -0.46)
-		var p_raise := Vector3(0.21, -0.04, -0.42)
-		var p_slam := Vector3(0.17, -0.235, -0.48)
-		var p_point := Vector3(0.195 + aim_x, -0.105, -0.45)
-
 		var r_low := Vector3(0.14, -0.10, 0.04)
-		var r_raise := Vector3(0.24, -0.06, -0.14)
-		var r_slam := Vector3(-0.56, -0.12, -0.34)
-		var r_point := Vector3(0.12, 0.34 + aim_yaw, -0.28)
-
 		var g_pos := p_low
 		var g_rot := r_low
 		var hand_glow := 0.20
+		var pt_spd := 18.0
+		var flat_fwd := Vector3(-camera.global_transform.basis.z.x, 0.0, -camera.global_transform.basis.z.z)
+		if flat_fwd.length_squared() < 0.001:
+			flat_fwd = Vector3(0.0, 0.0, -1.0)
+		flat_fwd = flat_fwd.normalized()
+		var flat_right := Vector3(camera.global_transform.basis.x.x, 0.0, camera.global_transform.basis.x.z).normalized()
+		var dust_pos := Vector3(camera.global_position.x, TABLE_Y + 0.015, camera.global_position.z) + flat_fwd * 0.88 + flat_right * 0.24
 
-		if u < 0.18:
-			# Beat 1: Tight windup raise
-			var s := _ease_in_out_cubic(u / 0.18)
-			g_pos = p_low.lerp(p_raise, s) + Vector3(-0.014 * sin(s * PI), 0.020 * sin(s * PI), 0.0)
-			g_rot = r_low.lerp(r_raise, s)
-			_fp_social_pitch = 0.032 * s
-			hand_glow = lerpf(0.08, 0.20, s)
-		elif u < 0.32:
-			# Beat 2: Fast decisive SLAM onto felt + crisp impact dip & felt dust burst right around fist!
-			var slam_s := clampf((u - 0.18) / 0.065, 0.0, 1.0)
-			var impact_curve := pow(slam_s, 2.2)
-			var settle_u := clampf((u - 0.245) / 0.075, 0.0, 1.0)
-			var bounce := sin(settle_u * PI) * 0.012 * (1.0 - settle_u)
-			g_pos = p_raise.lerp(p_slam, impact_curve) + Vector3(0.0, bounce, 0.0)
-			g_rot = r_raise.lerp(r_slam, impact_curve)
-			var dip := sin(clampf((u - 0.20) / 0.12, 0.0, 1.0) * PI)
-			_fp_social_pitch = lerpf(0.032, -0.075, impact_curve) + 0.018 * settle_u - 0.012 * dip
-			_fp_social_fwd = -0.065 * impact_curve
-			hand_glow = 0.24
-			if u >= 0.22 and not _fp_emote_ev1:
-				_fp_emote_ev1 = true
-				screen_shake = maxf(screen_shake, 0.048)
-				trigger_table_jolt(0.50)
-				_impulse_lamp_sway(0.12, 0.06)
-				add_camera_trauma(0.28, -0.020, 0.010)
-				var flat_fwd := Vector3(-camera.global_transform.basis.z.x, 0.0, -camera.global_transform.basis.z.z)
-				if flat_fwd.length_squared() < 0.001:
-					flat_fwd = Vector3(0.0, 0.0, -1.0)
-				flat_fwd = flat_fwd.normalized()
-				var flat_right := Vector3(camera.global_transform.basis.x.x, 0.0, camera.global_transform.basis.x.z).normalized()
-				var dust_pos := Vector3(camera.global_position.x, TABLE_Y + 0.015, camera.global_position.z) + flat_fwd * 0.88 + flat_right * 0.24
-				spawn_table_dust_puff(dust_pos, 1.25)
-		elif u < 0.82:
-			# Beat 3: Snap UP & FORWARD in crisp 3/4 accusatory profile clear of mystery box + 2 jab beats (0.46, 0.64)!
-			var snap_u := clampf((u - 0.32) / 0.11, 0.0, 1.0)
-			var s := _ease_out_back(snap_u, 1.10)
-			var jab1 := exp(-pow((u - 0.46) / 0.038, 2.0))
-			var jab2 := exp(-pow((u - 0.64) / 0.038, 2.0))
-			var jab := jab1 + jab2
-			g_pos = p_slam.lerp(p_point, clampf(s, 0.0, 1.06)) + Vector3(-0.025 * jab, -0.012 * jab, -0.055 * jab)
-			g_rot = r_slam.lerp(r_point, clampf(snap_u * 1.25, 0.0, 1.0)) + Vector3(-0.10 * jab, 0.06 * jab, -0.04 * jab)
-			_fp_social_fwd = -0.095 * clampf(snap_u, 0.0, 1.0) - 0.024 * jab
-			_fp_social_pitch = -0.022 * (1.0 - snap_u) - 0.018 * jab
-			hand_glow = 0.22 + 0.08 * jab
-		else:
-			# Beat 4: Smooth retract out of frame
-			var s := _ease_in_out_cubic((u - 0.82) / 0.18)
-			g_pos = p_point.lerp(p_low, s)
-			g_rot = r_point.lerp(r_low, s)
-			_fp_social_fwd = lerpf(-0.095, 0.0, s)
-			hand_glow = lerpf(0.26, 0.0, s)
+		match lcid:
+			"don-porky":
+				# Heavy DOUBLE-BEAT fist slam onto table -> wide sweeping mafia boss finger point across the table!
+				var p_raise := Vector3(0.22, -0.02, -0.42)
+				var p_slam := Vector3(0.17, -0.245, -0.48)
+				var p_point := Vector3(0.18 + aim_x, -0.095, -0.44)
+				var r_raise := Vector3(0.28, -0.06, -0.14)
+				var r_slam := Vector3(-0.62, -0.12, -0.36)
+				var r_point := Vector3(0.14, 0.34 + aim_yaw, -0.28)
+				if u < 0.12:
+					var s := _ease_in_out_cubic(u / 0.12)
+					g_pos = p_low.lerp(p_raise, s)
+					g_rot = r_low.lerp(r_raise, s)
+					_fp_social_pitch = 0.036 * s
+				elif u < 0.24:
+					# SLAM BEAT #1!
+					var sl := pow(clampf((u - 0.12) / 0.055, 0.0, 1.0), 2.2)
+					var lift_back := clampf((u - 0.175) / 0.065, 0.0, 1.0)
+					g_pos = p_raise.lerp(p_slam, sl).lerp(p_raise + Vector3(0.0, -0.05, 0.0), _ease_in_out_cubic(lift_back))
+					g_rot = r_raise.lerp(r_slam, sl).lerp(r_raise, _ease_in_out_cubic(lift_back))
+					_fp_social_pitch = -0.068 * sin(sl * PI * 0.65)
+					_fp_social_fwd = -0.055 * sl
+					if u >= 0.155 and not _fp_emote_ev1:
+						_fp_emote_ev1 = true
+						screen_shake = maxf(screen_shake, 0.044)
+						trigger_table_jolt(0.45)
+						_impulse_lamp_sway(0.10, 0.05)
+						add_camera_trauma(0.22, -0.018, 0.010)
+						spawn_table_dust_puff(dust_pos, 1.05)
+				elif u < 0.40:
+					# SLAM BEAT #2 (HEAVIER)!
+					var sl2 := pow(clampf((u - 0.24) / 0.065, 0.0, 1.0), 2.4)
+					var settle := clampf((u - 0.305) / 0.095, 0.0, 1.0)
+					g_pos = (p_raise + Vector3(0.0, -0.05, 0.0)).lerp(p_slam, sl2) + Vector3(0.0, sin(settle * PI) * 0.014, 0.0)
+					g_rot = r_raise.lerp(r_slam, sl2)
+					_fp_social_pitch = -0.088 * sl2 * (1.0 - settle * 0.5)
+					_fp_social_fwd = -0.080 * sl2
+					if u >= 0.285 and not _fp_emote_ev2:
+						_fp_emote_ev2 = true
+						screen_shake = maxf(screen_shake, 0.056)
+						trigger_table_jolt(0.62)
+						_impulse_lamp_sway(-0.14, 0.08)
+						add_camera_trauma(0.34, -0.026, -0.014)
+						spawn_table_dust_puff(dust_pos, 1.35)
+				elif u < 0.84:
+					# Wide sweeping mafia boss finger point across the table!
+					var sw_u := clampf((u - 0.40) / 0.44, 0.0, 1.0)
+					var snap_s := _ease_out_back(clampf(sw_u * 4.0, 0.0, 1.0), 1.08)
+					var sweep := sin(sw_u * PI * 1.35 - 0.55)
+					g_pos = p_slam.lerp(p_point, clampf(snap_s, 0.0, 1.05)) + Vector3(-0.115 * sweep, 0.014 * cos(sw_u * PI), -0.042)
+					g_rot = r_slam.lerp(r_point, clampf(sw_u * 4.5, 0.0, 1.0)) + Vector3(-0.04, 0.34 * sweep, -0.08 * sweep)
+					_fp_social_fwd = -0.095
+					_fp_social_yaw = 0.095 * sweep
+					_fp_social_roll = -0.032 * sweep
+					hand_glow = 0.28
+				else:
+					var s := _ease_in_out_cubic((u - 0.84) / 0.16)
+					g_pos = p_point.lerp(p_low, s)
+					g_rot = r_point.lerp(r_low, s)
+					_fp_social_fwd = lerpf(-0.095, 0.0, s)
+					hand_glow = lerpf(0.26, 0.0, s)
+			"clucky":
+				# Quick frantic rim-slap -> stretches forward like fighting rooster -> rapid 4-beat frantic jabbing finger pokes + panicked bobbing!
+				pt_spd = 26.0
+				var p_slam := Vector3(0.18, -0.22, -0.46)
+				var p_point := Vector3(0.18 + aim_x, -0.095, -0.45)
+				var r_slam := Vector3(-0.46, -0.08, -0.24)
+				var r_point := Vector3(0.10, 0.34 + aim_yaw, -0.26)
+				if u < 0.20:
+					var sl := pow(clampf(u / 0.14, 0.0, 1.0), 1.8)
+					g_pos = p_low.lerp(p_slam, sl)
+					g_rot = r_low.lerp(r_slam, sl)
+					_fp_social_fwd = -0.06 * sl
+					_fp_social_pitch = -0.045 * sl
+					if u >= 0.14 and not _fp_emote_ev1:
+						_fp_emote_ev1 = true
+						screen_shake = maxf(screen_shake, 0.024)
+						spawn_table_dust_puff(dust_pos, 0.72)
+				elif u < 0.84:
+					# 4 rapid frantic rooster jab pokes + comb/head bobbing!
+					var jab := (
+						exp(-pow((u - 0.30) / 0.028, 2.0))
+						+ exp(-pow((u - 0.44) / 0.028, 2.0))
+						+ exp(-pow((u - 0.58) / 0.028, 2.0))
+						+ exp(-pow((u - 0.72) / 0.028, 2.0))
+					)
+					var snap_s := clampf((u - 0.20) / 0.08, 0.0, 1.0)
+					g_pos = p_slam.lerp(p_point, snap_s) + Vector3(-0.032 * jab, -0.024 * jab + sin(u * 46.0) * 0.008, -0.072 * jab)
+					g_rot = r_slam.lerp(r_point, snap_s) + Vector3(-0.14 * jab, 0.08 * jab, -0.08 * sin(u * 38.0))
+					_fp_social_fwd = -0.105 - 0.032 * jab
+					_fp_social_pitch = -0.048 * jab + sin(u * 26.0) * 0.018
+					_fp_social_roll = sin(u * 22.0) * 0.036
+					hand_glow = 0.24 + 0.10 * jab
+				else:
+					var s := _ease_in_out_cubic((u - 0.84) / 0.16)
+					g_pos = p_point.lerp(p_low, s)
+					g_rot = r_point.lerp(r_low, s)
+					_fp_social_fwd = lerpf(-0.105, 0.0, s)
+					hand_glow = lerpf(0.24, 0.0, s)
+			"madame-foxy":
+				# NO brute fist smash — crisp 2-tap delicate knuckle/finger rap on felt -> slow poised accusing finger extend with seductive tilt!
+				pt_spd = 13.0
+				var p_hover := Vector3(0.19, -0.195, -0.46)
+				var p_point := Vector3(0.185 + aim_x, -0.102, -0.45)
+				var r_hover := Vector3(-0.34, -0.06, -0.18)
+				var r_point := Vector3(0.14, 0.36 + aim_yaw, -0.22)
+				if u < 0.34:
+					var rise_s := _ease_in_out_cubic(clampf(u / 0.11, 0.0, 1.0))
+					var tap1 := exp(-pow((u - 0.16) / 0.026, 2.0))
+					var tap2 := exp(-pow((u - 0.28) / 0.026, 2.0))
+					var tap := tap1 + tap2
+					g_pos = p_low.lerp(p_hover, rise_s) + Vector3(0.0, -0.038 * tap, -0.010 * tap)
+					g_rot = r_low.lerp(r_hover, rise_s) + Vector3(-0.22 * tap, 0.0, 0.0)
+					_fp_social_roll = -0.042 * rise_s
+					_fp_social_pitch = -0.014 * tap
+					if u >= 0.155 and not _fp_emote_ev1:
+						_fp_emote_ev1 = true
+						screen_shake = maxf(screen_shake, 0.008)
+						spawn_table_dust_puff(dust_pos, 0.38)
+					if u >= 0.275 and not _fp_emote_ev2:
+						_fp_emote_ev2 = true
+						screen_shake = maxf(screen_shake, 0.008)
+				elif u < 0.84:
+					# Slow silky poised finger extend with seductive head tilt!
+					var ext_s := _ease_in_out_cubic(clampf((u - 0.34) / 0.22, 0.0, 1.0))
+					var press := exp(-pow((u - 0.64) / 0.08, 2.0))
+					g_pos = p_hover.lerp(p_point, ext_s) + Vector3(-0.012 * press, 0.006 * ext_s, -0.025 * press)
+					g_rot = r_hover.lerp(r_point, ext_s) + Vector3(-0.04 * press, 0.04 * press, -0.05)
+					_fp_social_roll = lerpf(-0.042, -0.072, ext_s)
+					_fp_social_pitch = 0.022 * ext_s
+					_fp_social_fwd = -0.045 * ext_s
+					hand_glow = 0.24
+				else:
+					var s := _ease_in_out_cubic((u - 0.84) / 0.16)
+					g_pos = p_point.lerp(p_low, s)
+					g_rot = r_point.lerp(r_low, s)
+					_fp_social_roll = -0.072 * (1.0 - s)
+					_fp_social_fwd = lerpf(-0.045, 0.0, s)
+					hand_glow = lerpf(0.24, 0.0, s)
+			_:
+				# deadpan-shiba: Single heavy decisive detective palm/fist plant -> rock-steady MOTIONLESS accusing point (pure ice-cold intimidation!)
+				pt_spd = 15.0
+				var p_raise := Vector3(0.20, -0.10, -0.44)
+				var p_plant := Vector3(0.18, -0.24, -0.48)
+				var p_point := Vector3(0.19 + aim_x, -0.112, -0.45)
+				var r_raise := Vector3(0.16, -0.08, -0.10)
+				var r_plant := Vector3(-0.56, -0.10, -0.32)
+				var r_point := Vector3(0.10, 0.34 + aim_yaw, -0.28)
+				if u < 0.16:
+					var s := _ease_in_out_cubic(u / 0.16)
+					g_pos = p_low.lerp(p_raise, s)
+					g_rot = r_low.lerp(r_raise, s)
+				elif u < 0.34:
+					var sl := pow(clampf((u - 0.16) / 0.075, 0.0, 1.0), 2.3)
+					g_pos = p_raise.lerp(p_plant, sl)
+					g_rot = r_raise.lerp(r_plant, sl)
+					_fp_social_pitch = -0.052 * sl
+					_fp_social_fwd = -0.055 * sl
+					if u >= 0.215 and not _fp_emote_ev1:
+						_fp_emote_ev1 = true
+						screen_shake = maxf(screen_shake, 0.042)
+						trigger_table_jolt(0.48)
+						_impulse_lamp_sway(0.10, 0.05)
+						add_camera_trauma(0.22, -0.018, 0.0)
+						spawn_table_dust_puff(dust_pos, 1.05)
+				elif u < 0.84:
+					# 100% rock-steady motionless ice-cold detective point (ZERO jabs, ZERO camera jitter!)
+					var s := _ease_in_out_cubic(clampf((u - 0.34) / 0.14, 0.0, 1.0))
+					g_pos = p_plant.lerp(p_point, s)
+					g_rot = r_plant.lerp(r_point, s)
+					_fp_social_fwd = lerpf(-0.055, -0.072, s)
+					_fp_social_pitch = lerpf(-0.052, 0.0, s)
+					hand_glow = 0.20
+				else:
+					var s := _ease_in_out_cubic((u - 0.84) / 0.16)
+					g_pos = p_point.lerp(p_low, s)
+					g_rot = r_point.lerp(r_low, s)
+					_fp_social_fwd = lerpf(-0.072, 0.0, s)
+					hand_glow = lerpf(0.20, 0.0, s)
 
-		var k := 1.0 if dt < 0.002 else (1.0 - exp(-dt * 18.0))
+		var k := 1.0 if dt < 0.002 else (1.0 - exp(-dt * pt_spd))
 		_fp_point_pos_cur = _fp_point_pos_cur.lerp(g_pos, k)
 		_fp_point_rot_cur = _fp_point_rot_cur.lerp(g_rot, k)
 		fp_point_pivot.position = _fp_point_pos_cur
@@ -5919,59 +6386,143 @@ func _tick_fp_social(dt: float) -> void:
 			_cancel_fp_social()
 
 	elif _fp_social_act == "laugh":
-		# Upgraded [4] 狂笑嘲讽 (2.50s):
-		# Smooth, non-nauseating cocky head-back laugh (+7.5 deg gentle tilt up + 4 rhythmic chuckle bounces, ZERO violent roll!)
-		# + sculpted fp_point_arm.glb enters lower-right frame slapping/tapping the table rim twice in mocking glee!
 		fp_point_pivot.visible = true
 		fp_coin_pivot.visible = false
 		fp_drink_pivot.visible = false
 		fp_smoke_pivot.visible = false
 		fp_coin_light.light_energy = 0.0
 
-		var env := _trapezoid_beat(t, 0.22, 1.62, 0.66)
-		var laugh_b := pow(maxf(0.0, sin((t - 0.18) * 2.45 * TAU)), 1.35) * env
-		_fp_social_pitch = 0.131 * env + laugh_b * 0.022
-		_fp_social_roll = 0.0
-		_fp_social_fwd = 0.038 * env
-
 		var p_low := Vector3(0.30, -0.44, -0.46)
-		var p_mock := Vector3(0.18, -0.105, -0.44)
 		var r_low := Vector3(0.10, -0.14, 0.04)
-		var r_mock := Vector3(0.18, 0.32, -0.24)
-
 		var g_pos := p_low
 		var g_rot := r_low
 		var hand_glow := 0.20
+		var laugh_spd := 16.0
+		var flat_fwd := Vector3(-camera.global_transform.basis.z.x, 0.0, -camera.global_transform.basis.z.z).normalized()
+		var flat_right := Vector3(camera.global_transform.basis.x.x, 0.0, camera.global_transform.basis.x.z).normalized()
+		var slap_dust := Vector3(camera.global_position.x, TABLE_Y + 0.015, camera.global_position.z) + flat_fwd * 0.90 + flat_right * 0.26
 
-		if u < 0.16:
-			var s := _ease_in_out_cubic(u / 0.16)
-			g_pos = p_low.lerp(p_mock, s)
-			g_rot = r_low.lerp(r_mock, s)
-			hand_glow = lerpf(0.08, 0.22, s)
-		elif u < 0.82:
-			# Two mocking rim slaps at u = 0.26 & u = 0.56 + playful 3/4 mocking finger wag between slaps!
-			var slap1 := exp(-pow((u - 0.26) / 0.044, 2.0))
-			var slap2 := exp(-pow((u - 0.56) / 0.044, 2.0))
-			var slap := slap1 + slap2
-			var wag := sin((u - 0.16) * 4.0 * TAU) * (1.0 - minf(1.0, slap * 1.4))
-			g_pos = p_mock + Vector3(0.026 * wag, -0.095 * slap + 0.016 * laugh_b, -0.024 * slap)
-			g_rot = r_mock + Vector3(-0.48 * slap + 0.08 * laugh_b, 0.20 * wag, -0.14 * slap - 0.12 * wag)
-			if u >= 0.25 and not _fp_emote_ev1:
-				_fp_emote_ev1 = true
-				screen_shake = maxf(screen_shake, 0.014)
-				var flat_fwd := Vector3(-camera.global_transform.basis.z.x, 0.0, -camera.global_transform.basis.z.z).normalized()
-				var flat_right := Vector3(camera.global_transform.basis.x.x, 0.0, camera.global_transform.basis.x.z).normalized()
-				spawn_table_dust_puff(Vector3(camera.global_position.x, TABLE_Y + 0.015, camera.global_position.z) + flat_fwd * 0.90 + flat_right * 0.26, 0.85)
-			if u >= 0.55 and not _fp_emote_ev2:
-				_fp_emote_ev2 = true
-				screen_shake = maxf(screen_shake, 0.014)
-		else:
-			var s := _ease_in_out_cubic((u - 0.82) / 0.18)
-			g_pos = p_mock.lerp(p_low, s)
-			g_rot = r_mock.lerp(r_low, s)
-			hand_glow = lerpf(0.24, 0.0, s)
+		match lcid:
+			"don-porky":
+				# Huge proud lean-back belly-heave guffaws + 3 hearty heavy table slaps!
+				var env := _trapezoid_beat(t, 0.20, 1.66, 0.64)
+				var heave := pow(maxf(0.0, sin((t - 0.14) * 1.95 * TAU)), 1.3) * env
+				_fp_social_pitch = 0.168 * env + heave * 0.038
+				_fp_social_roll = sin((t - 0.14) * 0.95 * TAU) * 0.036 * env
+				_fp_social_fwd = 0.056 * env
+				var p_boss := Vector3(0.19, -0.095, -0.44)
+				var r_boss := Vector3(0.22, 0.26, -0.22)
+				if u < 0.14:
+					var s := _ease_in_out_cubic(u / 0.14)
+					g_pos = p_low.lerp(p_boss, s)
+					g_rot = r_low.lerp(r_boss, s)
+				elif u < 0.84:
+					var slap1 := exp(-pow((u - 0.24) / 0.042, 2.0))
+					var slap2 := exp(-pow((u - 0.48) / 0.042, 2.0))
+					var slap3 := exp(-pow((u - 0.72) / 0.042, 2.0))
+					var slap := slap1 + slap2 + slap3
+					g_pos = p_boss + Vector3(0.018 * heave, -0.125 * slap + 0.025 * heave, -0.030 * slap)
+					g_rot = r_boss + Vector3(-0.58 * slap + 0.12 * heave, 0.0, -0.18 * slap)
+					if u >= 0.235 and not _fp_emote_ev1:
+						_fp_emote_ev1 = true
+						screen_shake = maxf(screen_shake, 0.022)
+						trigger_table_jolt(0.26)
+						spawn_table_dust_puff(slap_dust, 0.95)
+					if u >= 0.475 and not _fp_emote_ev2:
+						_fp_emote_ev2 = true
+						screen_shake = maxf(screen_shake, 0.022)
+						trigger_table_jolt(0.26)
+					if u >= 0.715 and not _fp_emote_ev3:
+						_fp_emote_ev3 = true
+						screen_shake = maxf(screen_shake, 0.018)
+				else:
+					var s := _ease_in_out_cubic((u - 0.84) / 0.16)
+					g_pos = p_boss.lerp(p_low, s)
+					g_rot = r_boss.lerp(r_low, s)
+					hand_glow = lerpf(0.24, 0.0, s)
+			"clucky":
+				# Manic forward-and-back chicken cackle head bobbing + frantic fast rim-tapping!
+				laugh_spd = 25.0
+				var env := _trapezoid_beat(t, 0.14, 1.82, 0.54)
+				var cackle := sin((t - 0.10) * 4.20 * TAU) * env
+				_fp_social_pitch = 0.055 * env + cackle * 0.085
+				_fp_social_roll = cos((t - 0.10) * 4.20 * TAU) * 0.052 * env
+				_fp_social_yaw = sin((t - 0.10) * 2.10 * TAU) * 0.048 * env
+				_fp_social_fwd = -0.028 * cackle
+				var p_tap := Vector3(0.18, -0.14, -0.45)
+				var r_tap := Vector3(0.08, 0.24, -0.20)
+				if u < 0.12:
+					var s := _ease_in_out_cubic(u / 0.12)
+					g_pos = p_low.lerp(p_tap, s)
+					g_rot = r_low.lerp(r_tap, s)
+				elif u < 0.86:
+					var fast_tap := pow(maxf(0.0, sin((u - 0.12) * 5.2 * TAU)), 1.5)
+					g_pos = p_tap + Vector3(sin(u * 38.0) * 0.014, -0.085 * fast_tap, -0.018 * fast_tap)
+					g_rot = r_tap + Vector3(-0.44 * fast_tap, sin(u * 30.0) * 0.14, -0.14 * fast_tap)
+					if u >= 0.22 and not _fp_emote_ev1:
+						_fp_emote_ev1 = true
+						screen_shake = maxf(screen_shake, 0.012)
+						spawn_table_dust_puff(slap_dust, 0.65)
+				else:
+					var s := _ease_in_out_cubic((u - 0.86) / 0.14)
+					g_pos = p_tap.lerp(p_low, s)
+					g_rot = r_tap.lerp(r_low, s)
+					hand_glow = lerpf(0.22, 0.0, s)
+			"madame-foxy":
+				# Elegant aristocratic side-tilted chuckle -> hand rises gracefully near chin/cheek area with refined shimmer (ZERO table slaps!)
+				laugh_spd = 11.0
+				var env := _trapezoid_beat(t, 0.24, 1.56, 0.70)
+				var shimmer := (0.5 + 0.5 * sin((t - 0.18) * 2.60 * TAU)) * env
+				_fp_social_roll = -0.078 * env
+				_fp_social_pitch = 0.052 * env + shimmer * 0.016
+				_fp_social_yaw = 0.052 * env
+				var p_cheek := Vector3(0.115, -0.095, -0.34)
+				var r_cheek := Vector3(0.32, 0.52, -0.44)
+				if u < 0.20:
+					var s := _ease_in_out_cubic(u / 0.20)
+					g_pos = p_low.lerp(p_cheek, s)
+					g_rot = r_low.lerp(r_cheek, s)
+				elif u < 0.80:
+					g_pos = p_cheek + Vector3(0.008 * shimmer, 0.012 * shimmer, 0.0)
+					g_rot = r_cheek + Vector3(0.05 * shimmer, 0.04 * shimmer, -0.04 * shimmer)
+				else:
+					var s := _ease_in_out_cubic((u - 0.80) / 0.20)
+					g_pos = p_cheek.lerp(p_low, s)
+					g_rot = r_cheek.lerp(r_low, s)
+					hand_glow = lerpf(0.20, 0.0, s)
+			_:
+				# deadpan-shiba: Ultra-dry deadpan "laugh" — barely lifts chin, 2 tiny sarcastic shrugs + 1 single flat rim tap, then straight back to stone stillness!
+				laugh_spd = 12.0
+				var dry_env := _trapezoid_beat(u, 0.10, 0.34, 0.14)
+				var shrug := exp(-pow((u - 0.22) / 0.045, 2.0)) + exp(-pow((u - 0.40) / 0.045, 2.0))
+				_fp_social_pitch = 0.022 * dry_env + 0.010 * shrug
+				_fp_social_roll = 0.0
+				var p_flat := Vector3(0.21, -0.20, -0.45)
+				var r_flat := Vector3(-0.18, 0.08, -0.14)
+				if u < 0.16:
+					var s := _ease_in_out_cubic(u / 0.16)
+					g_pos = p_low.lerp(p_flat, s)
+					g_rot = r_low.lerp(r_flat, s)
+				elif u < 0.48:
+					# Single flat unimpressed rim tap at u=0.33
+					var tap := exp(-pow((u - 0.33) / 0.036, 2.0))
+					g_pos = p_flat + Vector3(0.0, -0.042 * tap, 0.0)
+					g_rot = r_flat + Vector3(-0.24 * tap, 0.0, 0.0)
+					if u >= 0.325 and not _fp_emote_ev1:
+						_fp_emote_ev1 = true
+						screen_shake = maxf(screen_shake, 0.009)
+				elif u < 0.62:
+					var s := _ease_in_out_cubic((u - 0.48) / 0.14)
+					g_pos = p_flat.lerp(p_low, s)
+					g_rot = r_flat.lerp(r_low, s)
+					hand_glow = lerpf(0.16, 0.0, s)
+				else:
+					# Straight back to stone-faced stillness!
+					g_pos = p_low
+					g_rot = r_low
+					hand_glow = 0.0
 
-		var k := 1.0 if dt < 0.002 else (1.0 - exp(-dt * 16.0))
+		var k := 1.0 if dt < 0.002 else (1.0 - exp(-dt * laugh_spd))
 		_fp_point_pos_cur = _fp_point_pos_cur.lerp(g_pos, k)
 		_fp_point_rot_cur = _fp_point_rot_cur.lerp(g_rot, k)
 		fp_point_pivot.position = _fp_point_pos_cur
@@ -5982,11 +6533,6 @@ func _tick_fp_social(dt: float) -> void:
 			_cancel_fp_social()
 
 	elif _fp_social_act == "coin_flip":
-		# Upgraded [5] 抛金筹码 (2.30s) using sculpted fp_coin_arm.glb (CoinMount) + chunky embossed gold_coin.glb:
-		# Beat 1 (0.00-0.20): Gloved right hand rises cleanly into lower-right view with gleaming gold coin resting visibly on CoinMount!
-		# Beat 2 (0.20-0.26): Crisp upward thumb-flick snap launches spinning coin straight from CoinMount into upper-center spotlight!
-		# Beat 3 (0.26-0.74): Coin arcs cleanly downward right back into the waiting cupped gloved palm!
-		# Beat 4 (0.74-1.00): Crisp palm-catch snap (*THWAP!*), brief smug half-turn showing caught gold coin (0.76-0.88), smooth lower!
 		fp_coin_pivot.visible = true
 		fp_point_pivot.visible = false
 		fp_drink_pivot.visible = false
@@ -5994,95 +6540,240 @@ func _tick_fp_social(dt: float) -> void:
 		fp_point_light.light_energy = 0.0
 
 		var p_low := Vector3(0.28, -0.44, -0.46)
-		var p_ready := Vector3(0.145, -0.165, -0.48)
-		var p_flick := Vector3(0.135, -0.112, -0.49)
-		var p_wait := Vector3(0.140, -0.178, -0.49)
-		var p_catch := Vector3(0.145, -0.212, -0.48)
-		var p_show := Vector3(0.118, -0.155, -0.46)
-
 		var r_low := Vector3(0.10, -0.14, 0.04)
-		var r_ready := Vector3(0.06, -0.06, 0.04)
-		var r_flick := Vector3(0.28, -0.04, 0.06)
-		var r_wait := Vector3(0.02, -0.05, 0.08)
-		var r_catch := Vector3(-0.16, -0.04, 0.02)
-		var r_show := Vector3(0.20, 0.16, 0.18)
-
 		var g_pos := p_low
 		var g_rot := r_low
 		var coin_glow := 0.18
+		var coin_spd := 18.0
 
-		if u < 0.20:
-			# Beat 1: Rise into view with gleaming gold coin visibly resting on CoinMount!
-			var s := _ease_in_out_cubic(u / 0.20)
-			g_pos = p_low.lerp(p_ready, s) + Vector3(0.0, 0.014 * sin(s * PI), 0.0)
-			g_rot = r_low.lerp(r_ready, s)
-			if fp_held_coin != null:
-				fp_held_coin.visible = true
-			coin_glow = lerpf(0.08, 0.18, s)
-		elif u < 0.26:
-			# Beat 2: Crisp upward thumb-flick snap launching coin directly from CoinMount!
-			var s := _ease_in_out_cubic((u - 0.20) / 0.06)
-			g_pos = p_ready.lerp(p_flick, s)
-			g_rot = r_ready.lerp(r_flick, s)
-			_fp_social_pitch = 0.028 * s
-			coin_glow = 0.22
-			if u >= 0.215 and not _fp_emote_ev1:
-				_fp_emote_ev1 = true
-				# Update pivot transform right now so CoinMount.global_position is exact on launch frame!
-				_fp_coin_pos_cur = g_pos
-				_fp_coin_rot_cur = g_rot
-				fp_coin_pivot.position = g_pos
-				fp_coin_pivot.rotation = g_rot
-				if fp_held_coin != null:
-					fp_held_coin.visible = false
-				var toss_origin := (
-					fp_coin_mount.global_position
-					if (fp_coin_mount != null and is_instance_valid(fp_coin_mount))
-					else (camera.global_position - camera.global_transform.basis.z * 0.48 + camera.global_transform.basis.x * 0.13 + Vector3(0.0, -0.10, 0.0))
-				)
-				var mid_drift := (-camera.global_transform.basis.z) * 0.15 - camera.global_transform.basis.x * 0.085
-				var air_dur := (0.74 - u) * _fp_social_dur
-				spawn_coin_flip_vfx(toss_origin, 0.34, air_dur, true, fp_coin_mount, mid_drift)
-		elif u < 0.74:
-			# Beat 3: Coin arcs high into upper-center spotlight & cleanly back down into waiting cupped palm!
-			var air_u := (u - 0.26) / 0.48
-			var gaze_arc := sin(air_u * PI)
-			var settle_s := _ease_in_out_cubic(clampf(air_u * 2.4, 0.0, 1.0))
-			g_pos = p_flick.lerp(p_wait, settle_s)
-			g_rot = r_flick.lerp(r_wait, settle_s)
-			_fp_social_pitch = 0.105 * gaze_arc
-			_fp_social_roll = 0.0
-			if fp_held_coin != null:
-				fp_held_coin.visible = false
-			coin_glow = lerpf(0.20, 0.14, gaze_arc)
-		elif u < 0.88:
-			# Beat 4A: Crisp palm-catch snap (0.74-0.78) + smug half-turn showing caught gold coin (0.78-0.88)!
-			if not _fp_emote_ev2:
-				_fp_emote_ev2 = true
-				screen_shake = maxf(screen_shake, 0.015)
-			if fp_held_coin != null:
-				fp_held_coin.visible = true
-			if u < 0.78:
-				var cs := _ease_in_out_cubic((u - 0.74) / 0.04)
-				g_pos = p_wait.lerp(p_catch, cs)
-				g_rot = r_wait.lerp(r_catch, cs)
-				_fp_social_pitch = -0.025 * sin(cs * PI)
-			else:
-				var ss := _ease_in_out_cubic((u - 0.78) / 0.10)
-				g_pos = p_catch.lerp(p_show, ss)
-				g_rot = r_catch.lerp(r_show, ss)
-				_fp_social_pitch = 0.018 * sin(ss * PI)
-			coin_glow = 0.24
-		else:
-			# Beat 4B: Smoothly lower out of frame
-			var s := _ease_in_out_cubic((u - 0.88) / 0.12)
-			g_pos = p_show.lerp(p_low, s)
-			g_rot = r_show.lerp(r_low, s)
-			if fp_held_coin != null:
-				fp_held_coin.visible = true
-			coin_glow = lerpf(0.22, 0.0, s)
+		match lcid:
+			"don-porky":
+				# Flashy high boastful toss -> wide triumphant catch-and-flash palm!
+				var p_ready := Vector3(0.16, -0.195, -0.48)
+				var p_flick := Vector3(0.12, -0.075, -0.49)
+				var p_wait := Vector3(0.15, -0.175, -0.48)
+				var p_catch := Vector3(0.20, -0.225, -0.47)
+				var p_show := Vector3(0.06, -0.115, -0.40)
+				var r_ready := Vector3(0.04, -0.08, 0.04)
+				var r_flick := Vector3(0.38, -0.04, 0.10)
+				var r_wait := Vector3(0.02, -0.06, 0.08)
+				var r_catch := Vector3(-0.22, -0.06, -0.04)
+				var r_show := Vector3(0.28, 0.24, 0.22)
+				if u < 0.20:
+					var s := _ease_in_out_cubic(u / 0.20)
+					g_pos = p_low.lerp(p_ready, s) + Vector3(0.0, -0.018 * sin(s * PI), 0.0)
+					g_rot = r_low.lerp(r_ready, s)
+					if fp_held_coin != null:
+						fp_held_coin.visible = true
+				elif u < 0.27:
+					var s := _ease_in_out_cubic((u - 0.20) / 0.07)
+					g_pos = p_ready.lerp(p_flick, s)
+					g_rot = r_ready.lerp(r_flick, s)
+					_fp_social_pitch = 0.045 * s
+					if u >= 0.22 and not _fp_emote_ev1:
+						_fp_emote_ev1 = true
+						_fp_coin_pos_cur = g_pos; _fp_coin_rot_cur = g_rot
+						fp_coin_pivot.position = g_pos; fp_coin_pivot.rotation = g_rot
+						if fp_held_coin != null:
+							fp_held_coin.visible = false
+						var toss_origin := fp_coin_mount.global_position if (fp_coin_mount != null and is_instance_valid(fp_coin_mount)) else (camera.global_position - camera.global_transform.basis.z * 0.48 + camera.global_transform.basis.x * 0.12 + Vector3(0.0, -0.08, 0.0))
+						var mid_drift := (-camera.global_transform.basis.z) * 0.16 - camera.global_transform.basis.x * 0.09
+						spawn_coin_flip_vfx(toss_origin, 0.48, (0.74 - u) * _fp_social_dur, true, fp_coin_mount, mid_drift)
+				elif u < 0.74:
+					var air_u := (u - 0.27) / 0.47
+					var gaze_arc := sin(air_u * PI)
+					g_pos = p_flick.lerp(p_wait, _ease_in_out_cubic(clampf(air_u * 2.4, 0.0, 1.0)))
+					g_rot = r_flick.lerp(r_wait, _ease_in_out_cubic(clampf(air_u * 2.4, 0.0, 1.0)))
+					_fp_social_pitch = 0.155 * gaze_arc
+					_fp_social_roll = -0.028 * gaze_arc
+					if fp_held_coin != null:
+						fp_held_coin.visible = false
+				elif u < 0.89:
+					if not _fp_emote_ev2:
+						_fp_emote_ev2 = true
+						screen_shake = maxf(screen_shake, 0.020)
+					if fp_held_coin != null:
+						fp_held_coin.visible = true
+					if u < 0.79:
+						var cs := _ease_in_out_cubic((u - 0.74) / 0.05)
+						g_pos = p_wait.lerp(p_catch, cs)
+						g_rot = r_wait.lerp(r_catch, cs)
+						_fp_social_pitch = -0.032 * sin(cs * PI)
+					else:
+						var ss := _ease_out_back(clampf((u - 0.79) / 0.10, 0.0, 1.0), 1.15)
+						g_pos = p_catch.lerp(p_show, clampf(ss, 0.0, 1.05))
+						g_rot = r_catch.lerp(r_show, clampf((u - 0.79) / 0.10, 0.0, 1.0))
+						_fp_social_pitch = 0.032
+						_fp_social_fwd = -0.035
+					coin_glow = 0.30
+				else:
+					var s := _ease_in_out_cubic((u - 0.89) / 0.11)
+					g_pos = p_show.lerp(p_low, s)
+					g_rot = r_show.lerp(r_low, s)
+					coin_glow = lerpf(0.28, 0.0, s)
+			"clucky":
+				# Panicked crooked high toss -> frantic head-craning tracking left-right -> clumsy last-second desperate grab catch!
+				coin_spd = 25.0
+				var p_ready := Vector3(0.16, -0.17, -0.47)
+				var p_flick := Vector3(0.19, -0.10, -0.48)
+				var p_grab := Vector3(0.02, -0.23, -0.44)
+				var r_ready := Vector3(0.08, -0.06, -0.08)
+				var r_flick := Vector3(0.32, 0.14, -0.26)
+				var r_grab := Vector3(-0.26, 0.22, -0.18)
+				if u < 0.20:
+					var s := _ease_in_out_cubic(u / 0.20)
+					g_pos = p_low.lerp(p_ready, s) + Vector3(sin(t * 34.0) * 0.008, 0.0, 0.0)
+					g_rot = r_low.lerp(r_ready, s)
+					if fp_held_coin != null:
+						fp_held_coin.visible = true
+				elif u < 0.26:
+					var s := _ease_in_out_cubic((u - 0.20) / 0.06)
+					g_pos = p_ready.lerp(p_flick, s)
+					g_rot = r_ready.lerp(r_flick, s)
+					_fp_social_roll = -0.045 * s
+					if u >= 0.215 and not _fp_emote_ev1:
+						_fp_emote_ev1 = true
+						_fp_coin_pos_cur = g_pos; _fp_coin_rot_cur = g_rot
+						fp_coin_pivot.position = g_pos; fp_coin_pivot.rotation = g_rot
+						if fp_held_coin != null:
+							fp_held_coin.visible = false
+						var toss_origin := fp_coin_mount.global_position if (fp_coin_mount != null and is_instance_valid(fp_coin_mount)) else (camera.global_position - camera.global_transform.basis.z * 0.48 + camera.global_transform.basis.x * 0.16)
+						var crooked_drift := (-camera.global_transform.basis.z) * 0.16 - camera.global_transform.basis.x * 0.24
+						spawn_coin_flip_vfx(toss_origin, 0.44, (0.76 - u) * _fp_social_dur, true, fp_coin_mount, crooked_drift)
+				elif u < 0.76:
+					var air_u := (u - 0.26) / 0.50
+					var gaze_arc := sin(air_u * PI)
+					var scramble := sin(air_u * 2.2 * TAU)
+					g_pos = Vector3(0.10 - 0.09 * air_u + 0.045 * scramble, -0.175 + 0.025 * cos(air_u * 3.0 * TAU), -0.46)
+					g_rot = Vector3(0.06, 0.10 * scramble, -0.16 * scramble)
+					_fp_social_pitch = 0.145 * gaze_arc
+					_fp_social_yaw = 0.135 * sin(air_u * 1.6 * TAU) * gaze_arc
+					_fp_social_roll = -0.070 * sin(air_u * 1.6 * TAU) * gaze_arc
+					if fp_held_coin != null:
+						fp_held_coin.visible = false
+				elif u < 0.89:
+					if not _fp_emote_ev2:
+						_fp_emote_ev2 = true
+						screen_shake = maxf(screen_shake, 0.024)
+					if fp_held_coin != null:
+						fp_held_coin.visible = true
+					var cs := clampf((u - 0.76) / 0.06, 0.0, 1.0)
+					g_pos = p_grab + Vector3(0.0, -0.025 * sin(cs * PI), 0.0)
+					g_rot = r_grab
+					_fp_social_pitch = -0.055 * (1.0 - clampf((u - 0.76) / 0.13, 0.0, 1.0))
+					_fp_social_roll = 0.052 * (1.0 - clampf((u - 0.76) / 0.13, 0.0, 1.0))
+					coin_glow = 0.24
+				else:
+					var s := _ease_in_out_cubic((u - 0.89) / 0.11)
+					g_pos = p_grab.lerp(p_low, s)
+					g_rot = r_grab.lerp(r_low, s)
+					coin_glow = lerpf(0.22, 0.0, s)
+			"madame-foxy":
+				# Effortless minimal wrist flick -> DOESN'T EVEN LOOK UP (cool eyes stay locked on opponents!) -> smooth blind side-palm catch!
+				coin_spd = 13.0
+				var p_ready := Vector3(0.185, -0.175, -0.47)
+				var p_flick := Vector3(0.185, -0.145, -0.47)
+				var p_side_catch := Vector3(0.215, -0.185, -0.46)
+				var r_ready := Vector3(0.04, -0.08, -0.04)
+				var r_flick := Vector3(0.18, -0.06, -0.08)
+				var r_catch := Vector3(-0.08, 0.08, -0.14)
+				_fp_social_pitch = 0.0  # Cool eyes NEVER look up!
+				_fp_social_roll = -0.032 * _trapezoid_beat(u, 0.15, 0.65, 0.20)
+				if u < 0.20:
+					var s := _ease_in_out_cubic(u / 0.20)
+					g_pos = p_low.lerp(p_ready, s)
+					g_rot = r_low.lerp(r_ready, s)
+					if fp_held_coin != null:
+						fp_held_coin.visible = true
+				elif u < 0.26:
+					var s := _ease_in_out_cubic((u - 0.20) / 0.06)
+					g_pos = p_ready.lerp(p_flick, s)
+					g_rot = r_ready.lerp(r_flick, s)
+					if u >= 0.215 and not _fp_emote_ev1:
+						_fp_emote_ev1 = true
+						_fp_coin_pos_cur = g_pos; _fp_coin_rot_cur = g_rot
+						fp_coin_pivot.position = g_pos; fp_coin_pivot.rotation = g_rot
+						if fp_held_coin != null:
+							fp_held_coin.visible = false
+						var toss_origin := fp_coin_mount.global_position if (fp_coin_mount != null and is_instance_valid(fp_coin_mount)) else (camera.global_position - camera.global_transform.basis.z * 0.47 + camera.global_transform.basis.x * 0.18)
+						var side_drift := (-camera.global_transform.basis.z) * 0.10 + camera.global_transform.basis.x * 0.03
+						spawn_coin_flip_vfx(toss_origin, 0.29, (0.72 - u) * _fp_social_dur, true, fp_coin_mount, side_drift)
+				elif u < 0.72:
+					var s := _ease_in_out_cubic(clampf((u - 0.26) / 0.18, 0.0, 1.0))
+					g_pos = p_flick.lerp(p_side_catch, s)
+					g_rot = r_flick.lerp(r_ready, s)
+					if fp_held_coin != null:
+						fp_held_coin.visible = false
+				elif u < 0.87:
+					if not _fp_emote_ev2:
+						_fp_emote_ev2 = true
+						screen_shake = maxf(screen_shake, 0.008)
+					if fp_held_coin != null:
+						fp_held_coin.visible = true
+					var cs := sin(clampf((u - 0.72) / 0.10, 0.0, 1.0) * PI)
+					g_pos = p_side_catch + Vector3(0.014 * cs, -0.016 * cs, 0.0)
+					g_rot = r_ready.lerp(r_catch, cs)
+					coin_glow = 0.22
+				else:
+					var s := _ease_in_out_cubic((u - 0.87) / 0.13)
+					g_pos = p_side_catch.lerp(p_low, s)
+					g_rot = r_ready.lerp(r_low, s)
+					coin_glow = lerpf(0.20, 0.0, s)
+			_:
+				# deadpan-shiba: Minimalist low half-height micro-flip (tight wrist snap) -> deadpan catch WITHOUT moving camera a millimeter!
+				coin_spd = 16.0
+				var p_ready := Vector3(0.17, -0.22, -0.48)
+				var p_flick := Vector3(0.17, -0.195, -0.48)
+				var p_catch := Vector3(0.17, -0.232, -0.48)
+				var r_ready := Vector3(0.02, -0.06, 0.02)
+				var r_flick := Vector3(0.16, -0.06, 0.02)
+				var r_catch := Vector3(-0.08, -0.06, 0.02)
+				# ZERO camera movement — pure stone-still deadpan!
+				_fp_social_pitch = 0.0
+				_fp_social_yaw = 0.0
+				_fp_social_roll = 0.0
+				if u < 0.20:
+					var s := _ease_in_out_cubic(u / 0.20)
+					g_pos = p_low.lerp(p_ready, s)
+					g_rot = r_low.lerp(r_ready, s)
+					if fp_held_coin != null:
+						fp_held_coin.visible = true
+				elif u < 0.25:
+					var s := _ease_in_out_cubic((u - 0.20) / 0.05)
+					g_pos = p_ready.lerp(p_flick, s)
+					g_rot = r_ready.lerp(r_flick, s)
+					if u >= 0.215 and not _fp_emote_ev1:
+						_fp_emote_ev1 = true
+						_fp_coin_pos_cur = g_pos; _fp_coin_rot_cur = g_rot
+						fp_coin_pivot.position = g_pos; fp_coin_pivot.rotation = g_rot
+						if fp_held_coin != null:
+							fp_held_coin.visible = false
+						var toss_origin := fp_coin_mount.global_position if (fp_coin_mount != null and is_instance_valid(fp_coin_mount)) else (camera.global_position - camera.global_transform.basis.z * 0.48 + camera.global_transform.basis.x * 0.16 + Vector3(0.0, -0.14, 0.0))
+						var micro_drift := (-camera.global_transform.basis.z) * 0.06
+						spawn_coin_flip_vfx(toss_origin, 0.16, (0.62 - u) * _fp_social_dur, true, fp_coin_mount, micro_drift)
+				elif u < 0.62:
+					var s := _ease_in_out_cubic(clampf((u - 0.25) / 0.12, 0.0, 1.0))
+					g_pos = p_flick.lerp(p_ready, s)
+					g_rot = r_flick.lerp(r_ready, s)
+					if fp_held_coin != null:
+						fp_held_coin.visible = false
+				elif u < 0.78:
+					if not _fp_emote_ev2:
+						_fp_emote_ev2 = true
+						screen_shake = maxf(screen_shake, 0.008)
+					if fp_held_coin != null:
+						fp_held_coin.visible = true
+					var cs := sin(clampf((u - 0.62) / 0.08, 0.0, 1.0) * PI)
+					g_pos = p_ready.lerp(p_catch, cs)
+					g_rot = r_ready.lerp(r_catch, cs)
+					coin_glow = 0.16
+				else:
+					var s := _ease_in_out_cubic((u - 0.78) / 0.22)
+					g_pos = p_ready.lerp(p_low, s)
+					g_rot = r_ready.lerp(r_low, s)
+					coin_glow = lerpf(0.16, 0.0, s)
 
-		var k := 1.0 if dt < 0.002 else (1.0 - exp(-dt * 18.0))
+		var k := 1.0 if dt < 0.002 else (1.0 - exp(-dt * coin_spd))
 		_fp_coin_pos_cur = _fp_coin_pos_cur.lerp(g_pos, k)
 		_fp_coin_rot_cur = _fp_coin_rot_cur.lerp(g_rot, k)
 		fp_coin_pivot.position = _fp_coin_pos_cur
@@ -6776,96 +7467,207 @@ func _tick_character_expressions(pid: String, r: Dictionary, dt: float) -> void:
 			tgt["jaw_open"] = 0.0
 			tgt["smirk"] = 0.0
 
-		# 6. Viral Friend-Play Social Emotes (Drink / "销魂" Smoke / Slam-Point / Laugh / Coin-Flip)
+		# 6. Per-Character Viral Social Emotes (Drink / Smoke / Slam-Point / Laugh / Coin-Flip)
 		var social_act := str(r.get("social_act", ""))
 		if social_act == "drink":
 			var st := float(r.get("social_t", 0.0))
-			tgt["grip_r"] = 0.38 if (st >= 0.50 and st <= 2.35) else 0.18
-			if st >= 1.15 and st <= 1.98:
-				var gulp_env := _trapezoid_beat(st - 1.15, 0.14, 0.50, 0.19)
-				tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), (0.34 if is_shiba else 0.44) * gulp_env)
-				social_blink_override = maxf(social_blink_override, (0.42 if cid == "madame-foxy" else 0.30) * gulp_env)
-			elif st >= 2.20:
-				var sat_env := _trapezoid_beat(st - 2.20, 0.14, 0.60, 0.38)
-				if cid == "clucky":
-					tgt["smirk"] = maxf(float(tgt["smirk"]), 0.76 * sat_env)
-					tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), 0.20 * sat_env)
-					social_blink_override = maxf(social_blink_override, 0.45 * sat_env)
-				elif cid == "madame-foxy":
-					tgt["smirk"] = maxf(float(tgt["smirk"]), 0.94 * sat_env)
-					social_blink_override = maxf(social_blink_override, 0.38 * sat_env)
-				elif is_shiba:
-					tgt["smirk"] = maxf(float(tgt["smirk"]), 0.44 * sat_env)
-					social_blink_override = maxf(social_blink_override, 0.42 * sat_env)
-				else:
-					tgt["smirk"] = maxf(float(tgt["smirk"]), 0.92 * sat_env)
-					tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), 0.16 * sat_env)
+			tgt["grip_r"] = 0.38 if (st >= 0.45 and st <= 2.38) else 0.18
+			match cid:
+				"don-porky":
+					if st < 0.95:
+						tgt["smirk"] = maxf(float(tgt["smirk"]), 0.92 * _smoothstep(0.15, 0.55, st))
+					elif st < 1.98:
+						var gulp_env := _trapezoid_beat(st - 0.95, 0.14, 0.68, 0.21)
+						var g_pulse := 0.5 + 0.5 * sin((st - 1.0) * 2.8 * TAU)
+						tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), lerpf(0.28, 0.52, g_pulse) * gulp_env)
+						social_blink_override = maxf(social_blink_override, 0.48 * gulp_env)
+					else:
+						var pr_env := _trapezoid_beat(st - 2.25, 0.14, 0.56, 0.35)
+						tgt["smirk"] = maxf(float(tgt["smirk"]), 1.0 * pr_env)
+						tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), 0.20 * pr_env)
+				"clucky":
+					if st < 0.90:
+						tgt["panic"] = maxf(float(tgt["panic"]), 0.62 * _trapezoid_beat(st, 0.10, 0.65, 0.15))
+					elif st < 1.96:
+						var sip_env := _trapezoid_beat(st - 0.90, 0.10, 0.80, 0.16)
+						var nibble := 0.5 + 0.5 * sin((st - 0.90) * 3.4 * TAU)
+						tgt["panic"] = maxf(float(tgt["panic"]), 0.48 * sip_env)
+						tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), lerpf(0.14, 0.38, nibble) * sip_env)
+					elif st >= 2.28:
+						# Sudden comical booze shudder!
+						var sh_env := _trapezoid_beat(st - 2.28, 0.08, 0.52, 0.38)
+						tgt["shock"] = maxf(float(tgt["shock"]), 0.54 * sh_env)
+						tgt["panic"] = maxf(float(tgt["panic"]), 0.82 * sh_env)
+						social_blink_override = maxf(social_blink_override, 0.76 * sh_env)
+				"madame-foxy":
+					if st < 1.75:
+						var sw_env := _trapezoid_beat(st, 0.20, 1.35, 0.20)
+						tgt["smirk"] = maxf(float(tgt["smirk"]), 0.90 * sw_env)
+						social_blink_override = maxf(social_blink_override, 0.26 * sw_env)
+					elif st < 2.58:
+						var sip_env := _trapezoid_beat(st - 1.75, 0.20, 0.42, 0.21)
+						tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), 0.24 * sip_env)
+						tgt["smirk"] = maxf(float(tgt["smirk"]), 0.94 * sip_env)
+						social_blink_override = maxf(social_blink_override, 0.78 * sip_env)
+					else:
+						var sat_env := _trapezoid_beat(st - 2.58, 0.10, 0.32, 0.30)
+						tgt["smirk"] = maxf(float(tgt["smirk"]), 0.96 * sat_env)
+				_:
+					# deadpan-shiba: zero-enthusiasm flat gulp + weary head drop
+					if st >= 0.70 and st <= 1.88:
+						var gulp_env := _trapezoid_beat(st - 0.70, 0.20, 0.74, 0.24)
+						tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), 0.26 * gulp_env)
+						social_blink_override = maxf(social_blink_override, 0.48 * gulp_env)
+					elif st >= 2.25:
+						var weary_env := _trapezoid_beat(st - 2.25, 0.18, 0.52, 0.35)
+						social_blink_override = maxf(social_blink_override, 0.64 * weary_env)
 		elif social_act == "smoke":
-			# THE VIRAL "销魂" BLISS EXPRESSION: per-character intoxicating squint & exhale swagger!
 			var st := float(r.get("social_t", 0.0))
 			tgt["grip_r"] = 0.34 if st < 3.65 else 0.18
-			if st >= 0.65 and st <= 2.08:
-				var bliss_env := _trapezoid_beat(st - 0.65, 0.20, 0.95, 0.28)
-				tgt["smirk"] = maxf(float(tgt["smirk"]), (0.42 if is_shiba else 0.96) * bliss_env)
-				social_blink_override = maxf(social_blink_override, (0.66 if cid in ["don-porky", "madame-foxy"] else 0.56) * bliss_env)
-			elif st >= 2.08 and st <= 3.35:
-				var exh_env := _trapezoid_beat(st - 2.08, 0.18, 0.68, 0.38)
-				tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), (0.24 if is_shiba else 0.32) * exh_env)
-				tgt["smirk"] = maxf(float(tgt["smirk"]), (0.42 if is_shiba else 0.90) * exh_env)
-				if cid == "clucky":
-					# Clucky cough-squints comedically on his own cigar smoke!
-					tgt["panic"] = maxf(float(tgt["panic"]), 0.34 * exh_env)
-					social_blink_override = maxf(social_blink_override, 0.68 * exh_env)
-				else:
-					social_blink_override = maxf(social_blink_override, 0.44 * exh_env)
+			match cid:
+				"don-porky":
+					if st >= 0.55 and st <= 2.04:
+						var bliss_env := _trapezoid_beat(st - 0.55, 0.18, 1.05, 0.26)
+						tgt["smirk"] = maxf(float(tgt["smirk"]), 1.0 * bliss_env)
+						social_blink_override = maxf(social_blink_override, 0.72 * bliss_env)
+					elif st >= 2.04 and st <= 3.38:
+						var exh_env := _trapezoid_beat(st - 2.04, 0.16, 0.78, 0.40)
+						var r_pulse := exp(-pow((st - 2.16) / 0.12, 2.0)) + exp(-pow((st - 2.66) / 0.12, 2.0))
+						tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), (0.20 + 0.22 * r_pulse) * exh_env)
+						tgt["smirk"] = maxf(float(tgt["smirk"]), 0.96 * exh_env)
+						social_blink_override = maxf(social_blink_override, 0.46 * exh_env)
+				"clucky":
+					# HUGE COMEDY BEAT: Clumsy hasty puff -> IMMEDIATELY CHOKES ON THE SMOKE!
+					if st < 1.06:
+						var p_env := _trapezoid_beat(st - 0.35, 0.10, 0.45, 0.16)
+						tgt["panic"] = maxf(float(tgt["panic"]), 0.34 * p_env)
+						tgt["smirk"] = maxf(float(tgt["smirk"]), 0.42 * p_env)
+					elif st < 3.50:
+						var ch_env := _trapezoid_beat(st - 1.06, 0.08, 1.98, 0.38)
+						var cough_p := (
+							exp(-pow((st - 1.22) / 0.10, 2.0))
+							+ exp(-pow((st - 1.70) / 0.10, 2.0))
+							+ exp(-pow((st - 2.22) / 0.10, 2.0))
+							+ exp(-pow((st - 2.74) / 0.11, 2.0))
+						)
+						tgt["panic"] = maxf(float(tgt["panic"]), 0.96 * ch_env)
+						tgt["shock"] = maxf(float(tgt["shock"]), clampf((0.46 + 0.28 * cough_p) * ch_env, 0.0, 0.72))
+						tgt["smirk"] = 0.0
+						social_blink_override = maxf(social_blink_override, 0.82 * ch_env)
+				"madame-foxy":
+					if st >= 0.62 and st <= 2.05:
+						var drag_env := _trapezoid_beat(st - 0.62, 0.20, 0.96, 0.27)
+						tgt["smirk"] = maxf(float(tgt["smirk"]), 0.94 * drag_env)
+						social_blink_override = maxf(social_blink_override, 0.66 * drag_env)
+					elif st >= 2.05 and st <= 3.40:
+						var side_env := _trapezoid_beat(st - 2.05, 0.22, 0.76, 0.37)
+						tgt["smirk"] = maxf(float(tgt["smirk"]), 0.98 * side_env)
+						tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), 0.24 * side_env)
+						social_blink_override = maxf(social_blink_override, 0.70 * side_env)
+				_:
+					# deadpan-shiba: drooping eyelids + flat unbothered exhale
+					if st >= 0.62 and st <= 2.00:
+						var drag_env := _trapezoid_beat(st - 0.62, 0.20, 0.90, 0.28)
+						social_blink_override = maxf(social_blink_override, 0.76 * drag_env)
+					elif st >= 2.00 and st <= 3.30:
+						var exh_env := _trapezoid_beat(st - 2.00, 0.18, 0.72, 0.40)
+						tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), 0.18 * exh_env)
+						social_blink_override = maxf(social_blink_override, 0.58 * exh_env)
 		elif social_act == "slam_point":
 			var st := float(r.get("social_t", 0.0))
 			var sd := maxf(0.1, float(r.get("social_dur", 2.25)))
 			var su := clampf(st / sd, 0.0, 1.0)
-			var sp_env := _trapezoid_beat(st, 0.14, sd * 0.68, sd * 0.18)
-			tgt["grip_r"] = 1.0 if su < 0.34 else 0.10
-			tgt["angry"] = maxf(float(tgt["angry"]), (0.74 if is_shiba else 0.98) * sp_env)
-			tgt["smirk"] = maxf(float(tgt["smirk"]), (0.22 if is_shiba else 0.48) * sp_env)
-			var snarl := 1.0 if (su >= 0.20 and su <= 0.78) else 0.0
-			tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), (0.22 if is_shiba else 0.30) * sp_env * snarl)
+			var sp_env := _trapezoid_beat(st, 0.12, sd * 0.70, sd * 0.18)
+			match cid:
+				"don-porky":
+					tgt["grip_r"] = 1.0 if su < 0.42 else 0.08
+					tgt["angry"] = maxf(float(tgt["angry"]), 1.0 * sp_env)
+					tgt["smirk"] = maxf(float(tgt["smirk"]), 0.46 * sp_env)
+					tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), 0.34 * sp_env if (su >= 0.16 and su <= 0.80) else 0.0)
+				"clucky":
+					tgt["grip_r"] = 0.85 if su < 0.20 else 0.08
+					var jab_sq := (
+						exp(-pow((su - 0.30) / 0.032, 2.0))
+						+ exp(-pow((su - 0.44) / 0.032, 2.0))
+						+ exp(-pow((su - 0.58) / 0.032, 2.0))
+						+ exp(-pow((su - 0.72) / 0.032, 2.0))
+					)
+					tgt["angry"] = maxf(float(tgt["angry"]), 0.96 * sp_env)
+					tgt["panic"] = maxf(float(tgt["panic"]), 0.58 * sp_env)
+					tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), clampf((0.18 + 0.34 * jab_sq) * sp_env, 0.0, 0.52))
+				"madame-foxy":
+					tgt["grip_r"] = 0.26 if su < 0.34 else 0.08
+					tgt["smirk"] = maxf(float(tgt["smirk"]), 0.96 * sp_env)
+					tgt["angry"] = maxf(float(tgt["angry"]), 0.34 * sp_env)
+					social_blink_override = maxf(social_blink_override, 0.32 * sp_env)
+				_:
+					# deadpan-shiba: ice-cold silent detective glare
+					tgt["grip_r"] = 1.0 if su < 0.34 else 0.08
+					tgt["angry"] = maxf(float(tgt["angry"]), 0.72 * sp_env)
+					tgt["smirk"] = 0.0
+					tgt["jaw_open"] = 0.0
+					social_blink_override = maxf(social_blink_override, 0.34 * sp_env)
 		elif social_act == "laugh":
 			var st := float(r.get("social_t", 0.0))
-			var l_env := _trapezoid_beat(st, 0.18, 1.74, 0.58)
+			var sd := maxf(0.1, float(r.get("social_dur", 2.50)))
+			var su := clampf(st / sd, 0.0, 1.0)
+			var l_env := _trapezoid_beat(st, 0.16, 1.76, 0.58)
 			if cid == "clucky":
-				# Rapid frantic rooster cackle bursts (3.6 Hz) + manic grin
-				var c_burst := 0.5 + 0.5 * sin((st - 0.10) * 3.60 * TAU)
+				# Rapid manic chicken cackle bobbing (4.2 Hz)
+				var c_burst := 0.5 + 0.5 * sin((st - 0.10) * 4.20 * TAU)
 				tgt["smirk"] = maxf(float(tgt["smirk"]), 0.96 * l_env)
-				tgt["panic"] = maxf(float(tgt["panic"]), 0.20 * l_env)
+				tgt["panic"] = maxf(float(tgt["panic"]), 0.28 * l_env)
 				tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), lerpf(0.14, 0.52, c_burst) * l_env)
-				social_blink_override = maxf(social_blink_override, 0.58 * l_env)
+				social_blink_override = maxf(social_blink_override, 0.56 * l_env)
 			elif cid == "madame-foxy":
-				# Refined sultry fox chuckle + heavy hooded eye-squint
-				var f_burst := 0.5 + 0.5 * sin((st - 0.14) * 2.55 * TAU)
+				# Aristocratic refined side-tilted chuckle + heavy hooded eye-squint
+				var f_burst := 0.5 + 0.5 * sin((st - 0.16) * 2.60 * TAU)
 				tgt["smirk"] = maxf(float(tgt["smirk"]), 1.0 * l_env)
-				tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), lerpf(0.10, 0.38, f_burst) * l_env)
+				tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), lerpf(0.08, 0.30, f_burst) * l_env)
 				social_blink_override = maxf(social_blink_override, 0.74 * l_env)
 			elif is_shiba:
-				# Dry deadpan minimal chuckle: brief wry grin + half-lidded tired blink
-				var s_burst := 0.5 + 0.5 * sin((st - 0.12) * 1.85 * TAU)
-				tgt["smirk"] = maxf(float(tgt["smirk"]), 0.58 * l_env)
-				tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), lerpf(0.06, 0.22, s_burst) * l_env)
-				social_blink_override = maxf(social_blink_override, 0.52 * l_env)
+				# Ultra-dry deadpan "laugh": brief wry smirk during first half, then 100% stone-faced stare!
+				var dry_env := _trapezoid_beat(su, 0.08, 0.34, 0.12)
+				tgt["smirk"] = maxf(float(tgt["smirk"]), 0.36 * dry_env)
+				tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), 0.12 * dry_env)
+				social_blink_override = maxf(social_blink_override, 0.48 * dry_env + 0.28 * (1.0 - dry_env))
 			else:
-				# Don Porky booming theatrical mob-boss belly laugh (2.25 Hz)
-				var p_burst := 0.5 + 0.5 * sin((st - 0.15) * 2.25 * TAU)
+				# Don Porky huge proud belly-heave guffaws (1.95 Hz)
+				var p_burst := 0.5 + 0.5 * sin((st - 0.14) * 1.95 * TAU)
 				tgt["smirk"] = maxf(float(tgt["smirk"]), 1.0 * l_env)
-				tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), lerpf(0.16, 0.54, p_burst) * l_env)
-				social_blink_override = maxf(social_blink_override, 0.72 * l_env)
+				tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), lerpf(0.20, 0.54, p_burst) * l_env)
+				social_blink_override = maxf(social_blink_override, 0.74 * l_env)
 			tgt["grip_r"] = 0.08
 		elif social_act == "coin_flip":
 			var st := float(r.get("social_t", 0.0))
 			var sd := maxf(0.1, float(r.get("social_dur", 2.30)))
 			var su := clampf(st / sd, 0.0, 1.0)
-			var c_env := _trapezoid_beat(st, 0.18, sd * 0.64, sd * 0.18)
-			tgt["smirk"] = maxf(float(tgt["smirk"]), (0.50 if is_shiba else 0.94) * c_env)
-			if su >= 0.24 and su <= 0.62:
-				social_blink_override = maxf(social_blink_override, (0.34 if is_shiba else 0.44) * sin(((su - 0.24) / 0.38) * PI))
-			tgt["grip_r"] = 0.95 if (su >= 0.75 and su <= 0.92) else 0.18
+			var c_env := _trapezoid_beat(st, 0.16, sd * 0.66, sd * 0.18)
+			match cid:
+				"don-porky":
+					tgt["smirk"] = maxf(float(tgt["smirk"]), 1.0 * c_env)
+					if su >= 0.76 and su <= 0.92:
+						tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), 0.18)
+					tgt["grip_r"] = 0.95 if (su >= 0.74 and su <= 0.84) else 0.18
+				"clucky":
+					if su >= 0.24 and su < 0.76:
+						var air_w := sin(((su - 0.24) / 0.52) * PI)
+						tgt["panic"] = maxf(float(tgt["panic"]), 0.86 * air_w)
+						tgt["shock"] = maxf(float(tgt["shock"]), 0.48 * air_w)
+					elif su >= 0.76:
+						var rel_w := _trapezoid_beat(su - 0.76, 0.04, 0.12, 0.08)
+						tgt["smirk"] = maxf(float(tgt["smirk"]), 0.62 * rel_w)
+						tgt["panic"] = maxf(float(tgt["panic"]), 0.34 * rel_w)
+					tgt["grip_r"] = 1.0 if (su >= 0.76 and su <= 0.92) else 0.22
+				"madame-foxy":
+					tgt["smirk"] = maxf(float(tgt["smirk"]), 0.94 * c_env)
+					social_blink_override = maxf(social_blink_override, 0.34 * c_env)
+					tgt["grip_r"] = 0.90 if (su >= 0.72 and su <= 0.88) else 0.18
+				_:
+					# deadpan-shiba: completely flat unimpressed micro-flip
+					tgt["smirk"] = maxf(float(tgt["smirk"]), 0.08 * c_env)
+					social_blink_override = maxf(social_blink_override, 0.36 * c_env)
+					tgt["grip_r"] = 0.90 if (su >= 0.62 and su <= 0.78) else 0.18
 		elif mood == "roulette" or _revolver_attached_pid == pid:
 			tgt["grip_r"] = 1.0
 		elif mood in ["shock", "flinch_nearby", "pass", "point"] or is_snipe_victim:
@@ -7615,7 +8417,7 @@ func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 		mood_extra_pitch += sin(elapsed * 2.6 * TAU + off) * 0.036 * v_cur
 		target_head_roll += cos(elapsed * 1.4 * TAU + off) * 0.028 * v_cur
 
-	# Overlay smooth choreography for ALL 5 Viral 3rd-Person Social Emotes
+	# Overlay per-character bespoke choreography for ALL 5 Viral 3rd-Person Social Emotes
 	var social_t := 0.0
 	var social_u := 0.0
 	if social_act != "":
@@ -7625,146 +8427,363 @@ func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 		social_u = clampf(social_t / s_dur, 0.0, 1.0)
 		var syaw := float(r.get("social_target_yaw", 0.0))
 		if social_act == "drink":
-			# Dramatic Chin-Up Gulp + Heavy Glass Slam onto Felt + Satisfied Tipsy Sway (3.30s):
-			if social_t < 0.55:
-				var s := _ease_in_out_cubic(social_t / 0.55)
-				target_spine_x += 0.08 * s
-				target_spine_y += -0.09 * s
-				mood_extra_yaw += -0.18 * s
-				mood_extra_pitch += 0.14 * s
-			elif social_t < 1.15:
-				var s := _ease_in_out_cubic((social_t - 0.55) / 0.60)
-				target_spine_x += lerpf(0.08, -0.04, s)
-				target_spine_y += -0.09 * (1.0 - s)
-				mood_extra_yaw += -0.18 * (1.0 - s)
-				mood_extra_pitch += lerpf(0.14, -0.08, s)
-			elif social_t < 1.98:
-				# Dramatic chin-up gulp (+18 deg / -0.31 rad head tilt back!)
-				var gulp_env := _trapezoid_beat(social_t - 1.15, 0.16, 0.50, 0.17)
-				target_spine_x += -0.11 * gulp_env
-				mood_extra_pitch += -0.31 * gulp_env
-				target_head_roll += 0.05 * gulp_env
-			elif social_t < 2.34:
-				# Heavy snappy glass slam down onto the felt coaster!
-				var s := pow(clampf((social_t - 1.98) / 0.36, 0.0, 1.0), 1.9)
-				target_spine_x += 0.16 * sin(s * PI)
-				mood_extra_pitch += 0.14 * sin(s * PI)
-			else:
-				# Satisfied tipsy head sway & smug settle!
-				var sw_u := clampf((social_t - 2.34) / 0.96, 0.0, 1.0)
-				var sw_env := sin(sw_u * PI)
-				target_head_roll += sin(sw_u * TAU * 1.15) * 0.16 * sw_env
-				mood_extra_pitch += sin(sw_u * PI) * 0.07
-				target_spine_z += sin(sw_u * TAU * 1.15) * 0.045 * sw_env
+			match cid:
+				"don-porky":
+					# Boisterous forward toast -> huge gulping chin-up chug -> heavy glass slam -> proud chest puff!
+					if social_t < 0.95:
+						var s := _ease_in_out_cubic(clampf(social_t / 0.50, 0.0, 1.0))
+						var toast_p := sin(clampf((social_t - 0.42) / 0.53, 0.0, 1.0) * PI)
+						target_spine_x += 0.10 * s + 0.05 * toast_p
+						mood_extra_pitch += -0.06 * toast_p
+						target_head_roll += 0.06 * s
+					elif social_t < 1.98:
+						var gulp_env := _trapezoid_beat(social_t - 0.95, 0.16, 0.66, 0.21)
+						var g_bob := sin((social_t - 1.0) * 2.8 * TAU) * 0.05 * gulp_env
+						target_spine_x += -0.15 * gulp_env
+						mood_extra_pitch += -0.40 * gulp_env + g_bob
+						target_head_roll += 0.07 * gulp_env
+					elif social_t < 2.34:
+						var s := pow(clampf((social_t - 1.98) / 0.36, 0.0, 1.0), 2.1)
+						target_spine_x += 0.20 * sin(s * PI)
+						mood_extra_pitch += 0.16 * sin(s * PI)
+					else:
+						# Satisfied proud chest puff!
+						var pr_env := _trapezoid_beat(social_t - 2.34, 0.18, 0.46, 0.32)
+						target_spine_x += -0.14 * pr_env
+						target_shoulder_lift += 0.14 * pr_env
+						mood_extra_pitch += -0.14 * pr_env
+						target_head_roll += 0.08 * pr_env
+				"clucky":
+					# Paranoid quick left-right darting glances -> rapid trembling micro-sips -> sudden comical shudder/head-shake!
+					if social_t < 0.90:
+						target_shoulder_lift += 0.16
+						target_stretch = 1.12
+						target_spine_x += 0.08
+						if social_t < 0.46:
+							var gl := _trapezoid_beat(social_t - 0.08, 0.07, 0.20, 0.08)
+							mood_extra_yaw += 0.54 * gl
+							target_head_roll += -0.14 * gl
+						else:
+							var gr := _trapezoid_beat(social_t - 0.46, 0.07, 0.22, 0.09)
+							mood_extra_yaw += -0.54 * gr
+							target_head_roll += 0.14 * gr
+					elif social_t < 1.96:
+						var env := _trapezoid_beat(social_t - 0.90, 0.12, 0.78, 0.16)
+						var micro := pow(maxf(0.0, sin((social_t - 0.90) * 3.0 * TAU)), 1.4)
+						target_shoulder_lift += 0.12 * env
+						target_stretch = 1.0 + 0.08 * env
+						mood_extra_pitch += (-0.16 - 0.12 * micro) * env
+						target_head_roll += sin(social_t * 28.0) * 0.05 * env
+					elif social_t < 2.28:
+						var s := clampf((social_t - 1.96) / 0.32, 0.0, 1.0)
+						target_spine_x += 0.10 * sin(s * PI)
+					else:
+						# Sudden comical shudder / rapid head-shake!
+						var sh_env := _trapezoid_beat(social_t - 2.28, 0.08, 0.54, 0.40)
+						mood_extra_yaw += sin((social_t - 2.28) * 7.2 * TAU) * 0.44 * sh_env
+						target_head_roll += cos((social_t - 2.28) * 7.2 * TAU) * 0.24 * sh_env
+						target_shoulder_lift += 0.24 * sh_env
+						target_stretch = 1.0 + 0.16 * sh_env
+						target_spine_x += -0.06 * sh_env
+				"madame-foxy":
+					# Slow hypnotic glass swirl -> poised elevated cheers -> delicate slow sip with subtle head tilt!
+					if social_t < 1.24:
+						var env := _trapezoid_beat(social_t, 0.24, 0.80, 0.20)
+						target_spine_x += -0.04 * env
+						target_head_roll += -0.15 * env + sin(social_t * 2.0 * TAU) * 0.025 * env
+						mood_extra_yaw += 0.08 * env
+					elif social_t < 1.75:
+						var s := sin(clampf((social_t - 1.24) / 0.51, 0.0, 1.0) * PI)
+						target_spine_x += 0.05 * s
+						target_head_roll += -0.18 * (0.65 + 0.35 * s)
+						mood_extra_pitch += -0.05 * s
+					elif social_t < 2.58:
+						var sip_env := _trapezoid_beat(social_t - 1.75, 0.22, 0.38, 0.23)
+						target_spine_x += -0.05 * sip_env
+						mood_extra_pitch += -0.12 * sip_env
+						target_head_roll += -0.18 * sip_env
+					else:
+						var s := 1.0 - _ease_in_out_cubic(clampf((social_t - 2.58) / 0.72, 0.0, 1.0))
+						target_head_roll += -0.12 * s
+				_:
+					# deadpan-shiba: utilitarian lift -> flat stoic single gulp (minimal tilt) -> weary head drop!
+					if social_t < 0.70:
+						var s := _ease_in_out_cubic(social_t / 0.70)
+						target_spine_x += 0.03 * s
+					elif social_t < 1.88:
+						var gulp_env := _trapezoid_beat(social_t - 0.70, 0.22, 0.72, 0.24)
+						mood_extra_pitch += -0.07 * gulp_env  # minimal flat tilt!
+					elif social_t < 2.28:
+						var s := clampf((social_t - 1.88) / 0.40, 0.0, 1.0)
+						target_spine_x += 0.06 * sin(s * PI)
+					else:
+						# Deadpan weary head drop!
+						var w_env := _trapezoid_beat(social_t - 2.28, 0.20, 0.48, 0.34)
+						target_spine_x += 0.075 * w_env
+						mood_extra_pitch += 0.165 * w_env
+						target_shoulder_lift += -0.05 * w_env
 		elif social_act == "smoke":
-			# THE VIRAL "销魂" 3RD-PERSON SMOKING (4.10s):
-			# 0.00-0.65s Lift cigar to lips
-			# 0.65-1.50s Slow sensual drag at lips, shoulders rise slightly, glowing orange ember flare
-			# 1.50-2.05s Luxurious +18 deg (-0.314 rad) head-back ecstatic hold as hand sweeps out in mafia flourish!
-			# 2.05-3.25s Blow 2 curling 3D O-ring smoke rings + wispy tendrils across the table toward look direction!
-			# 3.25-4.10s Suave ash-flick + smug settle
-			if social_t < 0.65:
-				var s := _ease_in_out_cubic(social_t / 0.65)
-				target_spine_x += 0.04 * s
-				mood_extra_yaw += -0.05 * s
-				mood_extra_pitch += 0.05 * s
-			elif social_t < 1.50:
-				var drag_env := _trapezoid_beat(social_t - 0.65, 0.18, 0.48, 0.19)
-				target_spine_x += 0.04 * drag_env
-				target_shoulder_lift += 0.08 * drag_env
-				mood_extra_pitch += 0.07 * drag_env
-				target_head_roll += 0.06 * drag_env
-			elif social_t < 2.05:
-				# Luxurious +18 deg (-0.314 rad) head-back "销魂" bliss hold!
-				var s := _ease_in_out_cubic((social_t - 1.50) / 0.55)
-				target_spine_x += lerpf(0.03, -0.14, s)
-				target_spine_y += -0.08 * s
-				mood_extra_pitch += lerpf(0.05, -0.314, s)
-				target_head_roll += lerpf(0.04, -0.13, s)
-			elif social_t < 3.25:
-				# Smoothly bring head from +18 deg ecstatic tilt into swaggering ring-blowing angle!
-				var ex_u := clampf((social_t - 2.05) / 1.20, 0.0, 1.0)
-				var ex_hold := 1.0 - _smoothstep(0.68, 1.0, ex_u)
-				target_spine_x += -0.12 * ex_hold
-				target_spine_y += lerpf(-0.08, clampf(syaw * 0.35, -0.25, 0.25), clampf(ex_u * 2.0, 0.0, 1.0)) * ex_hold
-				mood_extra_pitch += lerpf(-0.314, -0.18, clampf(ex_u * 1.4, 0.0, 1.0)) * ex_hold
-				target_head_roll += -0.11 * ex_hold
-				mood_extra_yaw += clampf(syaw * 0.45, -0.45, 0.45) * ex_hold
-			else:
-				var s := 1.0 - _ease_in_out_cubic((social_t - 3.25) / 0.85)
-				target_spine_x += -0.04 * s
-				target_head_roll += -0.04 * s
+			match cid:
+				"don-porky":
+					# Big greedy mob-boss inhale -> dramatic lean-back belly tilt -> blows 2 big bold smoke rings proudly!
+					if social_t < 0.55:
+						var s := _ease_in_out_cubic(social_t / 0.55)
+						target_spine_x += 0.04 * s
+						mood_extra_pitch += 0.05 * s
+					elif social_t < 1.48:
+						var drag_env := _trapezoid_beat(social_t - 0.55, 0.16, 0.60, 0.17)
+						target_spine_x += 0.04 * drag_env
+						target_shoulder_lift += 0.13 * drag_env
+						mood_extra_pitch += 0.08 * drag_env
+					elif social_t < 2.04:
+						# Dramatic mob-boss lean-back belly tilt (strictly clear of chair backrest!)
+						var s := _ease_in_out_cubic((social_t - 1.48) / 0.56)
+						target_spine_x += lerpf(0.03, -0.19, s)
+						target_spine_y += -0.09 * s
+						mood_extra_pitch += lerpf(0.05, -0.34, s)
+						target_head_roll += -0.14 * s
+					elif social_t < 3.35:
+						var ex_u := clampf((social_t - 2.04) / 1.31, 0.0, 1.0)
+						var ex_hold := 1.0 - _smoothstep(0.68, 1.0, ex_u)
+						var ring_nod := exp(-pow((social_t - 2.16) / 0.10, 2.0)) + exp(-pow((social_t - 2.66) / 0.10, 2.0))
+						target_spine_x += -0.17 * ex_hold
+						target_spine_y += clampf(syaw * 0.30, -0.22, 0.22) * ex_hold
+						mood_extra_pitch += (-0.28 - 0.06 * ring_nod) * ex_hold
+						target_head_roll += -0.12 * ex_hold
+						mood_extra_yaw += clampf(syaw * 0.42, -0.42, 0.42) * ex_hold
+					else:
+						var s := 1.0 - _ease_in_out_cubic((social_t - 3.35) / 0.75)
+						target_spine_x += -0.06 * s
+				"clucky":
+					# HUGE COMEDY BEAT: Clumsy hasty puff -> IMMEDIATELY CHOKES ON THE SMOKE (violent coughing spasms & frantic head-shake)!
+					if social_t < 1.06:
+						var s := _ease_in_out_cubic(clampf(social_t / 0.42, 0.0, 1.0))
+						target_spine_x += 0.07 * s
+						target_shoulder_lift += 0.10 * s
+						mood_extra_pitch += 0.06 * s
+					elif social_t < 3.50:
+						var ch_t := social_t - 1.06
+						var ch_env := _trapezoid_beat(ch_t, 0.08, 1.98, 0.38)
+						var cough := (
+							exp(-pow((social_t - 1.22) / 0.09, 2.0))
+							+ exp(-pow((social_t - 1.70) / 0.09, 2.0))
+							+ exp(-pow((social_t - 2.22) / 0.095, 2.0))
+							+ exp(-pow((social_t - 2.74) / 0.105, 2.0))
+						)
+						target_spine_x += (0.10 + 0.22 * cough) * ch_env
+						target_shoulder_lift += (0.18 + 0.14 * cough) * ch_env
+						target_stretch = 1.0 + (0.16 * ch_env)
+						mood_extra_pitch += (0.08 + 0.26 * cough) * ch_env
+						mood_extra_yaw += sin(ch_t * 4.4 * TAU) * 0.42 * ch_env
+						target_head_roll += cos(ch_t * 4.4 * TAU) * 0.24 * ch_env
+					else:
+						var s := 1.0 - _ease_in_out_cubic((social_t - 3.50) / 0.60)
+						target_spine_x += 0.08 * s
+						mood_extra_pitch += 0.10 * s
+				"madame-foxy":
+					# Graceful poised lift -> slow refined drag -> seductive 3/4 side head-turn exhaling smoke ring sideways!
+					if social_t < 1.52:
+						var drag_env := _trapezoid_beat(social_t, 0.30, 0.96, 0.26)
+						target_spine_x += -0.04 * drag_env
+						target_head_roll += -0.14 * drag_env
+						mood_extra_pitch += 0.03 * drag_env
+					elif social_t < 3.40:
+						var side_env := _trapezoid_beat(social_t - 1.52, 0.42, 1.06, 0.40)
+						target_spine_x += -0.10 * side_env
+						target_spine_y += 0.16 * side_env
+						mood_extra_yaw += 0.54 * side_env
+						mood_extra_pitch += -0.16 * side_env
+						target_head_roll += -0.18 * side_env
+					else:
+						var s := 1.0 - _ease_in_out_cubic((social_t - 3.40) / 0.70)
+						target_head_roll += -0.08 * s
+				_:
+					# deadpan-shiba: tired deadpan drag -> flat straight-ahead unbothered exhale -> slow indifferent ash tap
+					if social_t < 1.56:
+						var drag_env := _trapezoid_beat(social_t, 0.30, 0.96, 0.30)
+						target_spine_x += 0.04 * drag_env
+						mood_extra_pitch += 0.05 * drag_env
+					elif social_t < 3.30:
+						var ex_env := _trapezoid_beat(social_t - 1.56, 0.24, 1.08, 0.42)
+						# NO bliss lean-back — flat weary straight-ahead exhale!
+						target_spine_x += 0.05 * ex_env
+						mood_extra_pitch += 0.04 * ex_env
 		elif social_act == "slam_point":
-			# Upgraded 3rd-person [3] 拍桌指人 (2.25s):
-			# Beat 1 (0.00-0.20): Torso draws slightly back, right arm lifts decisively +0.24m
-			# Beat 2 (0.20-0.34): Heavy SLAM onto felt + angry snarl
-			# Beat 3 (0.34-0.82): Aggressive +15 deg (+0.262 rad) forward lean, glare toward target_yaw, 2 crisp jab pulses!
-			# Beat 4 (0.82-1.00): Smooth return to calm seated idle
 			var clamped_yaw := clampf(syaw, -0.82, 0.82)
-			if social_u < 0.20:
-				var s := _ease_in_out_cubic(social_u / 0.20)
-				target_spine_x += -0.11 * s
-				target_spine_y += -0.12 * s
-				target_shoulder_lift += 0.18 * s
-			elif social_u < 0.34:
-				var slam_s := pow(clampf((social_u - 0.20) / 0.075, 0.0, 1.0), 1.9)
-				target_spine_x += lerpf(-0.11, 0.22, slam_s)
-				target_spine_y += lerpf(-0.12, clamped_yaw * 0.36, slam_s)
-				mood_extra_pitch += 0.14 * slam_s
-				mood_extra_yaw += clamped_yaw * 0.44 * slam_s
-			elif social_u < 0.82:
-				var snap_s := _ease_in_out_cubic(clampf((social_u - 0.34) / 0.10, 0.0, 1.0))
-				var jab := exp(-pow((social_u - 0.48) / 0.042, 2.0)) + exp(-pow((social_u - 0.66) / 0.042, 2.0))
-				target_spine_x += lerpf(0.22, 0.262, snap_s) + 0.036 * jab
-				target_spine_y += clamped_yaw * 0.44
-				mood_extra_yaw += clamped_yaw * 0.52
-				mood_extra_pitch += -0.02 + 0.04 * jab
-				target_head_roll += -0.09 * snap_s
-				target_shoulder_lift += 0.10 * snap_s
-				# Ground left hand naturally on table edge for leverage!
-				arm_l_extra += Vector3(-0.14 * snap_s, 0.06 * snap_s, 0.08 * snap_s)
-			else:
-				var s := 1.0 - _ease_in_out_cubic((social_u - 0.82) / 0.18)
-				target_spine_x += 0.262 * s
-				target_spine_y += clamped_yaw * 0.44 * s
-				mood_extra_yaw += clamped_yaw * 0.52 * s
+			match cid:
+				"don-porky":
+					# Heavy DOUBLE-BEAT fist slam -> wide sweeping mafia boss finger point across the table!
+					if social_u < 0.12:
+						var s := _ease_in_out_cubic(social_u / 0.12)
+						target_spine_x += -0.13 * s
+						target_shoulder_lift += 0.20 * s
+					elif social_u < 0.40:
+						var b1 := exp(-pow((social_u - 0.16) / 0.036, 2.0))
+						var b2 := exp(-pow((social_u - 0.30) / 0.040, 2.0))
+						var impact := b1 * 0.85 + b2 * 1.15
+						target_spine_x += -0.06 + 0.26 * impact
+						mood_extra_pitch += 0.15 * impact
+						target_shoulder_lift += 0.14 * (1.0 - minf(1.0, impact))
+					elif social_u < 0.84:
+						var sw_u := clampf((social_u - 0.40) / 0.44, 0.0, 1.0)
+						var sweep := sin(sw_u * PI * 1.35 - 0.55)
+						var eff_yaw := clampf(clamped_yaw + sweep * 0.46, -0.82, 0.82)
+						target_spine_x += 0.22
+						target_spine_y += eff_yaw * 0.48
+						mood_extra_yaw += eff_yaw * 0.54
+						target_head_roll += -0.10 * sweep
+					else:
+						var s := 1.0 - _ease_in_out_cubic((social_u - 0.84) / 0.16)
+						target_spine_x += 0.22 * s
+						target_spine_y += clamped_yaw * 0.36 * s
+				"clucky":
+					# Stretches neck forward like fighting rooster -> rapid 4-beat frantic jabbing finger pokes + panicked comb/head bobbing!
+					if social_u < 0.20:
+						var s := clampf(social_u / 0.16, 0.0, 1.0)
+						target_spine_x += 0.18 * s
+						target_stretch = 1.0 + 0.16 * s
+					elif social_u < 0.84:
+						var jab := (
+							exp(-pow((social_u - 0.30) / 0.030, 2.0))
+							+ exp(-pow((social_u - 0.44) / 0.030, 2.0))
+							+ exp(-pow((social_u - 0.58) / 0.030, 2.0))
+							+ exp(-pow((social_u - 0.72) / 0.030, 2.0))
+						)
+						target_spine_x += 0.27 + 0.05 * jab
+						target_spine_y += clamped_yaw * 0.42
+						target_stretch = 1.24 + 0.06 * jab
+						target_shoulder_lift += 0.18
+						mood_extra_yaw += clamped_yaw * 0.52
+						mood_extra_pitch += 0.12 * jab + sin(social_u * 28.0) * 0.08
+						target_head_roll += sin(social_u * 24.0) * 0.18
+					else:
+						var s := 1.0 - _ease_in_out_cubic((social_u - 0.84) / 0.16)
+						target_spine_x += 0.24 * s
+						target_stretch = 1.0 + 0.22 * s
+				"madame-foxy":
+					# Crisp 2-tap delicate knuckle rap -> slow poised accusing finger extend with seductive head tilt & smirk!
+					if social_u < 0.34:
+						var env := _smoothstep(0.0, 0.12, social_u)
+						target_spine_x += 0.07 * env
+						target_head_roll += -0.14 * env
+					elif social_u < 0.84:
+						var ext_s := _ease_in_out_cubic(clampf((social_u - 0.34) / 0.22, 0.0, 1.0))
+						target_spine_x += lerpf(0.07, 0.14, ext_s)
+						target_spine_y += clamped_yaw * 0.34 * ext_s
+						mood_extra_yaw += clamped_yaw * 0.44 * ext_s
+						target_head_roll += lerpf(-0.14, -0.24, ext_s)
+						mood_extra_pitch += -0.05 * ext_s
+					else:
+						var s := 1.0 - _ease_in_out_cubic((social_u - 0.84) / 0.16)
+						target_spine_x += 0.14 * s
+						target_head_roll += -0.24 * s
+				_:
+					# deadpan-shiba: Single heavy decisive detective palm plant -> ROCK-STEADY MOTIONLESS accusing point (zero bobbing!)
+					if social_u < 0.16:
+						var s := _ease_in_out_cubic(social_u / 0.16)
+						target_spine_x += -0.06 * s
+					elif social_u < 0.34:
+						var sl := pow(clampf((social_u - 0.16) / 0.08, 0.0, 1.0), 2.1)
+						target_spine_x += lerpf(-0.06, 0.16, sl)
+						target_spine_y += clamped_yaw * 0.28 * sl
+						mood_extra_yaw += clamped_yaw * 0.42 * sl
+					elif social_u < 0.84:
+						# 100% ice-cold motionless lock — ZERO bobbing, ZERO jabbing!
+						target_spine_x += 0.16
+						target_spine_y += clamped_yaw * 0.32
+						mood_extra_yaw += clamped_yaw * 0.46
+						mood_extra_pitch += 0.03
+					else:
+						var s := 1.0 - _ease_in_out_cubic((social_u - 0.84) / 0.16)
+						target_spine_x += 0.16 * s
+						target_spine_y += clamped_yaw * 0.32 * s
+						mood_extra_yaw += clamped_yaw * 0.46 * s
 		elif social_act == "laugh":
-			# Upgraded 3rd-person [4] 狂笑嘲讽 (2.50s) — Theatrical Liar's Bar Roaring Laugh (ZERO awkward chest-hover hands!):
-			# Torso leans back (-13 deg = -0.227 rad), head throws back (+15 deg = -0.262 rad pitch) & rocks side-to-side
-			# across 4 rhythmic laugh bursts while right hand slaps table rim via IK & left shoulder heaves!
-			var l_env := _trapezoid_beat(social_t, 0.20, 1.70, 0.60)
-			var burst := 0.5 + 0.5 * sin((social_t - 0.15) * 2.40 * TAU)
-			var l_wave := (burst - 0.5) * 2.0 * l_env
-			target_spine_x += -0.227 * l_env + l_wave * 0.032
-			mood_extra_pitch += -0.262 * l_env - l_wave * 0.055
-			target_head_roll += sin((social_t - 0.15) * 1.20 * TAU) * 0.135 * l_env
-			target_shoulder_lift += 0.10 * l_env + burst * 0.13 * l_env
-			# Keep left arm grounded naturally near rim/hip while left shoulder heaves (NO hovering T-Rex hands!)
-			arm_l_extra += Vector3(0.06 * l_env, 0.06 * l_env, 0.05 * l_env)
-			forearm_l_extra += Vector3(-0.06 * l_env, 0.0, 0.04 * l_env)
+			var l_env := _trapezoid_beat(social_t, 0.18, 1.72, 0.60)
+			match cid:
+				"don-porky":
+					# Huge proud lean-back belly-heave guffaws + hearty heavy table slaps!
+					var burst := 0.5 + 0.5 * sin((social_t - 0.14) * 1.95 * TAU)
+					var l_wave := (burst - 0.5) * 2.0 * l_env
+					target_spine_x += -0.235 * l_env + l_wave * 0.048
+					mood_extra_pitch += -0.30 * l_env - l_wave * 0.075
+					target_head_roll += sin((social_t - 0.14) * 0.95 * TAU) * 0.15 * l_env
+					target_shoulder_lift += 0.14 * l_env + burst * 0.18 * l_env
+				"clucky":
+					# Head thrown wildly forward-and-back with rapid manic chicken cackle bobbing!
+					var cackle := sin((social_t - 0.10) * 4.20 * TAU) * l_env
+					target_spine_x += (-0.06 + cackle * 0.16) * l_env
+					target_stretch = 1.0 + 0.16 * l_env
+					mood_extra_pitch += (-0.10 + cackle * 0.28) * l_env
+					target_head_roll += cos((social_t - 0.10) * 4.20 * TAU) * 0.22 * l_env
+					target_shoulder_lift += (0.14 + absf(cackle) * 0.12) * l_env
+				"madame-foxy":
+					# Elegant aristocratic side-tilted chuckle + refined rhythmic shoulder shimmer!
+					var shimmer := (0.5 + 0.5 * sin((social_t - 0.16) * 2.60 * TAU)) * l_env
+					target_spine_x += -0.085 * l_env
+					target_spine_y += 0.08 * l_env
+					target_head_roll += -0.22 * l_env
+					mood_extra_yaw += 0.16 * l_env
+					mood_extra_pitch += -0.06 * l_env - shimmer * 0.03
+					target_shoulder_lift += 0.045 * l_env + shimmer * 0.075
+				_:
+					# deadpan-shiba: Ultra-dry deadpan "laugh" — barely lifts chin, 2 tiny sarcastic shoulder shrugs, then straight back to stone stare!
+					var dry_env := _trapezoid_beat(social_u, 0.08, 0.34, 0.12)
+					var shrug := exp(-pow((social_u - 0.22) / 0.045, 2.0)) + exp(-pow((social_u - 0.40) / 0.045, 2.0))
+					mood_extra_pitch += -0.045 * dry_env
+					target_shoulder_lift += 0.095 * shrug
 		elif social_act == "coin_flip":
-			# Upgraded 3rd-person [5] 抛金筹码 (2.30s):
-			# Beat 1 (0.00-0.22): Glance down at gleaming gold coin perched on raised Hand_R
-			# Beat 2-3 (0.22-0.76): Head & eyes physically track the spinning coin UP to spotlight apex & smoothly back DOWN!
-			# Beat 4 (0.76-1.00): Satisfied smirk nod right on palm catch!
-			if social_u < 0.22:
-				var s := _ease_in_out_cubic(social_u / 0.22)
-				target_spine_x += 0.04 * s
-				mood_extra_pitch += 0.08 * s
-				mood_extra_yaw += -0.18 * s
-			elif social_u < 0.76:
-				var air_u := clampf((social_u - 0.24) / 0.515, 0.0, 1.0)
-				var arc := sin(air_u * PI)
-				target_spine_x += -0.10 * arc
-				mood_extra_pitch += -0.48 * arc
-				mood_extra_yaw += -0.22 * arc
-				target_head_roll += -0.08 * arc
-			else:
-				var s := clampf((social_u - 0.76) / 0.24, 0.0, 1.0)
-				var nod := sin(clampf(s * 1.4, 0.0, 1.0) * PI)
-				mood_extra_pitch += 0.11 * nod
-				mood_extra_yaw += -0.14 * (1.0 - s)
-				target_head_roll += 0.05 * nod
+			match cid:
+				"don-porky":
+					# Flashy high boastful toss -> wide triumphant catch-and-flash!
+					if social_u < 0.22:
+						var s := _ease_in_out_cubic(social_u / 0.22)
+						target_spine_x += 0.06 * s
+						mood_extra_pitch += 0.10 * s
+						mood_extra_yaw += -0.18 * s
+					elif social_u < 0.76:
+						var air_u := clampf((social_u - 0.24) / 0.52, 0.0, 1.0)
+						var arc := sin(air_u * PI)
+						target_spine_x += -0.14 * arc
+						mood_extra_pitch += -0.54 * arc
+						mood_extra_yaw += -0.22 * arc
+						target_head_roll += -0.10 * arc
+					else:
+						var s := clampf((social_u - 0.76) / 0.24, 0.0, 1.0)
+						var proud := sin(clampf(s * 1.2, 0.0, 1.0) * PI)
+						target_spine_x += -0.09 * proud
+						mood_extra_pitch += -0.08 * proud
+						target_head_roll += 0.08 * proud
+				"clucky":
+					# Panicked crooked high toss -> frantic head-craning tracking left-right -> clumsy desperate grab catch!
+					if social_u < 0.22:
+						var s := _ease_in_out_cubic(social_u / 0.22)
+						target_shoulder_lift += 0.14 * s
+						mood_extra_yaw += -0.20 * s
+					elif social_u < 0.76:
+						var air_u := clampf((social_u - 0.24) / 0.52, 0.0, 1.0)
+						var arc := sin(air_u * PI)
+						var track_lr := sin(air_u * 1.7 * TAU)
+						target_stretch = 1.0 + 0.22 * arc
+						target_shoulder_lift += 0.18 * arc
+						mood_extra_pitch += -0.52 * arc
+						mood_extra_yaw += 0.44 * track_lr * arc
+						target_head_roll += -0.22 * track_lr * arc
+					else:
+						var s := clampf((social_u - 0.76) / 0.24, 0.0, 1.0)
+						var lunge := sin(clampf(s * 1.6, 0.0, 1.0) * PI)
+						target_spine_x += 0.14 * lunge
+						target_spine_z += -0.10 * lunge
+						mood_extra_pitch += 0.16 * lunge
+				"madame-foxy":
+					# Effortless minimal wrist flick -> DOESN'T EVEN LOOK UP (cool eyes stay locked on opponents!)
+					var poise_env := _trapezoid_beat(social_u, 0.14, 0.68, 0.18)
+					target_spine_x += -0.04 * poise_env
+					target_head_roll += -0.13 * poise_env
+					# Zero upward pitch or yaw deviation — cool gaze stays dead-level on rivals!
+				_:
+					# deadpan-shiba: minimalist micro-flip -> deadpan catch WITHOUT moving head a millimeter!
+					pass
 
 	# Tick facial expressions after idle beat targets are computed so expressions & body acting lock 1:1!
 	_tick_character_expressions(pid, r, dt)
@@ -7871,8 +8890,8 @@ func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 	if bool(r.get("remote_look_active", false)) and r["mood"] != "roulette" and social_act != "slam_point":
 		base_dyaw = float(r.get("remote_look_yaw", 0.0))
 		base_dpitch = -float(r.get("remote_look_pitch", -0.18))
-	if social_act == "coin_flip" and social_u >= 0.22 and social_u < 0.76:
-		# Release downward tabletop gaze so head/eyes physically tilt UP tracking the spinning coin in spotlight!
+	if social_act == "coin_flip" and (cid == "don-porky" or cid == "clucky") and social_u >= 0.22 and social_u < 0.76:
+		# Release downward tabletop gaze so Porky & Clucky visibly tilt UP tracking the coin (Foxy & Shiba stay dead-level!)
 		var track_arc := sin(clampf((social_u - 0.24) / 0.515, 0.0, 1.0) * PI)
 		base_dpitch = lerpf(base_dpitch, -0.06, track_arc)
 	var max_gaze_yaw := 0.68 if cid == "don-porky" else 0.86
@@ -7943,9 +8962,20 @@ func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 	if shock_w > 0.05:
 		jaw_rad = clampf(shock_w * 0.11 + jaw_w * 0.08, 0.0, 0.14)
 	elif social_act == "laugh":
-		var l_j_env := _trapezoid_beat(social_t, 0.20, 1.70, 0.60)
-		var l_j_burst := 0.5 + 0.5 * sin((social_t - 0.15) * 2.40 * TAU)
-		jaw_rad = clampf(lerpf(0.03, 0.15, l_j_burst) * l_j_env, 0.0, 0.155)
+		var l_j_env := _trapezoid_beat(social_t, 0.18, 1.72, 0.60)
+		match cid:
+			"don-porky":
+				var l_j_p := 0.5 + 0.5 * sin((social_t - 0.14) * 1.95 * TAU)
+				jaw_rad = clampf(lerpf(0.04, 0.165, l_j_p) * l_j_env, 0.0, 0.165)
+			"clucky":
+				var l_j_c := 0.5 + 0.5 * sin((social_t - 0.10) * 4.20 * TAU)
+				jaw_rad = clampf(lerpf(0.04, 0.16, l_j_c) * l_j_env, 0.0, 0.16)
+			"madame-foxy":
+				var l_j_f := 0.5 + 0.5 * sin((social_t - 0.16) * 2.60 * TAU)
+				jaw_rad = clampf(lerpf(0.02, 0.10, l_j_f) * l_j_env, 0.0, 0.105)
+			_:
+				var dry_j := _trapezoid_beat(social_u, 0.08, 0.34, 0.12)
+				jaw_rad = clampf(0.055 * dry_j, 0.0, 0.06)
 	else:
 		var talk_ripple_j := 0.68 + 0.32 * sin(elapsed * 21.0 + off)
 		var voice_jaw := clampf(v_cur * 0.16 * talk_ripple_j, 0.0, 0.16)
@@ -8308,6 +9338,15 @@ func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 			target_l = rest_wr_l_s + Vector3(0.05 * lean_el, 0.06 * lean_el + ch_bl * 0.028, -0.04 * lean_el)
 		elif r["mood"] == "roulette":
 			target_l = rest_wr_l_s + Vector3(0.03, 0.025 + 0.035 * temple_factor, 0.05)
+		elif social_act == "smoke" and cid == "clucky" and social_t >= 1.06 and social_t <= 3.50:
+			# Clucky raises left hand defensively in coughing panic while right hand fans smoke!
+			var ch_env_l := _trapezoid_beat(social_t - 1.06, 0.12, 1.94, 0.38)
+			target_l = rest_wr_l_s + Vector3(0.06 * ch_env_l, 0.17 * ch_env_l + absf(sin(social_t * 14.0)) * 0.03 * ch_env_l, 0.04 * ch_env_l)
+			l_def_blend = ch_env_l
+		elif social_act == "laugh" and cid == "don-porky":
+			var l_env_p := _trapezoid_beat(social_t, 0.18, 1.72, 0.60)
+			var b_l := 0.5 + 0.5 * sin((social_t - 0.14) * 1.95 * TAU)
+			target_l = rest_wr_l_s + Vector3(0.04 * l_env_p, 0.05 * b_l * l_env_p, -0.02 * l_env_p)
 
 		target_l.y = maxf(target_l.y, rim_min_s)
 		if not bool(r.get("wr_skel_init", false)):
@@ -8328,7 +9367,7 @@ func _tick_character(pid: String, r: Dictionary, dt: float) -> void:
 		_set_bone_euler(skel, bones, "ForeArm_L", sm_forearm_l + Vector3(sin(breath_phase - 0.35) * 0.005, 0.0, 0.0))
 		_set_bone_euler(skel, bones, "Hand_L", sm_hand_l)
 
-## AI 3rd-Person Social Emote Arm Choreography: Drink / "销魂" Smoke / Slam-Point / Coin-Flip!
+## AI 3rd-Person Social Emote Arm Choreography: Per-Character Bespoke Drink / Smoke / Slam-Point / Laugh / Coin-Flip!
 func _tick_ai_social_arm(pid: String, r: Dictionary, social_act: String, t: float, u: float, dt: float) -> void:
 	var skel: Skeleton3D = r["skel"]
 	var bones: Dictionary = r["bones"]
@@ -8349,7 +9388,6 @@ func _tick_ai_social_arm(pid: String, r: Dictionary, social_act: String, t: floa
 	var seated_palm_down := Basis(char_left_a, Vector3.UP, char_fwd_a).orthonormalized()
 
 	if social_act == "drink":
-		# Dramatic Chin-Up Gulp + Heavy Glass Slam onto Felt + Tipsy Sway (3.30s):
 		var glass_home_w: Vector3 = seat_glass_home.get(seat_i, SEATS[seat_i]["glass"])
 		var glass_local: Vector3 = skel.to_local(glass_home_w)
 		var grab_wr := Vector3(
@@ -8359,26 +9397,63 @@ func _tick_ai_social_arm(pid: String, r: Dictionary, social_act: String, t: floa
 		)
 
 		var glass_tilt := 0.0
+		var glass_swirl_roll := 0.0
 		var ik_blend := 1.0
-		if t < 0.55:
-			ik_blend = _smoothstep(0.0, 0.20, t)
-		elif t < 1.15:
-			var s_tilt := _ease_in_out_cubic((t - 0.55) / 0.60)
-			glass_tilt = 0.24 * s_tilt
-		elif t < 1.98:
-			var gulp_env := _trapezoid_beat(t - 1.15, 0.16, 0.50, 0.17)
-			glass_tilt = 0.24 + 0.56 * gulp_env
-		elif t < 2.34:
-			var s_dn := _ease_in_out_cubic((t - 1.98) / 0.36)
-			glass_tilt = 0.24 * (1.0 - s_dn)
-		else:
-			ik_blend = 1.0 - _smoothstep(2.70, 3.25, t)
+		match cid:
+			"don-porky":
+				if t < 0.48:
+					ik_blend = _smoothstep(0.0, 0.18, t)
+				elif t < 0.95:
+					glass_tilt = -0.10 * sin(clampf((t - 0.48) / 0.47, 0.0, 1.0) * PI)
+				elif t < 1.98:
+					var gulp_env := _trapezoid_beat(t - 0.95, 0.16, 0.64, 0.23)
+					glass_tilt = 0.22 + 0.72 * gulp_env
+				elif t < 2.34:
+					glass_tilt = 0.22 * (1.0 - _ease_in_out_cubic((t - 1.98) / 0.36))
+				else:
+					ik_blend = 1.0 - _smoothstep(2.74, 3.26, t)
+			"clucky":
+				if t < 0.40:
+					ik_blend = _smoothstep(0.0, 0.16, t)
+				elif t < 0.90:
+					glass_swirl_roll = sin(t * 32.0) * 0.07
+				elif t < 1.96:
+					var sip_env := _trapezoid_beat(t - 0.90, 0.10, 0.78, 0.18)
+					var micro := pow(maxf(0.0, sin((t - 0.90) * 3.0 * TAU)), 1.4)
+					glass_tilt = (0.20 + 0.44 * micro) * sip_env
+					glass_swirl_roll = sin(t * 34.0) * 0.08 * sip_env
+				elif t < 2.28:
+					glass_tilt = 0.14 * (1.0 - _ease_in_out_cubic((t - 1.96) / 0.32))
+				else:
+					ik_blend = 1.0 - _smoothstep(2.72, 3.26, t)
+			"madame-foxy":
+				if t < 0.46:
+					ik_blend = _smoothstep(0.0, 0.20, t)
+				elif t < 1.24:
+					glass_swirl_roll = cos((t - 0.46) * 2.1 * TAU) * 0.14 * _trapezoid_beat(t - 0.46, 0.14, 0.50, 0.14)
+				elif t < 1.75:
+					glass_tilt = 0.06
+				elif t < 2.58:
+					var sip_env := _trapezoid_beat(t - 1.75, 0.22, 0.38, 0.23)
+					glass_tilt = 0.10 + 0.36 * sip_env
+				else:
+					ik_blend = 1.0 - _smoothstep(2.84, 3.26, t)
+			_:
+				if t < 0.56:
+					ik_blend = _smoothstep(0.0, 0.22, t)
+				elif t < 1.88:
+					var gulp_env := _trapezoid_beat(t - 0.70, 0.22, 0.72, 0.24)
+					glass_tilt = 0.56 * gulp_env
+				elif t < 2.28:
+					glass_tilt = 0.12 * (1.0 - _ease_in_out_cubic((t - 1.88) / 0.40))
+				else:
+					ik_blend = 1.0 - _smoothstep(2.74, 3.26, t)
 
 		var char_fwd := root.global_transform.basis.z.normalized()
 		var char_right := root.global_transform.basis.x.normalized()
 		var glass_upright := Basis(char_right, Vector3.UP, char_fwd).orthonormalized()
 		var hand_grip_yaw := Basis(Vector3.UP, -0.68)
-		var tilt_world := Basis(char_right, -glass_tilt)
+		var tilt_world := Basis(char_right, -glass_tilt) * Basis(char_fwd, glass_swirl_roll)
 		var desired_glass_basis := (tilt_world * glass_upright * hand_grip_yaw).orthonormalized()
 
 		var p_piv_hand: Vector3 = DRINK_HAND_LOCAL_POS + (Vector3(-0.014, 0.014, 0.004) if cid == "don-porky" else Vector3.ZERO)
@@ -8388,33 +9463,129 @@ func _tick_ai_social_arm(pid: String, r: Dictionary, social_act: String, t: floa
 		var sip_wr := mouth_skel - (r_hand_skel * p_piv_hand) - (r_tilt_upright_skel * rim_in_upright)
 
 		var target_wr := rest_wr
-		if t < 0.55:
-			var s := _ease_in_out_cubic(t / 0.55)
-			target_wr = rest_wr.lerp(grab_wr, s) + Vector3(0.0, sin(s * PI) * 0.050, 0.0)
-		elif t < 1.15:
-			if not bool(r.get("social_holding_glass", false)):
-				_attach_seat_glass_to_rig(r)
-			var s := _ease_in_out_cubic((t - 0.55) / 0.60)
-			target_wr = grab_wr.lerp(sip_wr, s) + Vector3(-0.03 * sin(s * PI), 0.052 * sin(s * PI), 0.03 * sin(s * PI))
-		elif t < 1.98:
-			if not bool(r.get("social_holding_glass", false)):
-				_attach_seat_glass_to_rig(r)
-			target_wr = sip_wr
-		elif t < 2.34:
-			# Snappy heavy glass slam onto felt coaster!
-			if not bool(r.get("social_holding_glass", false)):
-				_attach_seat_glass_to_rig(r)
-			var s := pow(clampf((t - 1.98) / 0.36, 0.0, 1.0), 1.9)
-			target_wr = sip_wr.lerp(grab_wr + Vector3(0.0, -0.015, 0.0), s) + Vector3(-0.02 * sin(s * PI), 0.03 * sin(s * PI), 0.0)
-			if t >= 2.24 and not bool(r.get("social_ev1", false)):
-				r["social_ev1"] = true
-				screen_shake = maxf(screen_shake, 0.016)
-		else:
-			if bool(r.get("social_holding_glass", false)):
-				_restore_seat_glass(seat_i)
-				r["social_holding_glass"] = false
-			var s := _ease_in_out_cubic(clampf((t - 2.34) / 0.68, 0.0, 1.0))
-			target_wr = grab_wr.lerp(rest_wr, s) + Vector3(0.0, sin(s * PI) * 0.035, 0.0)
+		match cid:
+			"don-porky":
+				# Boisterous high toast thrust forward -> huge gulping chug -> heavy table slam!
+				var toast_wr := Vector3(-0.20, maxf(rim_min_y + 0.24, head_gpos.y - 0.06), clampf(0.56 - seat_z_off, 0.42, 0.62))
+				if t < 0.48:
+					var s := _ease_in_out_cubic(t / 0.48)
+					target_wr = rest_wr.lerp(grab_wr, s) + Vector3(0.0, sin(s * PI) * 0.050, 0.0)
+				elif t < 0.95:
+					if not bool(r.get("social_holding_glass", false)):
+						_attach_seat_glass_to_rig(r)
+					var s := _ease_out_back(clampf((t - 0.48) / 0.47, 0.0, 1.0), 1.15)
+					target_wr = grab_wr.lerp(toast_wr, clampf(s, 0.0, 1.06))
+				elif t < 1.98:
+					if not bool(r.get("social_holding_glass", false)):
+						_attach_seat_glass_to_rig(r)
+					var to_sip := _ease_in_out_cubic(clampf((t - 0.95) / 0.26, 0.0, 1.0))
+					target_wr = toast_wr.lerp(sip_wr, to_sip)
+				elif t < 2.34:
+					if not bool(r.get("social_holding_glass", false)):
+						_attach_seat_glass_to_rig(r)
+					var s := pow(clampf((t - 1.98) / 0.36, 0.0, 1.0), 2.2)
+					target_wr = sip_wr.lerp(grab_wr + Vector3(0.0, -0.015, 0.0), s)
+					if t >= 2.24 and not bool(r.get("social_ev1", false)):
+						r["social_ev1"] = true
+						screen_shake = maxf(screen_shake, 0.026)
+						trigger_table_jolt(0.42)
+						spawn_table_dust_puff(skel.global_transform * grab_wr, 0.85)
+				else:
+					if bool(r.get("social_holding_glass", false)):
+						_restore_seat_glass(seat_i)
+						r["social_holding_glass"] = false
+					var s := _ease_in_out_cubic(clampf((t - 2.34) / 0.70, 0.0, 1.0))
+					target_wr = grab_wr.lerp(rest_wr, s) + Vector3(0.0, sin(s * PI) * 0.040, 0.0)
+			"clucky":
+				# Nervous grab -> trembling hold during paranoid glances -> rapid trembling micro-sips -> hasty drop!
+				var nerv_wr := Vector3(-0.24, maxf(rim_min_y + 0.16, head_gpos.y - 0.18), clampf(0.45 - seat_z_off, 0.36, 0.54))
+				var tremor := Vector3(sin(t * 36.0), cos(t * 42.0), 0.0) * 0.012
+				if t < 0.40:
+					var s := _ease_in_out_cubic(t / 0.40)
+					target_wr = rest_wr.lerp(grab_wr, s) + Vector3(0.0, sin(s * PI) * 0.045, 0.0)
+				elif t < 0.90:
+					if not bool(r.get("social_holding_glass", false)):
+						_attach_seat_glass_to_rig(r)
+					var s := _ease_in_out_cubic(clampf((t - 0.40) / 0.28, 0.0, 1.0))
+					target_wr = grab_wr.lerp(nerv_wr, s) + tremor
+				elif t < 1.96:
+					if not bool(r.get("social_holding_glass", false)):
+						_attach_seat_glass_to_rig(r)
+					var micro := pow(maxf(0.0, sin((t - 0.90) * 3.0 * TAU)), 1.4)
+					target_wr = nerv_wr.lerp(sip_wr, 0.65 + 0.35 * micro) + tremor * 1.1
+				elif t < 2.28:
+					if not bool(r.get("social_holding_glass", false)):
+						_attach_seat_glass_to_rig(r)
+					var s := _ease_in_out_cubic((t - 1.96) / 0.32)
+					target_wr = sip_wr.lerp(grab_wr, s)
+					if t >= 2.20 and not bool(r.get("social_ev1", false)):
+						r["social_ev1"] = true
+						screen_shake = maxf(screen_shake, 0.012)
+				else:
+					if bool(r.get("social_holding_glass", false)):
+						_restore_seat_glass(seat_i)
+						r["social_holding_glass"] = false
+					var s := _ease_in_out_cubic(clampf((t - 2.28) / 0.68, 0.0, 1.0))
+					target_wr = grab_wr.lerp(rest_wr, s)
+			"madame-foxy":
+				# Slow hypnotic circular glass swirl -> poised elevated cheers -> delicate slow sip -> quiet set-down!
+				var swirl_wr := Vector3(-0.24, maxf(rim_min_y + 0.16, head_gpos.y - 0.17), clampf(0.46 - seat_z_off, 0.36, 0.56))
+				var cheers_wr := Vector3(-0.20, maxf(rim_min_y + 0.24, head_gpos.y - 0.09), clampf(0.54 - seat_z_off, 0.40, 0.60))
+				if t < 0.46:
+					var s := _ease_in_out_cubic(t / 0.46)
+					target_wr = rest_wr.lerp(grab_wr, s) + Vector3(0.0, sin(s * PI) * 0.04, 0.0)
+				elif t < 1.24:
+					if not bool(r.get("social_holding_glass", false)):
+						_attach_seat_glass_to_rig(r)
+					var s := _ease_in_out_cubic(clampf((t - 0.46) / 0.28, 0.0, 1.0))
+					var sw_ang := (t - 0.46) * 2.1 * TAU
+					var sw_env := _trapezoid_beat(t - 0.46, 0.14, 0.50, 0.14)
+					target_wr = grab_wr.lerp(swirl_wr, s) + Vector3(cos(sw_ang) * 0.045, sin(sw_ang) * 0.014, sin(sw_ang) * 0.036) * sw_env
+				elif t < 1.75:
+					if not bool(r.get("social_holding_glass", false)):
+						_attach_seat_glass_to_rig(r)
+					var s := _ease_in_out_cubic((t - 1.24) / 0.51)
+					target_wr = swirl_wr.lerp(cheers_wr, s)
+				elif t < 2.58:
+					if not bool(r.get("social_holding_glass", false)):
+						_attach_seat_glass_to_rig(r)
+					var sip_env := _trapezoid_beat(t - 1.75, 0.24, 0.34, 0.25)
+					target_wr = cheers_wr.lerp(sip_wr, sip_env)
+				elif t < 2.94:
+					if not bool(r.get("social_holding_glass", false)):
+						_attach_seat_glass_to_rig(r)
+					var s := _ease_in_out_cubic((t - 2.58) / 0.36)
+					target_wr = cheers_wr.lerp(grab_wr, s)
+				else:
+					if bool(r.get("social_holding_glass", false)):
+						_restore_seat_glass(seat_i)
+						r["social_holding_glass"] = false
+					var s := _ease_in_out_cubic(clampf((t - 2.94) / 0.36, 0.0, 1.0))
+					target_wr = grab_wr.lerp(rest_wr, s)
+			_:
+				# deadpan-shiba: Zero-enthusiasm straight lift -> flat single gulp -> dull heavy set-down!
+				if t < 0.56:
+					var s := _ease_in_out_cubic(t / 0.56)
+					target_wr = rest_wr.lerp(grab_wr, s) + Vector3(0.0, sin(s * PI) * 0.03, 0.0)
+				elif t < 1.88:
+					if not bool(r.get("social_holding_glass", false)):
+						_attach_seat_glass_to_rig(r)
+					var s := _ease_in_out_cubic(clampf((t - 0.56) / 0.36, 0.0, 1.0))
+					target_wr = grab_wr.lerp(sip_wr, s)
+				elif t < 2.28:
+					if not bool(r.get("social_holding_glass", false)):
+						_attach_seat_glass_to_rig(r)
+					var s := _ease_in_out_cubic((t - 1.88) / 0.40)
+					target_wr = sip_wr.lerp(grab_wr, s)
+					if t >= 2.20 and not bool(r.get("social_ev1", false)):
+						r["social_ev1"] = true
+						screen_shake = maxf(screen_shake, 0.012)
+				else:
+					if bool(r.get("social_holding_glass", false)):
+						_restore_seat_glass(seat_i)
+						r["social_holding_glass"] = false
+					var s := _ease_in_out_cubic(clampf((t - 2.28) / 0.68, 0.0, 1.0))
+					target_wr = grab_wr.lerp(rest_wr, s)
 
 		target_wr.y = maxf(target_wr.y, rim_min_y)
 		r["last_rw_skel"] = target_wr
@@ -8428,49 +9599,105 @@ func _tick_ai_social_arm(pid: String, r: Dictionary, social_act: String, t: floa
 			_cancel_ai_social(pid)
 
 	elif social_act == "smoke":
-		# THE VIRAL "销魂" 3RD-PERSON SMOKING (4.10s):
-		# Sensual drag -> +18 deg ecstatic hold -> 2 curling 3D O-rings + wispy tendrils -> suave ash-flick!
 		var cn: Props3D.LitCigarNode = r.get("cigar_node", null)
 		var flourish_wr := Vector3(
-			-0.40 if cid == "don-porky" else -0.34,
-			maxf(rim_min_y + 0.10, head_gpos.y - 0.10),
-			0.40 - seat_z_off
+			-0.44 if cid == "don-porky" else (-0.36 if cid == "madame-foxy" else -0.34),
+			maxf(rim_min_y + 0.12, head_gpos.y - (0.08 if cid == "madame-foxy" else 0.12)),
+			clampf(0.42 - seat_z_off, 0.34, 0.50)
 		)
 		var ik_blend := 1.0
 		var drag_glow := 0.20
 		var flourish_f := 0.0
 		var ash_flick := 0.0
+		var fan_wave := 0.0
 
-		if t < 0.65:
-			ik_blend = _smoothstep(0.0, 0.22, t)
-			drag_glow = lerpf(0.20, 0.55, _ease_in_out_cubic(t / 0.65))
-		elif t < 1.50:
-			var drag_env := _trapezoid_beat(t - 0.65, 0.18, 0.48, 0.19)
-			drag_glow = lerpf(0.55, 1.0, drag_env)
-		elif t < 2.05:
-			var s_fl := _ease_in_out_cubic((t - 1.50) / 0.55)
-			flourish_f = s_fl
-			drag_glow = lerpf(0.92, 0.38, s_fl)
-		elif t < 3.25:
-			var hold_s := _ease_in_out_cubic((t - 2.05) / 1.20)
-			flourish_f = 1.0
-			drag_glow = lerpf(0.38, 0.24, hold_s)
-		elif t < 3.60:
-			flourish_f = 1.0
-			ash_flick = sin(((t - 3.25) / 0.35) * PI)
-			drag_glow = 0.22
-			if t >= 3.38 and not bool(r.get("social_ev3", false)):
-				r["social_ev3"] = true
-				if cn != null:
-					cn.trigger_ash_flick()
-		else:
-			var s_end := _ease_in_out_cubic((t - 3.60) / 0.50)
-			flourish_f = 1.0 - s_end
-			ik_blend = 1.0 - _smoothstep(3.78, 4.10, t)
-			drag_glow = lerpf(0.22, 0.05, s_end)
+		match cid:
+			"don-porky":
+				if t < 0.55:
+					ik_blend = _smoothstep(0.0, 0.20, t)
+					drag_glow = lerpf(0.22, 0.62, _ease_in_out_cubic(t / 0.55))
+				elif t < 1.48:
+					drag_glow = lerpf(0.62, 1.0, _trapezoid_beat(t - 0.55, 0.14, 0.62, 0.17))
+				elif t < 2.04:
+					flourish_f = _ease_in_out_cubic((t - 1.48) / 0.56)
+					drag_glow = lerpf(0.96, 0.44, flourish_f)
+				elif t < 3.30:
+					flourish_f = 1.0
+					drag_glow = lerpf(0.44, 0.24, (t - 2.04) / 1.26)
+				elif t < 3.65:
+					flourish_f = 1.0
+					ash_flick = sin(((t - 3.30) / 0.35) * PI)
+					if t >= 3.42 and not bool(r.get("social_ev3", false)):
+						r["social_ev3"] = true
+						if cn != null:
+							cn.trigger_ash_flick()
+				else:
+					flourish_f = 1.0 - _ease_in_out_cubic((t - 3.65) / 0.45)
+					ik_blend = 1.0 - _smoothstep(3.80, 4.10, t)
+			"clucky":
+				# Clumsy hasty puff -> IMMEDIATELY CHOKES & WAVES RIGHT HAND/CIGAR WILDLY IN FRONT OF FACE!
+				if t < 0.42:
+					ik_blend = _smoothstep(0.0, 0.16, t)
+					drag_glow = lerpf(0.20, 0.65, t / 0.42)
+				elif t < 1.06:
+					drag_glow = lerpf(0.65, 0.96, _trapezoid_beat(t - 0.42, 0.08, 0.42, 0.14))
+				elif t < 3.50:
+					flourish_f = 1.0
+					var ch_env := _trapezoid_beat(t - 1.06, 0.08, 1.98, 0.38)
+					fan_wave = sin((t - 1.06) * 5.0 * TAU) * ch_env
+					drag_glow = lerpf(0.60, 0.22, clampf((t - 1.06) / 2.44, 0.0, 1.0))
+				else:
+					flourish_f = 1.0 - _ease_in_out_cubic((t - 3.50) / 0.60)
+					ik_blend = 1.0 - _smoothstep(3.75, 4.10, t)
+			"madame-foxy":
+				if t < 0.62:
+					ik_blend = _smoothstep(0.0, 0.22, t)
+					drag_glow = lerpf(0.18, 0.50, _ease_in_out_cubic(t / 0.62))
+				elif t < 1.52:
+					drag_glow = lerpf(0.50, 0.84, _trapezoid_beat(t - 0.62, 0.18, 0.56, 0.16))
+				elif t < 2.08:
+					flourish_f = _ease_in_out_cubic((t - 1.52) / 0.56)
+					drag_glow = lerpf(0.78, 0.34, flourish_f)
+				elif t < 3.35:
+					flourish_f = 1.0
+					drag_glow = lerpf(0.34, 0.22, (t - 2.08) / 1.27)
+				elif t < 3.68:
+					flourish_f = 1.0
+					ash_flick = sin(((t - 3.35) / 0.33) * PI) * 0.65
+					if t >= 3.48 and not bool(r.get("social_ev3", false)):
+						r["social_ev3"] = true
+						if cn != null:
+							cn.trigger_ash_flick()
+				else:
+					flourish_f = 1.0 - _ease_in_out_cubic((t - 3.68) / 0.42)
+					ik_blend = 1.0 - _smoothstep(3.82, 4.10, t)
+			_:
+				# deadpan-shiba: tired drag -> low flat unbothered hold -> slow indifferent ash tap
+				flourish_wr = Vector3(-0.34, maxf(rim_min_y + 0.08, head_gpos.y - 0.22), clampf(0.40 - seat_z_off, 0.34, 0.48))
+				if t < 0.65:
+					ik_blend = _smoothstep(0.0, 0.24, t)
+					drag_glow = lerpf(0.16, 0.44, _ease_in_out_cubic(t / 0.65))
+				elif t < 1.56:
+					drag_glow = lerpf(0.44, 0.72, _trapezoid_beat(t - 0.65, 0.20, 0.52, 0.19))
+				elif t < 2.08:
+					flourish_f = _ease_in_out_cubic((t - 1.56) / 0.52)
+					drag_glow = lerpf(0.68, 0.26, flourish_f)
+				elif t < 3.22:
+					flourish_f = 1.0
+					drag_glow = lerpf(0.26, 0.18, (t - 2.08) / 1.14)
+				elif t < 3.66:
+					flourish_f = 1.0
+					ash_flick = sin(((t - 3.22) / 0.44) * PI) * 0.55
+					if t >= 3.42 and not bool(r.get("social_ev3", false)):
+						r["social_ev3"] = true
+						if cn != null:
+							cn.trigger_ash_flick()
+				else:
+					flourish_f = 1.0 - _ease_in_out_cubic((t - 3.66) / 0.44)
+					ik_blend = 1.0 - _smoothstep(3.82, 4.10, t)
 
 		var drag_dir := (root.global_transform.basis.z * 0.90 - root.global_transform.basis.x * 0.36 + Vector3(0.0, 0.06, 0.0)).normalized()
-		var flour_dir := (root.global_transform.basis.z * 0.72 - root.global_transform.basis.x * 0.48 + Vector3(0.0, 0.46 - ash_flick * 0.38, 0.0)).normalized()
+		var flour_dir := (root.global_transform.basis.z * 0.72 - root.global_transform.basis.x * (0.48 - fan_wave * 0.45) + Vector3(0.0, 0.46 - ash_flick * 0.38, 0.0)).normalized()
 		var cig_dir := drag_dir.lerp(flour_dir, flourish_f).normalized()
 		var r_v := Vector3.UP.cross(cig_dir).normalized()
 		if r_v.length_squared() < 0.001:
@@ -8485,36 +9712,75 @@ func _tick_ai_social_arm(pid: String, r: Dictionary, social_act: String, t: floa
 		var drag_wr := mouth_skel - (r_hand_cig_skel * p_cig_hand) - (r_cig_skel * filter_in_pivot)
 
 		var target_wr := rest_wr
-		if t < 0.65:
-			var s := _ease_in_out_cubic(t / 0.65)
-			target_wr = rest_wr.lerp(drag_wr, s) + Vector3(-0.03 * sin(s * PI), 0.035 * sin(s * PI), 0.0)
-		elif t < 1.50:
-			target_wr = drag_wr
-		elif t < 2.05:
-			var s := _ease_in_out_cubic((t - 1.50) / 0.55)
-			target_wr = drag_wr.lerp(flourish_wr, s) + Vector3(-0.02 * sin(s * PI), 0.036 * sin(s * PI), 0.0)
-		elif t < 3.25:
-			var hold_s := _ease_in_out_cubic((t - 2.05) / 1.20)
-			target_wr = flourish_wr + Vector3(0.0, -0.010 * hold_s, 0.0)
-			# Exhale 2 curling 3D O-ring smoke rings + wispy FBM tendrils toward their look direction!
-			var mouth_world := skel.global_transform * mouth_skel
-			var look_off_yaw := clampf(float(r.get("social_target_yaw", 0.0)) + (float(r.get("remote_look_yaw", 0.0)) if bool(r.get("remote_look_active", false)) else 0.0), -0.85, 0.85)
-			var exhale_fwd := (Basis(Vector3.UP, look_off_yaw) * root.global_transform.basis.z).normalized()
-			if t >= 2.12 and not bool(r.get("social_puff1", false)):
-				r["social_puff1"] = true
-				var ring_dir1 := (exhale_fwd + Vector3(0.0, 0.16, 0.0)).normalized()
-				spawn_smoke_ring(mouth_world + exhale_fwd * 0.06, ring_dir1, false, 1.0)
-				spawn_smoke_puff(mouth_world + exhale_fwd * 0.03, ring_dir1, false)
-			if t >= 2.54 and not bool(r.get("social_puff2", false)):
-				r["social_puff2"] = true
-				var ring_dir2 := (exhale_fwd + root.global_transform.basis.x * 0.08 + Vector3(0.0, 0.22, 0.0)).normalized()
-				spawn_smoke_ring(mouth_world + exhale_fwd * 0.07, ring_dir2, false, 1.18)
-				spawn_smoke_puff(mouth_world + exhale_fwd * 0.04, ring_dir2, false)
-		elif t < 3.60:
-			target_wr = flourish_wr + Vector3(-0.025 * ash_flick, -0.045 * ash_flick, 0.02 * ash_flick)
+		var mouth_world := skel.global_transform * mouth_skel
+		var look_off_yaw := clampf(float(r.get("social_target_yaw", 0.0)) + (float(r.get("remote_look_yaw", 0.0)) if bool(r.get("remote_look_active", false)) else 0.0), -0.85, 0.85)
+		var exhale_fwd := (Basis(Vector3.UP, look_off_yaw) * root.global_transform.basis.z).normalized()
+
+		if cid == "clucky":
+			# Wild smoke-fanning right hand strictly clear of beak & chest (z >= 0.45 - seat_z_off)!
+			var fan_base := Vector3(-0.22, maxf(rim_min_y + 0.24, head_gpos.y - 0.06), maxf(rest_wr.z + 0.08, 0.45 - seat_z_off))
+			if t < 0.42:
+				target_wr = rest_wr.lerp(drag_wr, _ease_in_out_cubic(t / 0.42))
+			elif t < 1.06:
+				target_wr = drag_wr + Vector3(sin(t * 30.0) * 0.008, 0.0, 0.0)
+			elif t < 3.50:
+				var move_s := _ease_in_out_cubic(clampf((t - 1.06) / 0.16, 0.0, 1.0))
+				target_wr = drag_wr.lerp(fan_base, move_s) + Vector3(fan_wave * 0.16, absf(fan_wave) * 0.035, 0.02 * absf(fan_wave))
+				# 2 sputtering cough smoke puffs (NO suave O-rings!)
+				if t >= 1.22 and not bool(r.get("social_puff1", false)):
+					r["social_puff1"] = true
+					spawn_smoke_puff(mouth_world + exhale_fwd * 0.04, (exhale_fwd + root.global_transform.basis.x * 0.22 + Vector3(0.0, 0.08, 0.0)).normalized(), false)
+				if t >= 1.72 and not bool(r.get("social_puff2", false)):
+					r["social_puff2"] = true
+					spawn_smoke_puff(mouth_world + exhale_fwd * 0.04, (exhale_fwd - root.global_transform.basis.x * 0.22 + Vector3(0.0, 0.12, 0.0)).normalized(), false)
+			else:
+				target_wr = fan_base.lerp(rest_wr, _ease_in_out_cubic((t - 3.50) / 0.60))
 		else:
-			var s := _ease_in_out_cubic((t - 3.60) / 0.50)
-			target_wr = flourish_wr.lerp(rest_wr, s) + Vector3(0.0, sin(s * PI) * 0.028, 0.0)
+			var t_lift := 0.55 if cid == "don-porky" else (0.62 if cid == "madame-foxy" else 0.65)
+			var t_drag := 1.48 if cid == "don-porky" else (1.52 if cid == "madame-foxy" else 1.56)
+			var t_fl := 2.04 if cid == "don-porky" else 2.08
+			var t_ash := 3.30 if cid == "don-porky" else (3.35 if cid == "madame-foxy" else 3.22)
+			var t_ash_end := 3.65 if cid == "don-porky" else (3.68 if cid == "madame-foxy" else 3.66)
+			if t < t_lift:
+				var s := _ease_in_out_cubic(t / t_lift)
+				target_wr = rest_wr.lerp(drag_wr, s) + Vector3(-0.03 * sin(s * PI), 0.035 * sin(s * PI), 0.0)
+			elif t < t_drag:
+				target_wr = drag_wr
+			elif t < t_fl:
+				var s := _ease_in_out_cubic((t - t_drag) / maxf(0.1, t_fl - t_drag))
+				target_wr = drag_wr.lerp(flourish_wr, s) + Vector3(-0.02 * sin(s * PI), 0.035 * sin(s * PI), 0.0)
+			elif t < t_ash:
+				var hold_s := _ease_in_out_cubic((t - t_fl) / maxf(0.1, t_ash - t_fl))
+				target_wr = flourish_wr + Vector3(0.0, -0.010 * hold_s, 0.0)
+				if cid == "don-porky":
+					# 2 BIG bold proud smoke rings!
+					if t >= 2.12 and not bool(r.get("social_puff1", false)):
+						r["social_puff1"] = true
+						var rd1 := (exhale_fwd + Vector3(0.0, 0.16, 0.0)).normalized()
+						spawn_smoke_ring(mouth_world + exhale_fwd * 0.06, rd1, false, 1.24)
+						spawn_smoke_puff(mouth_world + exhale_fwd * 0.03, rd1, false)
+					if t >= 2.62 and not bool(r.get("social_puff2", false)):
+						r["social_puff2"] = true
+						var rd2 := (exhale_fwd + root.global_transform.basis.x * 0.08 + Vector3(0.0, 0.22, 0.0)).normalized()
+						spawn_smoke_ring(mouth_world + exhale_fwd * 0.07, rd2, false, 1.38)
+				elif cid == "madame-foxy":
+					# 1 smooth deliberate smoke ring exhaled SIDEWAYS matching her 3/4 head turn!
+					if t >= 2.16 and not bool(r.get("social_puff1", false)):
+						r["social_puff1"] = true
+						var side_exhale := (Basis(Vector3.UP, 0.56) * root.global_transform.basis.z + Vector3(0.0, 0.14, 0.0)).normalized()
+						spawn_smoke_ring(mouth_world + side_exhale * 0.06, side_exhale, false, 1.08)
+						spawn_smoke_puff(mouth_world + side_exhale * 0.03, side_exhale, false)
+				else:
+					# deadpan-shiba: 1 single low flat drift puff straight ahead (NO O-rings!)
+					if t >= 2.18 and not bool(r.get("social_puff1", false)):
+						r["social_puff1"] = true
+						var flat_exhale := (exhale_fwd + Vector3(0.0, 0.02, 0.0)).normalized()
+						spawn_smoke_puff(mouth_world + exhale_fwd * 0.04, flat_exhale, false)
+			elif t < t_ash_end:
+				target_wr = flourish_wr + Vector3(-0.022 * ash_flick, -0.042 * ash_flick, 0.018 * ash_flick)
+			else:
+				var s := _ease_in_out_cubic(clampf((t - t_ash_end) / maxf(0.1, 4.10 - t_ash_end), 0.0, 1.0))
+				target_wr = flourish_wr.lerp(rest_wr, s) + Vector3(0.0, sin(s * PI) * 0.025, 0.0)
 
 		if cn != null:
 			cn.visible = true
@@ -8534,74 +9800,162 @@ func _tick_ai_social_arm(pid: String, r: Dictionary, social_act: String, t: floa
 			_cancel_ai_social(pid)
 
 	elif social_act == "slam_point":
-		# Upgraded 3rd-person [3] 拍桌指人 (2.25s):
-		# Beat 1 (0.00-0.20): Right arm lifts decisively +0.24m above table rim
-		# Beat 2 (0.20-0.34): Heavy SLAM onto felt (felt dust puff + camera shake)
-		# Beat 3 (0.34-0.82): Right arm thrusts UP & FORWARD at shoulder/chest height pointing laser-straight toward target_yaw + 2 crisp accusatory jab pulses (0.48, 0.66)!
-		# Beat 4 (0.82-1.00): Smooth return to calm seated idle
 		var clamped_yaw := clampf(float(r.get("social_target_yaw", 0.0)), -0.82, 0.82)
-		var point_dir_local := Vector3(sin(clamped_yaw), 0.0, cos(clamped_yaw)).normalized()
+		var eff_point_yaw := clamped_yaw
 		var slam_wr := Vector3(clampf(rest_wr.x + 0.02, -0.34, -0.10), rim_min_y, clampf(rest_wr.z + 0.08, 0.30, 0.50))
-		var raise_wr := slam_wr + Vector3(0.0, 0.24, -0.02)
-		var point_wr := Vector3(
-			clampf(point_dir_local.x * 0.46 - 0.10, -0.44, 0.34),
-			maxf(rim_min_y + 0.24, head_gpos.y - 0.14),
-			clampf(point_dir_local.z * 0.64 - seat_z_off, 0.38, 0.66)
-		)
 		var target_wr := rest_wr
 		var ik_blend := 1.0
-		var use_point_aim := false
 		var cur_pole := Vector3(-0.70, -0.58, 0.22)
+		var point_slerp := 0.0
 
-		if u < 0.20:
-			var s := _ease_in_out_cubic(u / 0.20)
-			ik_blend = _smoothstep(0.0, 0.08, u)
-			target_wr = rest_wr.lerp(raise_wr, s)
-		elif u < 0.34:
-			var slam_s := pow(clampf((u - 0.20) / 0.075, 0.0, 1.0), 2.1)
-			var settle_u := clampf((u - 0.275) / 0.065, 0.0, 1.0)
-			target_wr = raise_wr.lerp(slam_wr, slam_s) + Vector3(0.0, sin(settle_u * PI) * 0.012, 0.0)
-			if u >= 0.245 and not bool(r.get("social_ev1", false)):
-				r["social_ev1"] = true
-				screen_shake = maxf(screen_shake, 0.026)
-				trigger_table_jolt(0.42)
-				_impulse_lamp_sway(0.09, 0.04)
-				var impact_w := skel.global_transform * slam_wr
-				spawn_table_dust_puff(impact_w, 1.05)
-		elif u < 0.82:
-			use_point_aim = true
-			cur_pole = Vector3(-0.50, -0.80, 0.20)
-			var snap_u := clampf((u - 0.34) / 0.11, 0.0, 1.0)
-			var s := _ease_out_back(snap_u, 1.08)
-			var jab1 := exp(-pow((u - 0.48) / 0.040, 2.0))
-			var jab2 := exp(-pow((u - 0.66) / 0.040, 2.0))
-			var jab := jab1 + jab2
-			var jab_off := Vector3(point_dir_local.x * 0.068 * jab, -0.022 * jab, point_dir_local.z * 0.068 * jab)
-			target_wr = slam_wr.lerp(point_wr, clampf(s, 0.0, 1.05)) + jab_off
-		else:
-			use_point_aim = true
-			cur_pole = Vector3(-0.58, -0.70, 0.22)
-			var s := _ease_in_out_cubic((u - 0.82) / 0.18)
-			ik_blend = 1.0 - _smoothstep(0.88, 1.0, u)
-			target_wr = point_wr.lerp(rest_wr, s)
+		match cid:
+			"don-porky":
+				# Heavy DOUBLE-BEAT fist slam -> wide sweeping mafia boss finger point across the table!
+				var raise_wr := slam_wr + Vector3(0.0, 0.25, -0.02)
+				var mid_raise := slam_wr + Vector3(0.0, 0.17, -0.01)
+				if u < 0.12:
+					ik_blend = _smoothstep(0.0, 0.06, u)
+					target_wr = rest_wr.lerp(raise_wr, _ease_in_out_cubic(u / 0.12))
+				elif u < 0.24:
+					var sl := pow(clampf((u - 0.12) / 0.055, 0.0, 1.0), 2.2)
+					var up := _ease_in_out_cubic(clampf((u - 0.175) / 0.065, 0.0, 1.0))
+					target_wr = raise_wr.lerp(slam_wr, sl).lerp(mid_raise, up)
+					if u >= 0.16 and not bool(r.get("social_ev1", false)):
+						r["social_ev1"] = true
+						screen_shake = maxf(screen_shake, 0.022)
+						trigger_table_jolt(0.36)
+						spawn_table_dust_puff(skel.global_transform * slam_wr, 0.90)
+				elif u < 0.40:
+					var sl2 := pow(clampf((u - 0.24) / 0.065, 0.0, 1.0), 2.3)
+					target_wr = mid_raise.lerp(slam_wr, sl2)
+					if u >= 0.29 and not bool(r.get("social_ev2", false)):
+						r["social_ev2"] = true
+						screen_shake = maxf(screen_shake, 0.032)
+						trigger_table_jolt(0.54)
+						_impulse_lamp_sway(0.11, 0.05)
+						spawn_table_dust_puff(skel.global_transform * slam_wr, 1.25)
+				elif u < 0.84:
+					cur_pole = Vector3(-0.52, -0.78, 0.20)
+					var sw_u := clampf((u - 0.40) / 0.44, 0.0, 1.0)
+					var sweep := sin(sw_u * PI * 1.35 - 0.55)
+					eff_point_yaw = clampf(clamped_yaw + sweep * 0.48, -0.82, 0.82)
+					var pdir_l := Vector3(sin(eff_point_yaw), 0.0, cos(eff_point_yaw)).normalized()
+					var point_wr := Vector3(
+						clampf(pdir_l.x * 0.48 - 0.10, -0.46, 0.36),
+						maxf(rim_min_y + 0.24, head_gpos.y - 0.14),
+						clampf(pdir_l.z * 0.64 - seat_z_off, 0.38, 0.66)
+					)
+					target_wr = slam_wr.lerp(point_wr, _ease_out_back(clampf(sw_u * 4.0, 0.0, 1.0), 1.05))
+					point_slerp = _smoothstep(0.38, 0.46, u)
+				else:
+					cur_pole = Vector3(-0.58, -0.70, 0.22)
+					var pdir_l := Vector3(sin(clamped_yaw), 0.0, cos(clamped_yaw)).normalized()
+					var point_wr := Vector3(clampf(pdir_l.x * 0.44 - 0.10, -0.44, 0.34), maxf(rim_min_y + 0.24, head_gpos.y - 0.14), clampf(pdir_l.z * 0.62 - seat_z_off, 0.38, 0.64))
+					target_wr = point_wr.lerp(rest_wr, _ease_in_out_cubic((u - 0.84) / 0.16))
+					ik_blend = 1.0 - _smoothstep(0.88, 1.0, u)
+					point_slerp = 1.0 - _smoothstep(0.84, 0.98, u)
+			"clucky":
+				# Quick frantic mini-slap -> rapid 4-beat frantic jabbing finger pokes!
+				var pdir_l := Vector3(sin(clamped_yaw), 0.0, cos(clamped_yaw)).normalized()
+				var point_wr := Vector3(
+					clampf(pdir_l.x * 0.44 - 0.08, -0.42, 0.34),
+					maxf(rim_min_y + 0.24, head_gpos.y - 0.12),
+					clampf(pdir_l.z * 0.62 - seat_z_off, 0.38, 0.65)
+				)
+				if u < 0.20:
+					ik_blend = _smoothstep(0.0, 0.06, u)
+					var sl := pow(clampf(u / 0.14, 0.0, 1.0), 1.9)
+					target_wr = (rest_wr + Vector3(0.0, 0.14, 0.0)).lerp(slam_wr, sl)
+					if u >= 0.14 and not bool(r.get("social_ev1", false)):
+						r["social_ev1"] = true
+						screen_shake = maxf(screen_shake, 0.016)
+						spawn_table_dust_puff(skel.global_transform * slam_wr, 0.65)
+				elif u < 0.84:
+					cur_pole = Vector3(-0.50, -0.80, 0.20)
+					var jab := (
+						exp(-pow((u - 0.30) / 0.028, 2.0))
+						+ exp(-pow((u - 0.44) / 0.028, 2.0))
+						+ exp(-pow((u - 0.58) / 0.028, 2.0))
+						+ exp(-pow((u - 0.72) / 0.028, 2.0))
+					)
+					var snap := clampf((u - 0.20) / 0.08, 0.0, 1.0)
+					target_wr = slam_wr.lerp(point_wr, snap) + Vector3(pdir_l.x * 0.085 * jab, -0.028 * jab, pdir_l.z * 0.085 * jab)
+					point_slerp = _smoothstep(0.18, 0.26, u)
+				else:
+					target_wr = point_wr.lerp(rest_wr, _ease_in_out_cubic((u - 0.84) / 0.16))
+					ik_blend = 1.0 - _smoothstep(0.88, 1.0, u)
+					point_slerp = 1.0 - _smoothstep(0.84, 0.98, u)
+			"madame-foxy":
+				# NO brute fist smash — crisp 2-tap delicate knuckle/finger rap -> slow poised accusing finger extend!
+				var pdir_l := Vector3(sin(clamped_yaw), 0.0, cos(clamped_yaw)).normalized()
+				var tap_hover := slam_wr + Vector3(0.0, 0.068, 0.02)
+				var point_wr := Vector3(
+					clampf(pdir_l.x * 0.42 - 0.10, -0.42, 0.32),
+					maxf(rim_min_y + 0.22, head_gpos.y - 0.15),
+					clampf(pdir_l.z * 0.60 - seat_z_off, 0.38, 0.62)
+				)
+				if u < 0.34:
+					ik_blend = _smoothstep(0.0, 0.08, u)
+					var rise := _ease_in_out_cubic(clampf(u / 0.10, 0.0, 1.0))
+					var tap := exp(-pow((u - 0.16) / 0.026, 2.0)) + exp(-pow((u - 0.28) / 0.026, 2.0))
+					target_wr = rest_wr.lerp(tap_hover, rise) + Vector3(0.0, -0.064 * tap, 0.0)
+					if u >= 0.16 and not bool(r.get("social_ev1", false)):
+						r["social_ev1"] = true
+						spawn_table_dust_puff(skel.global_transform * slam_wr, 0.35)
+				elif u < 0.84:
+					cur_pole = Vector3(-0.56, -0.74, 0.22)
+					var ext_s := _ease_in_out_cubic(clampf((u - 0.34) / 0.22, 0.0, 1.0))
+					var press := exp(-pow((u - 0.64) / 0.08, 2.0))
+					target_wr = tap_hover.lerp(point_wr, ext_s) + Vector3(pdir_l.x * 0.028 * press, 0.0, pdir_l.z * 0.028 * press)
+					point_slerp = _smoothstep(0.32, 0.46, u)
+				else:
+					target_wr = point_wr.lerp(rest_wr, _ease_in_out_cubic((u - 0.84) / 0.16))
+					ik_blend = 1.0 - _smoothstep(0.88, 1.0, u)
+					point_slerp = 1.0 - _smoothstep(0.84, 0.98, u)
+			_:
+				# deadpan-shiba: Single heavy decisive detective palm plant -> ROCK-STEADY MOTIONLESS accusing point!
+				var pdir_l := Vector3(sin(clamped_yaw), 0.0, cos(clamped_yaw)).normalized()
+				var raise_wr := slam_wr + Vector3(0.0, 0.14, 0.0)
+				var point_wr := Vector3(
+					clampf(pdir_l.x * 0.44 - 0.10, -0.44, 0.32),
+					maxf(rim_min_y + 0.21, head_gpos.y - 0.16),
+					clampf(pdir_l.z * 0.62 - seat_z_off, 0.38, 0.64)
+				)
+				if u < 0.16:
+					ik_blend = _smoothstep(0.0, 0.08, u)
+					target_wr = rest_wr.lerp(raise_wr, _ease_in_out_cubic(u / 0.16))
+				elif u < 0.34:
+					var sl := pow(clampf((u - 0.16) / 0.075, 0.0, 1.0), 2.3)
+					target_wr = raise_wr.lerp(slam_wr, sl)
+					if u >= 0.22 and not bool(r.get("social_ev1", false)):
+						r["social_ev1"] = true
+						screen_shake = maxf(screen_shake, 0.024)
+						trigger_table_jolt(0.45)
+						spawn_table_dust_puff(skel.global_transform * slam_wr, 0.95)
+				elif u < 0.84:
+					# 100% ice-cold motionless point (ZERO jabbing!)
+					cur_pole = Vector3(-0.54, -0.76, 0.20)
+					var s := _ease_in_out_cubic(clampf((u - 0.34) / 0.14, 0.0, 1.0))
+					target_wr = slam_wr.lerp(point_wr, s)
+					point_slerp = _smoothstep(0.32, 0.44, u)
+				else:
+					target_wr = point_wr.lerp(rest_wr, _ease_in_out_cubic((u - 0.84) / 0.16))
+					ik_blend = 1.0 - _smoothstep(0.88, 1.0, u)
+					point_slerp = 1.0 - _smoothstep(0.84, 0.98, u)
 
-		target_wr.y = maxf(target_wr.y, rim_min_y - 0.004)
+		target_wr.y = maxf(target_wr.y, rim_min_y)
 		r["last_rw_skel"] = target_wr
 		_solve_right_arm_ik(skel, bones, target_wr, 1.0 if has_legs else ik_blend, cur_pole)
 
 		var char_fwd := root.global_transform.basis.z.normalized()
 		var char_right := root.global_transform.basis.x.normalized()
 		var palm_down_basis := Basis(char_right, Vector3.UP, char_fwd).orthonormalized()
-		var pdir_w := (Basis(Vector3.UP, clamped_yaw) * char_fwd + Vector3(0.0, -0.04, 0.0)).normalized()
+		var pdir_w := (Basis(Vector3.UP, eff_point_yaw) * char_fwd + Vector3(0.0, -0.04, 0.0)).normalized()
 		var pr := Vector3.UP.cross(pdir_w).normalized()
 		if pr.length_squared() < 0.001:
 			pr = char_right
 		var pu := pdir_w.cross(pr).normalized()
 		var desired_point_basis := Basis(pr, pu, pdir_w).orthonormalized()
-		# Smooth quaternion slerp from palm-down -> pointing across u=0.32..0.42 & back on exit (ZERO 90-deg snap!)
-		var point_slerp := _smoothstep(0.32, 0.42, u) * (1.0 - _smoothstep(0.84, 0.98, u))
-		if not use_point_aim and u < 0.32:
-			point_slerp = 0.0
 		_aim_hand_bone_blend_bases(
 			skel,
 			bones,
@@ -8618,106 +9972,248 @@ func _tick_ai_social_arm(pid: String, r: Dictionary, social_act: String, t: floa
 			_cancel_ai_social(pid)
 
 	elif social_act == "laugh":
-		# Upgraded 3rd-person [4] 狂笑嘲讽 (2.50s):
-		# Right hand visibly slaps the table rim rhythmically on each laugh burst (ZERO awkward hovering hands!)
 		var slap_base := Vector3(clampf(rest_wr.x + 0.02, -0.34, -0.10), rim_min_y + 0.002, clampf(rest_wr.z + 0.07, 0.30, 0.50))
-		var lift_base := slap_base + Vector3(-0.02, 0.165, -0.03)
-		var l_env := _trapezoid_beat(t, 0.18, 1.72, 0.60)
-		# Sync hand-slap valleys with the 4 rhythmic laugh bursts!
-		var lift_wave := pow(maxf(0.0, sin((t - 0.15) * 2.40 * TAU)), 1.25)
-		var target_wr := slap_base.lerp(lift_base, lift_wave * l_env)
+		var target_wr := rest_wr
 		var ik_blend := _smoothstep(0.0, 0.10, u) * (1.0 - _smoothstep(0.88, 1.0, u))
-		if u < 0.12:
-			target_wr = rest_wr.lerp(target_wr, _ease_in_out_cubic(u / 0.12))
-		elif u > 0.86:
-			target_wr = target_wr.lerp(rest_wr, _ease_in_out_cubic((u - 0.86) / 0.14))
+		var char_fwd := root.global_transform.basis.z.normalized()
+		var char_right := root.global_transform.basis.x.normalized()
+		var hand_basis := seated_palm_down
+		var use_point_hand := false
 
-		if u >= 0.27 and not bool(r.get("social_ev1", false)):
-			r["social_ev1"] = true
-			spawn_table_dust_puff(skel.global_transform * slap_base, 0.60)
+		match cid:
+			"don-porky":
+				# Hearty heavy table slaps (big lift +0.21m -> heavy thumps synced to 1.95 Hz guffaw!)
+				var lift_base := slap_base + Vector3(-0.02, 0.21, -0.03)
+				var l_env := _trapezoid_beat(t, 0.16, 1.74, 0.60)
+				var lift_wave := pow(maxf(0.0, sin((t - 0.14) * 1.95 * TAU)), 1.2)
+				target_wr = slap_base.lerp(lift_base, lift_wave * l_env)
+				if u < 0.12:
+					target_wr = rest_wr.lerp(target_wr, _ease_in_out_cubic(u / 0.12))
+				elif u > 0.86:
+					target_wr = target_wr.lerp(rest_wr, _ease_in_out_cubic((u - 0.86) / 0.14))
+				if u >= 0.26 and not bool(r.get("social_ev1", false)):
+					r["social_ev1"] = true
+					screen_shake = maxf(screen_shake, 0.016)
+					trigger_table_jolt(0.24)
+					spawn_table_dust_puff(skel.global_transform * slap_base, 0.82)
+				hand_basis = (Basis(char_right, -0.26 * lift_wave * l_env) * Basis(char_right, Vector3.UP, char_fwd)).orthonormalized()
+			"clucky":
+				# Frantic fast rim-tapping (5.2 Hz!)
+				var lift_base := slap_base + Vector3(-0.01, 0.125, -0.01)
+				var l_env := _trapezoid_beat(t, 0.12, 1.82, 0.56)
+				var fast_wave := pow(maxf(0.0, sin((t - 0.10) * 5.20 * TAU)), 1.3)
+				target_wr = slap_base.lerp(lift_base, fast_wave * l_env)
+				if u < 0.10:
+					target_wr = rest_wr.lerp(target_wr, _ease_in_out_cubic(u / 0.10))
+				elif u > 0.88:
+					target_wr = target_wr.lerp(rest_wr, _ease_in_out_cubic((u - 0.88) / 0.12))
+				if u >= 0.24 and not bool(r.get("social_ev1", false)):
+					r["social_ev1"] = true
+					spawn_table_dust_puff(skel.global_transform * slap_base, 0.55)
+				hand_basis = (Basis(char_right, -0.22 * fast_wave * l_env) * Basis(char_right, Vector3.UP, char_fwd)).orthonormalized()
+			"madame-foxy":
+				# Aristocratic hand rises slightly near chin/cheek area (STRICTLY clear of snout & torso!) with refined shimmer!
+				use_point_hand = true
+				var cheek_wr := Vector3(-0.23, maxf(rim_min_y + 0.24, head_gpos.y - 0.09), maxf(rest_wr.z + 0.06, 0.42 - seat_z_off))
+				var l_env := _trapezoid_beat(t, 0.24, 1.56, 0.70)
+				var shimmer := (0.5 + 0.5 * sin((t - 0.16) * 2.60 * TAU)) * l_env
+				target_wr = rest_wr.lerp(cheek_wr, l_env) + Vector3(-0.008 * shimmer, 0.014 * shimmer, 0.0)
+				hand_basis = (Basis(char_right, 0.36) * Basis(char_fwd, 0.48) * Basis(char_right, Vector3.UP, char_fwd)).orthonormalized()
+			_:
+				# deadpan-shiba: ONE single flat unimpressed rim tap at u=0.33, then straight back to stone-still rest!
+				var tap_lift := slap_base + Vector3(0.0, 0.058, 0.0)
+				if u < 0.24:
+					target_wr = rest_wr.lerp(tap_lift, _ease_in_out_cubic(u / 0.24))
+				elif u < 0.36:
+					var s := pow(clampf((u - 0.24) / 0.10, 0.0, 1.0), 2.0)
+					target_wr = tap_lift.lerp(slap_base, s)
+					if u >= 0.32 and not bool(r.get("social_ev1", false)):
+						r["social_ev1"] = true
+						spawn_table_dust_puff(skel.global_transform * slap_base, 0.35)
+				elif u < 0.54:
+					target_wr = slap_base.lerp(rest_wr, _ease_in_out_cubic((u - 0.36) / 0.18))
+				else:
+					target_wr = rest_wr
+					ik_blend = 0.0
+				hand_basis = seated_palm_down
 
 		target_wr.y = maxf(target_wr.y, rim_min_y)
 		r["last_rw_skel"] = target_wr
 		_solve_right_arm_ik(skel, bones, target_wr, 1.0 if has_legs else ik_blend, Vector3(-0.92, -0.22, 0.16))
-		var char_fwd := root.global_transform.basis.z.normalized()
-		var char_right := root.global_transform.basis.x.normalized()
-		var slap_tilt := Basis(char_right, -0.22 * lift_wave * l_env)
-		var palm_down_basis := (slap_tilt * Basis(char_right, Vector3.UP, char_fwd)).orthonormalized()
+		var target_hand_local := _point_hand_local_basis() if use_point_hand else _palm_down_hand_local_basis()
 		if has_legs:
-			_aim_hand_bone_blend_bases(skel, bones, "R", _palm_down_hand_local_basis(), seated_palm_down, _palm_down_hand_local_basis(), palm_down_basis, ik_blend, 1.0)
+			_aim_hand_bone_blend_bases(skel, bones, "R", _palm_down_hand_local_basis(), seated_palm_down, target_hand_local, hand_basis, ik_blend, 1.0)
 		else:
-			_aim_hand_bone_with_prop(skel, bones, _palm_down_hand_local_basis(), palm_down_basis, ik_blend)
+			_aim_hand_bone_with_prop(skel, bones, target_hand_local, hand_basis, ik_blend)
 
 		if u >= 1.0:
 			_cancel_ai_social(pid)
 
 	elif social_act == "coin_flip":
-		# Upgraded 3rd-person [5] 抛金筹码 (2.30s):
-		# Beat 1 (0.00-0.22): Right arm raises clearly out to right-front above rim with gleaming gold_coin.glb perched visibly on thumb/index!
-		# Beat 2 (0.22-0.28): Crisp upward wrist flick launches gold_coin.glb cleanly into open spotlight air (clear of head/comb, apex ~0.46m)!
-		# Beat 3 (0.28-0.76): Hand_R stays visibly poised & gently cupped below while head/eyes tilt unmistakably UP tracking the spinning coin!
-		# Beat 4 (0.76-1.00): Hand_R snaps down/closed catching coin right on contact, coin reappears, smooth rest!
-		var ready_wr := Vector3(-0.34, maxf(rim_min_y + 0.17, head_gpos.y - 0.19), 0.50 - seat_z_off)
-		var flick_wr := ready_wr + Vector3(-0.02, 0.09, 0.03)
-		var catch_wr := ready_wr + Vector3(0.0, -0.055, 0.01)
 		var coin_n: Node3D = r.get("coin_node", null)
 		var coin_piv: Node3D = r.get("coin_hand_pivot", null)
 		var target_wr := rest_wr
 		var ik_blend := 1.0
 		var palm_pitch := 0.0
+		var cup_angle := 0.73
+		var char_fwd := root.global_transform.basis.z.normalized()
+		var char_right := root.global_transform.basis.x.normalized()
 
-		if u < 0.22:
-			var s := _ease_in_out_cubic(u / 0.22)
-			ik_blend = _smoothstep(0.0, 0.10, u)
-			target_wr = rest_wr.lerp(ready_wr, s)
-			if coin_n != null:
-				coin_n.visible = true
-		elif u < 0.28:
-			var s := _ease_in_out_cubic((u - 0.22) / 0.06)
-			target_wr = ready_wr.lerp(flick_wr, s)
-			palm_pitch = -0.34 * s
-		elif u < 0.76:
-			var s := _ease_in_out_cubic(clampf((u - 0.28) / 0.14, 0.0, 1.0))
-			target_wr = flick_wr.lerp(ready_wr, s)
-			palm_pitch = lerpf(-0.34, 0.06, s)
-			if coin_n != null:
-				coin_n.visible = false
-		elif u < 0.88:
-			var cs := clampf((u - 0.76) / 0.06, 0.0, 1.0)
-			var snap := sin(cs * PI)
-			target_wr = ready_wr.lerp(catch_wr, snap)
-			palm_pitch = 0.24 * snap
-			if coin_n != null:
-				coin_n.visible = true
-		else:
-			var s := _ease_in_out_cubic((u - 0.88) / 0.12)
-			ik_blend = 1.0 - _smoothstep(0.90, 1.0, u)
-			target_wr = ready_wr.lerp(rest_wr, s)
-			if coin_n != null:
-				coin_n.visible = (u < 0.93)
+		match cid:
+			"don-porky":
+				# Flashy high boastful toss -> wide triumphant catch-and-flash palm!
+				var ready_wr := Vector3(-0.36, maxf(rim_min_y + 0.16, head_gpos.y - 0.20), 0.50 - seat_z_off)
+				var flick_wr := ready_wr + Vector3(-0.02, 0.13, 0.04)
+				var catch_wr := ready_wr + Vector3(-0.07, -0.05, 0.02)
+				var show_wr := Vector3(-0.22, maxf(rim_min_y + 0.22, head_gpos.y - 0.12), clampf(0.56 - seat_z_off, 0.42, 0.60))
+				if u < 0.22:
+					ik_blend = _smoothstep(0.0, 0.10, u)
+					target_wr = rest_wr.lerp(ready_wr, _ease_in_out_cubic(u / 0.22))
+					if coin_n != null:
+						coin_n.visible = true
+				elif u < 0.28:
+					var s := _ease_in_out_cubic((u - 0.22) / 0.06)
+					target_wr = ready_wr.lerp(flick_wr, s)
+					palm_pitch = -0.44 * s
+				elif u < 0.76:
+					var s := _ease_in_out_cubic(clampf((u - 0.28) / 0.14, 0.0, 1.0))
+					target_wr = flick_wr.lerp(ready_wr, s)
+					palm_pitch = lerpf(-0.44, 0.06, s)
+					if coin_n != null:
+						coin_n.visible = false
+				elif u < 0.90:
+					if coin_n != null:
+						coin_n.visible = true
+					if u < 0.80:
+						var cs := sin(clampf((u - 0.76) / 0.04, 0.0, 1.0) * PI)
+						target_wr = ready_wr.lerp(catch_wr, cs)
+						palm_pitch = 0.28 * cs
+					else:
+						var ss := _ease_out_back(clampf((u - 0.80) / 0.10, 0.0, 1.0), 1.12)
+						target_wr = catch_wr.lerp(show_wr, clampf(ss, 0.0, 1.05))
+						palm_pitch = -0.18
+				else:
+					target_wr = show_wr.lerp(rest_wr, _ease_in_out_cubic((u - 0.90) / 0.10))
+					ik_blend = 1.0 - _smoothstep(0.92, 1.0, u)
+					if coin_n != null:
+						coin_n.visible = (u < 0.94)
+			"clucky":
+				# Panicked crooked high toss -> scrambling hand -> clumsy last-second desperate grab catch!
+				var ready_wr := Vector3(-0.32, maxf(rim_min_y + 0.16, head_gpos.y - 0.19), 0.48 - seat_z_off)
+				var flick_wr := ready_wr + Vector3(-0.06, 0.11, 0.03)
+				var lunge_wr := Vector3(-0.16, maxf(rim_min_y + 0.10, head_gpos.y - 0.25), clampf(0.56 - seat_z_off, 0.42, 0.60))
+				if u < 0.22:
+					ik_blend = _smoothstep(0.0, 0.10, u)
+					target_wr = rest_wr.lerp(ready_wr, _ease_in_out_cubic(u / 0.22))
+					if coin_n != null:
+						coin_n.visible = true
+				elif u < 0.28:
+					var s := _ease_in_out_cubic((u - 0.22) / 0.06)
+					target_wr = ready_wr.lerp(flick_wr, s)
+					palm_pitch = -0.38 * s
+				elif u < 0.76:
+					var air_u := (u - 0.28) / 0.48
+					var scramble := sin(air_u * 2.4 * TAU)
+					target_wr = ready_wr.lerp(lunge_wr, air_u * 0.75) + Vector3(0.055 * scramble, 0.025 * cos(air_u * 3.0 * TAU), 0.0)
+					if coin_n != null:
+						coin_n.visible = false
+				elif u < 0.89:
+					if coin_n != null:
+						coin_n.visible = true
+					var cs := sin(clampf((u - 0.76) / 0.07, 0.0, 1.0) * PI)
+					target_wr = lunge_wr + Vector3(0.03 * cs, -0.045 * cs, 0.02 * cs)
+					palm_pitch = 0.34 * cs
+				else:
+					target_wr = lunge_wr.lerp(rest_wr, _ease_in_out_cubic((u - 0.89) / 0.11))
+					ik_blend = 1.0 - _smoothstep(0.91, 1.0, u)
+					if coin_n != null:
+						coin_n.visible = (u < 0.94)
+			"madame-foxy":
+				# Effortless minimal wrist flick -> smooth blind side-palm catch!
+				var ready_wr := Vector3(-0.34, maxf(rim_min_y + 0.15, head_gpos.y - 0.20), 0.48 - seat_z_off)
+				var flick_wr := ready_wr + Vector3(0.0, 0.042, 0.01)
+				var blind_wr := ready_wr + Vector3(-0.05, -0.01, 0.01)
+				if u < 0.22:
+					ik_blend = _smoothstep(0.0, 0.10, u)
+					target_wr = rest_wr.lerp(ready_wr, _ease_in_out_cubic(u / 0.22))
+					if coin_n != null:
+						coin_n.visible = true
+				elif u < 0.27:
+					var s := _ease_in_out_cubic((u - 0.22) / 0.05)
+					target_wr = ready_wr.lerp(flick_wr, s)
+					palm_pitch = -0.22 * s
+				elif u < 0.72:
+					target_wr = flick_wr.lerp(blind_wr, _ease_in_out_cubic(clampf((u - 0.27) / 0.20, 0.0, 1.0)))
+					if coin_n != null:
+						coin_n.visible = false
+				elif u < 0.87:
+					if coin_n != null:
+						coin_n.visible = true
+					var cs := sin(clampf((u - 0.72) / 0.08, 0.0, 1.0) * PI)
+					target_wr = blind_wr + Vector3(-0.015 * cs, -0.020 * cs, 0.0)
+					palm_pitch = 0.14 * cs
+				else:
+					target_wr = blind_wr.lerp(rest_wr, _ease_in_out_cubic((u - 0.87) / 0.13))
+					ik_blend = 1.0 - _smoothstep(0.90, 1.0, u)
+					if coin_n != null:
+						coin_n.visible = (u < 0.93)
+			_:
+				# deadpan-shiba: Minimalist low micro-flip (half height, tight wrist snap) -> deadpan motionless catch!
+				var ready_wr := Vector3(-0.34, maxf(rim_min_y + 0.09, head_gpos.y - 0.24), 0.44 - seat_z_off)
+				var flick_wr := ready_wr + Vector3(0.0, 0.036, 0.0)
+				if u < 0.20:
+					ik_blend = _smoothstep(0.0, 0.10, u)
+					target_wr = rest_wr.lerp(ready_wr, _ease_in_out_cubic(u / 0.20))
+					if coin_n != null:
+						coin_n.visible = true
+				elif u < 0.25:
+					var s := _ease_in_out_cubic((u - 0.20) / 0.05)
+					target_wr = ready_wr.lerp(flick_wr, s)
+					palm_pitch = -0.20 * s
+				elif u < 0.62:
+					target_wr = flick_wr.lerp(ready_wr, _ease_in_out_cubic(clampf((u - 0.25) / 0.12, 0.0, 1.0)))
+					if coin_n != null:
+						coin_n.visible = false
+				elif u < 0.78:
+					if coin_n != null:
+						coin_n.visible = true
+					var cs := sin(clampf((u - 0.62) / 0.08, 0.0, 1.0) * PI)
+					target_wr = ready_wr + Vector3(0.0, -0.016 * cs, 0.0)
+					palm_pitch = 0.10 * cs
+				else:
+					target_wr = ready_wr.lerp(rest_wr, _ease_in_out_cubic((u - 0.78) / 0.22))
+					ik_blend = 1.0 - _smoothstep(0.84, 1.0, u)
+					if coin_n != null:
+						coin_n.visible = (u < 0.88)
 
 		target_wr.y = maxf(target_wr.y, rim_min_y + 0.01)
 		r["last_rw_skel"] = target_wr
 		_solve_right_arm_ik(skel, bones, target_wr, 1.0 if has_legs else ik_blend, ik_pole)
-		var char_fwd := root.global_transform.basis.z.normalized()
-		var char_right := root.global_transform.basis.x.normalized()
-		# Natural zero-twist thumb-up hand tilted gently +42 deg (+0.73 rad) into cupped coin-flick posture (ZERO 180-deg wrist twist!)
-		var cup_roll := Basis(char_fwd, 0.73)
+		var cup_roll := Basis(char_fwd, cup_angle)
 		var coin_hand_basis := (Basis(char_right, palm_pitch) * cup_roll * Basis(char_right, Vector3.UP, char_fwd)).orthonormalized()
 		if has_legs:
 			_aim_hand_bone_blend_bases(skel, bones, "R", _palm_down_hand_local_basis(), seated_palm_down, _coin_hand_local_basis(), coin_hand_basis, ik_blend, 1.0)
 		else:
 			_aim_hand_bone_with_prop(skel, bones, _coin_hand_local_basis(), coin_hand_basis, ik_blend)
 
-		# Launch coin AFTER IK & Hand_R pose update so Hand_R world position is 100% exact even in synchronous QA loops!
-		if u >= 0.245 and not bool(r.get("social_ev1", false)):
+		# Launch coin AFTER IK & Hand_R pose update with character-specific apex & trajectory!
+		var launch_u := 0.225 if cid == "deadpan-shiba" else 0.245
+		if u >= launch_u and not bool(r.get("social_ev1", false)):
 			r["social_ev1"] = true
 			if coin_n != null:
 				coin_n.visible = false
 			var toss_world := _get_coin_hand_world_pos(r)
-			var air_dur := (0.76 - u) * maxf(0.1, float(r.get("social_dur", 2.30)))
+			var catch_u := 0.62 if cid == "deadpan-shiba" else (0.72 if cid == "madame-foxy" else 0.76)
+			var air_dur := (catch_u - u) * maxf(0.1, float(r.get("social_dur", 2.30)))
+			var apex_h := 0.62 if cid == "don-porky" else (0.56 if cid == "clucky" else (0.40 if cid == "madame-foxy" else 0.22))
 			var coin_drift := (-char_right * 0.10 + char_fwd * 0.10)
-			spawn_coin_flip_vfx(toss_world, 0.46, air_dur, false, coin_piv, coin_drift, pid)
+			if cid == "clucky":
+				coin_drift = (char_right * 0.20 + char_fwd * 0.14)
+			elif cid == "madame-foxy":
+				coin_drift = (-char_right * 0.14 + char_fwd * 0.06)
+			elif cid == "deadpan-shiba":
+				coin_drift = char_fwd * 0.04
+			spawn_coin_flip_vfx(toss_world, apex_h, air_dur, false, coin_piv, coin_drift, pid)
 
 		if u >= 1.0:
 			_cancel_ai_social(pid)

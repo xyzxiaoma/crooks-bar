@@ -1258,6 +1258,10 @@ func _on_net_match_started(init_payload: Dictionary) -> void:
 		_seat_transition_busy = false
 		world.set_stage_preset(TavernWorld.StagePreset.SEATED_FPS, [], true)
 		world.hold_roulette_visuals = false
+		var enter_local_cid := _get_player_char_id(local_pid)
+		if enter_local_cid.is_empty():
+			enter_local_cid = GameCore.CHARACTER_ORDER[clampi(selected_char_idx, 0, GameCore.CHARACTER_ORDER.size() - 1)]
+		world.set_local_character(enter_local_cid)
 		world.setup_players(_get_world_core().players)
 		_bind_voice_spatial_heads()
 		match_hud.visible = true
@@ -1590,6 +1594,7 @@ func _preview_selected_character(trigger_reaction := true) -> void:
 	title_screen.set_selected_character(selected_char_idx, trigger_reaction)
 	core.phase = "TITLE"
 	world.set_title_selected_character(cid, trigger_reaction)
+	world.set_local_character(cid)
 	if trigger_reaction:
 		sfx.play_char_bark(cid, "pick", -3.0)
 		SessionStore.save_session({"preferred_char_id": cid})
@@ -1653,6 +1658,7 @@ func _start_new_match() -> void:
 		_seat_transition_busy = false
 		world.set_stage_preset(TavernWorld.StagePreset.SEATED_FPS, [], true)
 		world.hold_roulette_visuals = false
+		world.set_local_character(cid)
 		world.setup_players(core.players)
 		match_hud.visible = true
 		_sync_mic_ui_state()
@@ -1953,6 +1959,9 @@ func _sync_all() -> void:
 			world.set_snipe_highlight("")
 
 	var wcore := _get_world_core()
+	var local_sync_cid := _get_player_char_id(local_pid)
+	if not local_sync_cid.is_empty():
+		world.set_local_character(local_sync_cid)
 	world.sync_from_core(wcore, draft_use_swap)
 	for wpid_key in reveal_mood_override.keys():
 		var mood_entry: Dictionary = reveal_mood_override[wpid_key]
