@@ -143,6 +143,8 @@ func _ready() -> void:
 			if app_icon_img != null and not app_icon_img.is_empty():
 				DisplayServer.set_icon(app_icon_img)
 	user_cfg = UserSettings.load_settings()
+	L10n.ensure_init()
+	L10n.on_change(Callable(self, "_on_locale_changed"))
 	session_cfg = SessionStore.load_session()
 	var pref_cid: String = str(session_cfg.get("preferred_char_id", SessionStore.DEFAULT_CHAR_ID))
 	var pref_idx: int = GameCore.CHARACTER_ORDER.find(pref_cid)
@@ -175,7 +177,7 @@ func _ready() -> void:
 	}
 	backend.configure(saved_url, saved_token if saved_remember else "", saved_user if saved_remember else {})
 	login_screen.prefill(str(session_cfg.get("username", "")), backend.server_url, saved_remember)
-	login_screen.set_server_status(false, "连接中…")
+	login_screen.set_server_status(false, L10n.pick("连接中…", "Connecting…"))
 
 	match_hud.visible = false
 	world.set_stage_preset(TavernWorld.StagePreset.AMBIENT, [], true)
@@ -285,12 +287,12 @@ func _connect_ui_signals() -> void:
 	)
 	room_stage_screen.cancel_countdown_requested.connect(func() -> void:
 		sfx.play("ui_back", -2.0)
-		net.cancel_start_countdown("房主已取消开局倒计时")
+		net.cancel_start_countdown(L10n.pick("房主已取消开局倒计时", "Host canceled the countdown"))
 	)
 	room_stage_screen.rule_preset_selected.connect(func(preset_id: String) -> void:
 		sfx.play_varied("ui_confirm", -3.0, 0.04)
 		net.apply_rule_preset(preset_id)
-		toast_stack.push_toast("已切换房间规则预设", "info", 2.2)
+		toast_stack.push_toast(L10n.pick("已切换房间规则预设", "Room rule preset updated"), "info", 2.2)
 	)
 	room_stage_screen.room_rules_updated.connect(func(rules: Dictionary) -> void:
 		net.set_room_rules(rules)
@@ -308,7 +310,7 @@ func _connect_ui_signals() -> void:
 	room_stage_screen.mic_mute_toggled.connect(func(muted: bool) -> void:
 		voice.set_muted(muted)
 		_sync_mic_ui_state()
-		toast_stack.push_toast("麦克风已关闭" if muted else "麦克风已开启", "warn" if muted else "safe", 1.8)
+		toast_stack.push_toast(L10n.pick("麦克风已关闭", "Mic muted") if muted else L10n.pick("麦克风已开启", "Mic unmuted"), "warn" if muted else "safe", 1.8)
 	)
 	room_stage_screen.ui_sfx.connect(_on_ui_sfx)
 
@@ -347,7 +349,7 @@ func _connect_ui_signals() -> void:
 	update_dialog.cancel_download_requested.connect(func() -> void: updater.cancel_download())
 	update_dialog.open_download_requested.connect(func() -> void:
 		if not updater.open_full_download():
-			toast_stack.push_toast("无法打开浏览器下载链接", "warn", 2.8)
+			toast_stack.push_toast(L10n.pick("无法打开浏览器下载链接", "Could not open download link in browser"), "warn", 2.8)
 	)
 	update_dialog.restart_requested.connect(func() -> void: updater.restart_to_apply_update())
 	update_dialog.closed.connect(func() -> void: _update_mouse_capture())
@@ -518,10 +520,10 @@ func _boot_session_and_health() -> void:
 		_server_online = true
 		var hdata: Dictionary = health.get("data", {}) if health.get("data") is Dictionary else {}
 		var online_n: int = int(hdata.get("online_users", 0))
-		login_screen.set_server_status(true, "服务在线 · %d人在线" % online_n)
+		login_screen.set_server_status(true, L10n.pick("服务在线 · %d人在线", "Online · %d playing", [online_n]))
 	else:
 		_server_online = false
-		login_screen.set_server_status(false, "服务离线")
+		login_screen.set_server_status(false, L10n.pick("服务离线", "Server Offline"))
 
 	# Non-blocking background update check (zero-CDN /updates/manifest.json on game server)
 	updater.check_for_updates(backend.server_url)
@@ -529,7 +531,7 @@ func _boot_session_and_health() -> void:
 	var saved_token: String = str(session_cfg.get("access_token", "")).strip_edges()
 	var saved_remember: bool = bool(session_cfg.get("remember_me", true))
 	if not saved_token.is_empty() and saved_remember:
-		login_screen.set_busy(true, "正在校验通行证…")
+		login_screen.set_busy(true, L10n.pick("正在校验通行证…", "Verifying session…"))
 		var me_res: Dictionary = await backend.fetch_me()
 		login_screen.set_busy(false)
 		if bool(me_res.get("ok", false)):
@@ -537,16 +539,16 @@ func _boot_session_and_health() -> void:
 			_apply_authenticated_user(user, true, backend.server_url, false)
 			if _is_in_login():
 				router.go_to(ScreenRouter.Screen.HOME, true)
-				var nick: String = str(user.get("nickname", user.get("username", "贵客")))
-				toast_stack.push_toast("欢迎回到奸商酒馆，%s" % nick, "safe", 2.8)
+				var nick: String = str(user.get("nickname", user.get("username", L10n.t("common.guest"))))
+				toast_stack.push_toast(L10n.pick("欢迎回到奸商酒馆，%s", "Welcome back to Crook's Bar, %s", [nick]), "safe", 2.8)
 		else:
 			var status_code: int = int(me_res.get("status", 0))
 			if status_code == 401:
 				backend.clear_auth()
 				session_cfg = SessionStore.clear_auth()
-				login_screen.set_error("通行证已过期，请重新登录")
+				login_screen.set_error(L10n.pick("通行证已过期，请重新登录", "Session expired. Please sign in again."))
 			else:
-				login_screen.set_error(str(me_res.get("message", "无法连接至酒馆服务器")))
+				login_screen.set_error(str(me_res.get("message", L10n.server_error("NETWORK_UNREACHABLE"))))
 			if not _is_in_login():
 				router.go_to(ScreenRouter.Screen.LOGIN, false)
 
@@ -588,52 +590,52 @@ func _apply_authenticated_user(user: Dictionary, remember: bool, server_url: Str
 
 func _on_login_submitted(username: String, password: String, remember: bool, server_url: String) -> void:
 	backend.set_server_url(server_url)
-	login_screen.set_busy(true, "验证通行证…")
+	login_screen.set_busy(true, L10n.pick("验证通行证…", "Signing in…"))
 	var res: Dictionary = await backend.login_account(username, password)
 	login_screen.set_busy(false)
 	if bool(res.get("ok", false)):
 		_server_online = true
-		login_screen.set_server_status(true, "服务在线")
+		login_screen.set_server_status(true, L10n.pick("服务在线", "Server Online"))
 		_apply_authenticated_user(backend.current_user, remember, server_url, true)
 		sfx.play("bell", -6.0)
 		router.go_to(ScreenRouter.Screen.HOME, true)
-		var nick: String = str(backend.current_user.get("nickname", backend.current_user.get("username", "贵客")))
-		toast_stack.push_toast("欢迎回到奸商酒馆，%s" % nick, "safe", 3.0)
+		var nick: String = str(backend.current_user.get("nickname", backend.current_user.get("username", L10n.t("common.guest"))))
+		toast_stack.push_toast(L10n.pick("欢迎回到奸商酒馆，%s", "Welcome back to Crook's Bar, %s", [nick]), "safe", 3.0)
 	else:
-		login_screen.set_error(str(res.get("message", "登录失败，请检查账号或密码")))
+		login_screen.set_error(str(res.get("message", L10n.pick("登录失败，请检查账号或密码", "Sign-in failed. Check username or password."))))
 
 func _on_register_submitted(username: String, nickname: String, password: String, remember: bool, server_url: String) -> void:
 	backend.set_server_url(server_url)
-	login_screen.set_busy(true, "正在办理通行证…")
+	login_screen.set_busy(true, L10n.pick("正在办理通行证…", "Creating account…"))
 	var res: Dictionary = await backend.register_account(username, password, nickname)
 	login_screen.set_busy(false)
 	if bool(res.get("ok", false)):
 		_server_online = true
-		login_screen.set_server_status(true, "服务在线")
+		login_screen.set_server_status(true, L10n.pick("服务在线", "Server Online"))
 		_apply_authenticated_user(backend.current_user, remember, server_url, true)
 		sfx.play("bell", -6.0)
 		router.go_to(ScreenRouter.Screen.HOME, true)
-		var nick: String = str(backend.current_user.get("nickname", backend.current_user.get("username", "贵客")))
-		toast_stack.push_toast("欢迎入馆，%s！" % nick, "safe", 3.0)
+		var nick: String = str(backend.current_user.get("nickname", backend.current_user.get("username", L10n.t("common.guest"))))
+		toast_stack.push_toast(L10n.pick("欢迎入馆，%s！", "Welcome to Crook's Bar, %s!", [nick]), "safe", 3.0)
 	else:
-		login_screen.set_error(str(res.get("message", "注册失败，请检查输入信息")))
+		login_screen.set_error(str(res.get("message", L10n.pick("注册失败，请检查输入信息", "Registration failed. Please check your input."))))
 
 func _on_server_health_retry(server_url: String) -> void:
 	backend.set_server_url(server_url)
 	SessionStore.save_session({"server_url": backend.server_url})
 	session_cfg = SessionStore.load_session()
-	login_screen.set_server_status(false, "检查连接…")
+	login_screen.set_server_status(false, L10n.pick("检查连接…", "Checking…"))
 	var res: Dictionary = await backend.check_health()
 	if bool(res.get("ok", false)):
 		_server_online = true
 		var hdata: Dictionary = res.get("data", {}) if res.get("data") is Dictionary else {}
-		login_screen.set_server_status(true, "服务在线 · %d人在线" % int(hdata.get("online_users", 0)))
+		login_screen.set_server_status(true, L10n.pick("服务在线 · %d人在线", "Online · %d playing", [int(hdata.get("online_users", 0))]))
 		login_screen.set_error("")
-		toast_stack.push_toast("已连接到酒馆服务器", "safe", 2.2)
+		toast_stack.push_toast(L10n.pick("已连接到酒馆服务器", "Connected to tavern server"), "safe", 2.2)
 	else:
 		_server_online = false
-		login_screen.set_server_status(false, "服务离线")
-		login_screen.set_error(str(res.get("message", "无法连接至酒馆服务器")))
+		login_screen.set_server_status(false, L10n.pick("服务离线", "Server Offline"))
+		login_screen.set_error(str(res.get("message", L10n.server_error("NETWORK_UNREACHABLE"))))
 
 func _handle_auth_expired() -> void:
 	backend.clear_auth()
@@ -641,17 +643,17 @@ func _handle_auth_expired() -> void:
 	title_screen.set_user({}, false)
 	lobby_hub_screen.set_user({}, false)
 	login_screen.prefill(str(session_cfg.get("username", "")), backend.server_url, bool(session_cfg.get("remember_me", true)))
-	login_screen.set_error("通行证已失效，请重新登录")
+	login_screen.set_error(L10n.pick("通行证已失效，请重新登录", "Session expired. Please sign in again."))
 	router.go_to(ScreenRouter.Screen.LOGIN, true)
-	toast_stack.push_toast("登录状态已失效，请重新登录", "warn", 3.0)
+	toast_stack.push_toast(L10n.pick("登录状态已失效，请重新登录", "Session expired. Please sign in again."), "warn", 3.0)
 
 func _request_logout_confirm() -> void:
 	confirm_dialog.ask(
 		"logout_account",
-		"切换酒馆账号？",
-		"确定退出当前账号并返回登录界面吗？",
-		"退出登录",
-		"取消",
+		L10n.pick("切换酒馆账号？", "Switch Account?"),
+		L10n.pick("确定退出当前账号并返回登录界面吗？", "Sign out of the current account and return to Login?"),
+		L10n.pick("退出登录", "Sign Out"),
+		L10n.t("common.cancel"),
 		false
 	)
 	_update_mouse_capture()
@@ -670,7 +672,7 @@ func _perform_logout() -> void:
 	login_screen.prefill("", backend.server_url, bool(session_cfg.get("remember_me", true)))
 	login_screen.set_error("")
 	router.go_to(ScreenRouter.Screen.LOGIN, true)
-	toast_stack.push_toast("已退出当前账号", "info", 2.4)
+	toast_stack.push_toast(L10n.pick("已退出当前账号", "Signed out"), "info", 2.4)
 
 func _on_home_character_selected(idx: int) -> void:
 	selected_char_idx = clampi(idx, 0, GameCore.CHARACTER_ORDER.size() - 1)
@@ -695,7 +697,7 @@ func _fetch_lobby_rooms(filters: Dictionary = {}) -> void:
 	if not backend.is_authenticated():
 		lobby_hub_screen.set_rooms([], {"online_users": 0, "active_rooms": 0})
 		return
-	lobby_hub_screen.set_busy(true, "刷新公开牌桌…")
+	lobby_hub_screen.set_busy(true, L10n.pick("刷新公开牌桌…", "Refreshing tables…"))
 	var res: Dictionary = await backend.list_rooms(filters)
 	lobby_hub_screen.set_busy(false)
 	if bool(res.get("ok", false)):
@@ -706,7 +708,7 @@ func _fetch_lobby_rooms(filters: Dictionary = {}) -> void:
 	elif int(res.get("status", 0)) == 401:
 		_handle_auth_expired()
 	else:
-		lobby_hub_screen.set_error(str(res.get("message", "获取牌桌列表失败")))
+		lobby_hub_screen.set_error(str(res.get("message", L10n.pick("获取牌桌列表失败", "Failed to fetch room list."))))
 
 func _on_hub_create_room(opts: Dictionary) -> void:
 	if not backend.is_authenticated():
@@ -717,7 +719,7 @@ func _on_hub_create_room(opts: Dictionary) -> void:
 	req_opts["host_char_id"] = cid
 	req_opts["protocol_version"] = NetManager.PROTOCOL_VERSION
 
-	lobby_hub_screen.set_busy(true, "正在开设牌桌…")
+	lobby_hub_screen.set_busy(true, L10n.pick("正在开设牌桌…", "Creating table…"))
 	var res: Dictionary = await backend.create_room(req_opts)
 	lobby_hub_screen.set_busy(false)
 	if bool(res.get("ok", false)):
@@ -730,20 +732,20 @@ func _on_hub_create_room(opts: Dictionary) -> void:
 		if err == OK:
 			sfx.play("bell", -6.0)
 			router.go_to(ScreenRouter.Screen.ROOM_STAGE, true)
-			toast_stack.push_toast("牌桌已开设 · 房间码 %s" % net.get_room_display_code(), "safe", 3.0)
+			toast_stack.push_toast(L10n.pick("牌桌已开设 · 房间码 %s", "Table opened · Code %s", [net.get_room_display_code()]), "safe", 3.0)
 		else:
-			lobby_hub_screen.set_error("无法建立实时房间连接 (err=%d)" % err)
+			lobby_hub_screen.set_error(L10n.pick("无法建立实时房间连接 (err=%d)", "Failed to open live room connection (err=%d)", [err]))
 	elif int(res.get("status", 0)) == 401:
 		_handle_auth_expired()
 	else:
-		lobby_hub_screen.set_error(str(res.get("message", "创建牌桌失败")))
+		lobby_hub_screen.set_error(str(res.get("message", L10n.pick("创建牌桌失败", "Failed to create table."))))
 
 func _on_hub_join_by_code(code: String, password: String) -> void:
 	if not backend.is_authenticated():
 		_handle_auth_expired()
 		return
 	var cid: String = GameCore.CHARACTER_ORDER[selected_char_idx]
-	lobby_hub_screen.set_busy(true, "正在加入牌桌…")
+	lobby_hub_screen.set_busy(true, L10n.pick("正在加入牌桌…", "Joining table…"))
 	var res: Dictionary = await backend.join_room_by_code(code, password, cid, NetManager.PROTOCOL_VERSION)
 	lobby_hub_screen.set_busy(false)
 	if bool(res.get("ok", false)):
@@ -756,11 +758,11 @@ func _on_hub_join_by_code(code: String, password: String) -> void:
 		if err == OK:
 			router.go_to(ScreenRouter.Screen.ROOM_STAGE, true)
 		else:
-			lobby_hub_screen.set_error("无法建立实时房间连接 (err=%d)" % err)
+			lobby_hub_screen.set_error(L10n.pick("无法建立实时房间连接 (err=%d)", "Failed to open live room connection (err=%d)", [err]))
 	elif int(res.get("status", 0)) == 401:
 		_handle_auth_expired()
 	else:
-		lobby_hub_screen.set_error(str(res.get("message", "加入房间失败")))
+		lobby_hub_screen.set_error(str(res.get("message", L10n.pick("加入房间失败", "Failed to join room."))))
 
 func _open_lan_fallback_dialog() -> void:
 	var cid: String = GameCore.CHARACTER_ORDER[selected_char_idx]
@@ -777,14 +779,14 @@ func _on_lan_host_room(player_name: String, port: int, char_id: String) -> void:
 		sfx.play("bell", -6.0)
 		router.go_to(ScreenRouter.Screen.ROOM_STAGE, true)
 	else:
-		lan_fallback_dialog.set_error("创建局域网房间失败（端口 %d 可能被占用）" % port)
+		lan_fallback_dialog.set_error(L10n.pick("创建局域网房间失败（端口 %d 可能被占用）", "Failed to host LAN room (port %d may be in use)", [port]))
 
 func _on_lan_join_room(host_ip: String, port: int, player_name: String, char_id: String) -> void:
 	_pending_lan_join = true
 	var err: int = net.join_room(host_ip, port, player_name, char_id)
 	if err != OK:
 		_pending_lan_join = false
-		lan_fallback_dialog.set_error("无法发起连接：%s:%d" % [host_ip, port])
+		lan_fallback_dialog.set_error(L10n.pick("无法发起连接：%s:%d", "Unable to connect to %s:%d", [host_ip, port]))
 
 # --- UserSettings, Confirmation & Helper Utilities ---
 
@@ -828,7 +830,7 @@ func _on_update_check_finished(res: Dictionary) -> void:
 			update_dialog.open_dialog(true)
 			_update_mouse_capture()
 		elif not _is_in_login():
-			toast_stack.push_toast("发现酒馆新版本 v%s，可在主界面左下角一键更新" % latest, "info", 4.0)
+			toast_stack.push_toast(L10n.pick("发现酒馆新版本 v%s，可在主界面左下角一键更新", "Update v%s available! Click bottom-left on Home to update.", [latest]), "info", 4.0)
 
 func _count_other_human_peers() -> int:
 	if not net.is_online():
@@ -903,12 +905,18 @@ func _on_settings_closed() -> void:
 	_sync_hud_visibility()
 	_update_mouse_capture()
 
+func _on_locale_changed() -> void:
+	if not _is_in_pre_match_screen() and not core.players.is_empty():
+		world.sync_from_core(_get_world_core(), draft_use_swap)
+		if is_spectating:
+			match_hud.set_spectator_mode(true, world.get_spectator_label())
+
 func _on_copy_room_code_toast() -> void:
 	var code: String = net.get_room_display_code()
 	if not code.is_empty():
-		toast_stack.push_toast("房间码 %s 已复制到剪贴板" % code, "safe", 2.2)
+		toast_stack.push_toast(L10n.pick("房间码 %s 已复制到剪贴板", "Room code %s copied!", [code]), "safe", 2.2)
 	else:
-		toast_stack.push_toast("房间地址已复制到剪贴板", "safe", 2.2)
+		toast_stack.push_toast(L10n.pick("房间地址已复制到剪贴板", "Room address copied!"), "safe", 2.2)
 
 func _on_streamer_mode_toggled(enabled: bool) -> void:
 	user_cfg["streamer_mode"] = enabled
@@ -916,7 +924,7 @@ func _on_streamer_mode_toggled(enabled: bool) -> void:
 	room_stage_screen.set_streamer_mode(enabled)
 	if is_paused and is_online_match:
 		_sync_pause_network_context()
-	toast_stack.push_toast("已开启主播模式（隐藏房间码）" if enabled else "已关闭主播模式", "info", 2.0)
+	toast_stack.push_toast(L10n.pick("已开启主播模式（隐藏房间码）", "Streamer Mode ON (code masked)") if enabled else L10n.pick("已关闭主播模式", "Streamer Mode OFF"), "info", 2.0)
 
 func _on_peer_mute_toggled(pid: int, muted: bool) -> void:
 	voice.set_peer_muted(pid, muted)
@@ -924,32 +932,32 @@ func _on_peer_mute_toggled(pid: int, muted: bool) -> void:
 	room_stage_screen.set_muted_pids(muted_map)
 	if is_paused and is_online_match:
 		_sync_pause_network_context()
-	var pname := "玩家 %d" % [pid + 1]
+	var pname := L10n.pick("玩家 %d", "Player %d", [pid + 1])
 	var pid_str := "p%d" % pid
 	if is_online_match:
 		var p := core.get_player(pid_str)
 		if not p.is_empty():
-			pname = str(p.get("name", pname))
+			pname = L10n.player_name(p)
 	else:
 		for s in net.get_lobby_seats():
 			if str(s.get("pid", "")) == pid_str:
 				pname = str(s.get("name", pname))
 				break
-	toast_stack.push_toast(("已静音 %s" % pname) if muted else ("已取消静音 %s" % pname), "info", 2.2)
+	toast_stack.push_toast(L10n.pick("已静音 %s", "Muted %s", [pname]) if muted else L10n.pick("已取消静音 %s", "Unmuted %s", [pname]), "info", 2.2)
 
 func _request_kick_peer_confirm(peer_id: int, player_name: String) -> void:
 	if not net.is_room_host() or peer_id <= 1:
 		return
 	var clean_name := player_name.strip_edges()
 	if clean_name.is_empty():
-		clean_name = "该玩家"
+		clean_name = L10n.pick("该玩家", "this player")
 	_pending_confirm_payload = {"peer_id": peer_id, "player_name": clean_name}
 	confirm_dialog.ask(
 		"kick_peer",
-		"移出玩家？",
-		"确定将「%s」移出当前房间吗？" % clean_name,
-		"确认移出",
-		"取消",
+		L10n.pick("移出玩家？", "Kick Player?"),
+		L10n.pick("确定将「%s」移出当前房间吗？", "Remove \"%s\" from this room?", [clean_name]),
+		L10n.pick("确认移出", "Kick"),
+		L10n.t("common.cancel"),
 		true
 	)
 	_update_mouse_capture()
@@ -959,19 +967,19 @@ func _request_leave_from_pause() -> void:
 		if net.is_room_host():
 			confirm_dialog.ask(
 				"leave_online_match",
-				"解散进行中的牌局？",
-				"你是房主，现在退出将立即解散房间并中断全员牌局。",
-				"解散退出",
-				"继续牌局",
+				L10n.pick("解散进行中的牌局？", "Disband Live Match?"),
+				L10n.pick("你是房主，现在退出将立即解散房间并中断全员牌局。", "You are the host. Leaving now disbands the room and ends the match for everyone."),
+				L10n.pick("解散退出", "Disband"),
+				L10n.pick("继续牌局", "Stay"),
 				true
 			)
 		else:
 			confirm_dialog.ask(
 				"leave_online_match",
-				"离开进行中的联机局？",
-				"中途离开后，你的座位将由 AI 接管。",
-				"确认离开",
-				"继续牌局",
+				L10n.pick("离开进行中的联机局？", "Leave Live Match?"),
+				L10n.pick("中途离开后，你的座位将由 AI 接管。", "If you leave mid-match, an AI bot will take over your seat."),
+				L10n.pick("确认离开", "Leave"),
+				L10n.pick("继续牌局", "Stay"),
 				true
 			)
 		_update_mouse_capture()
@@ -985,10 +993,10 @@ func _request_return_title_from_gameover() -> void:
 			if others > 0:
 				confirm_dialog.ask(
 					"leave_online_gameover",
-					"解散房间并返回广场？",
-					"房内还有 %d 位牌友，解散将断开全员连接；你也可选择「返回房间候场」保留语聊。" % others,
-					"解散房间",
-					"取消",
+					L10n.pick("解散房间并返回广场？", "Disband Room?"),
+					L10n.pick("房内还有 %d 位牌友，解散将断开全员连接；你也可选择「返回房间候场」保留语聊。", "%d player(s) are still here. Disbanding disconnects everyone—or choose Back to Lobby to keep voice chat open.", [others]),
+					L10n.pick("解散房间", "Disband"),
+					L10n.t("common.cancel"),
 					true
 				)
 				_update_mouse_capture()
@@ -1128,13 +1136,13 @@ func _bind_voice_spatial_heads() -> void:
 func _on_room_stage_leave_requested() -> void:
 	if net.is_room_host():
 		var others := _count_other_human_peers()
-		var body_txt := ("房内还有 %d 位牌友，解散将关闭房间并断开全员连接。" % others) if others > 0 else "确定解散当前牌桌并返回联机酒馆广场吗？"
+		var body_txt := L10n.pick("房内还有 %d 位牌友，解散将关闭房间并断开全员连接。", "%d player(s) are still here. Disbanding will close the room for everyone.", [others]) if others > 0 else L10n.pick("确定解散当前牌桌并返回联机酒馆广场吗？", "Disband this table and return to the Online Lounge?")
 		confirm_dialog.ask(
 			"disband_room_stage",
-			"解散当前牌桌？",
+			L10n.pick("解散当前牌桌？", "Disband Table?"),
 			body_txt,
-			"解散离开",
-			"留下",
+			L10n.pick("解散离开", "Disband"),
+			L10n.pick("留下", "Stay"),
 			others > 0
 		)
 		_update_mouse_capture()
@@ -1142,10 +1150,10 @@ func _on_room_stage_leave_requested() -> void:
 	if net.is_online():
 		confirm_dialog.ask(
 			"leave_room_stage",
-			"离开当前房间？",
-			"确定离开当前候场房间并返回联机酒馆广场吗？",
-			"离开房间",
-			"留下",
+			L10n.pick("离开当前房间？", "Leave Room?"),
+			L10n.pick("确定离开当前候场房间并返回联机酒馆广场吗？", "Leave this room and return to the Online Lounge?"),
+			L10n.pick("离开房间", "Leave"),
+			L10n.pick("留下", "Stay"),
 			false
 		)
 		_update_mouse_capture()
@@ -1247,7 +1255,7 @@ func _on_net_countdown_changed(seconds_left: int) -> void:
 func _on_net_connection_state_changed(state: String, detail: String) -> void:
 	if state == "connected" and not net.is_room_host():
 		if _pending_lan_join and lan_fallback_dialog.is_open():
-			lan_fallback_dialog.set_connecting(true, detail if not detail.is_empty() else "已连接房主，正在入座…")
+			lan_fallback_dialog.set_connecting(true, detail if not detail.is_empty() else L10n.pick("已连接房主，正在入座…", "Connected to host, taking a seat…"))
 		if _is_in_room_stage():
 			room_stage_screen.sync_room_state(net.get_room_snapshot())
 	elif state == "peer_left":
@@ -1256,7 +1264,7 @@ func _on_net_connection_state_changed(state: String, detail: String) -> void:
 	elif state == "disconnected" or state == "error":
 		if _pending_lan_join or lan_fallback_dialog.is_open():
 			_pending_lan_join = false
-			lan_fallback_dialog.set_error(detail if not detail.is_empty() else "连接已断开")
+			lan_fallback_dialog.set_error(detail if not detail.is_empty() else L10n.pick("连接已断开", "Connection closed"))
 		elif is_online_match:
 			is_online_match = false
 			_exit_online_match_to_hub()
@@ -1425,7 +1433,7 @@ func _apply_net_ai_cue(kind: String, pid_int: int, payload: String) -> void:
 			if not payload.is_empty():
 				var tp := core.get_player(payload)
 				if not tp.is_empty():
-					world.set_table_projection("借刀杀人", "锁定 %s" % str(tp.get("name", payload)), CrooksTheme.BLOOD_DANGER, _net_to_world_seat(int(tp.get("seat", 0))))
+					world.set_table_projection(L10n.pick("借刀杀人", "HIRED GUN"), L10n.pick("锁定 %s", "LOCKED %s", [L10n.player_name(tp)]), CrooksTheme.BLOOD_DANGER, _net_to_world_seat(int(tp.get("seat", 0))))
 					sfx.play("tick", -5.0)
 		"ai_emote":
 			if not payload.is_empty():
@@ -1443,7 +1451,7 @@ func _apply_net_ai_cue(kind: String, pid_int: int, payload: String) -> void:
 		"handoff_pass":
 			world.set_mood(wpid, "pass", 1.1)
 			sfx.play("tick", -4.0)
-			var col := CrooksTheme.BLOOD_DANGER if payload.contains("流拍") else CrooksTheme.BRASS_GOLD
+			var col := CrooksTheme.BLOOD_DANGER if (payload.contains("流拍") or payload.contains("退回") or payload.contains("returns")) else CrooksTheme.BRASS_GOLD
 			match_hud.set_handoff_prompt(payload, col)
 		"handoff_peek":
 			# Stealth rule: never reveal another player's PEEK card usage!
@@ -1527,7 +1535,7 @@ func _enter_spectator_mode() -> void:
 	spectator_rent_timer = 0.0
 	world.set_spectator_mode(true, "")
 	var lbl := world.get_spectator_label()
-	match_hud.set_spectator_mode(true, lbl if not lbl.is_empty() else "全局赌桌")
+	match_hud.set_spectator_mode(true, lbl if not lbl.is_empty() else L10n.pick("全局赌桌", "Full Table"))
 	_sync_hud_visibility()
 	_update_mouse_capture()
 
@@ -1675,7 +1683,7 @@ func _on_rematch_requested() -> void:
 			net.bind_host_core(core)
 			net.start_network_match()
 		else:
-			toast_stack.push_toast("等待房主开启下一局…", "info", 2.0)
+			toast_stack.push_toast(L10n.pick("等待房主开启下一局…", "Waiting for host to start rematch…"), "info", 2.0)
 	else:
 		_start_new_match()
 
@@ -1749,7 +1757,7 @@ func _current_snipe_target_name() -> String:
 	var cands := _get_snipe_candidates()
 	if cands.is_empty():
 		return ""
-	return str(cands[clampi(snipe_target_idx, 0, cands.size() - 1)]["name"])
+	return L10n.player_name(cands[clampi(snipe_target_idx, 0, cands.size() - 1)])
 
 func _play_item_reveal_sfx(item: String) -> void:
 	if _reveal_sfx_tw != null and _reveal_sfx_tw.is_valid():
@@ -1900,46 +1908,48 @@ func _sync_all() -> void:
 			pass
 		elif t == "BOX_BOUGHT":
 			var it: String = str(core.last_resolution.get("item", "GOLD"))
+			var ev_txt: String = L10n.format_event(ev, core)
 			sfx.play_varied("chip_clink", -2.5, 0.05)
 			_play_item_reveal_sfx(it)
 			if it == "BOMB":
-				cinema_banner.show_impact("定时炸弹！", ev["text"], CrooksTheme.BLOOD_DANGER, 2.7)
+				cinema_banner.show_impact(L10n.pick("定时炸弹！", "TIME BOMB!"), ev_txt, CrooksTheme.BLOOD_DANGER, 2.7)
 				sfx.play_char_bark(_get_player_char_id(actor_id), "shock", -4.5)
 				if core.merchant_id != actor_id and not core.merchant_id.is_empty():
 					sfx.play_char_bark_delayed(_get_player_char_id(core.merchant_id), "laugh", 0.35, -6.5)
 					reveal_mood_override[w_merch] = {"mood": "smug", "dur": 2.4}
 					_queue_reactive_ai_emote(core.merchant_id, "laugh" if randf() < 0.72 else "smoke", 0.75)
 			elif it == "SNIPE":
-				cinema_banner.show_impact("借刀杀人！", ev["text"], CrooksTheme.BLOOD_DANGER, 2.5)
+				cinema_banner.show_impact(L10n.pick("借刀杀人！", "HIRED GUN!"), ev_txt, CrooksTheme.BLOOD_DANGER, 2.5)
 			elif it == "ROBIN_HOOD":
-				cinema_banner.show_banner(ev["text"], CrooksTheme.FELT_SAFE, 2.9)
+				cinema_banner.show_banner(ev_txt, CrooksTheme.FELT_SAFE, 2.9)
 				sfx.play_char_bark(_get_player_char_id(actor_id), "laugh", -6.0)
 				reveal_mood_override[w_actor] = {"mood": "smug", "dur": 2.5}
 				_queue_reactive_ai_emote(actor_id, "coin_flip", 0.85)
 			else:
-				cinema_banner.show_banner(ev["text"], CrooksTheme.BRASS_HOT, 2.9)
+				cinema_banner.show_banner(ev_txt, CrooksTheme.BRASS_HOT, 2.9)
 				reveal_mood_override[w_actor] = {"mood": "smug", "dur": 2.5}
 				_queue_reactive_ai_emote(actor_id, "coin_flip" if randf() < 0.65 else "drink", 0.80)
 				if core.merchant_id != actor_id:
 					reveal_mood_override[w_merch] = {"mood": "pass", "dur": 1.8}
 		elif t == "BOX_UNSOLD":
 			var it: String = str(core.last_resolution.get("item", "GOLD"))
+			var ev_txt: String = L10n.format_event(ev, core)
 			_play_item_reveal_sfx(it)
 			if it == "BOMB":
-				cinema_banner.show_impact("自作自受！", ev["text"], CrooksTheme.BLOOD_DANGER, 2.7)
+				cinema_banner.show_impact(L10n.pick("自作自受！", "BACKFIRE!"), ev_txt, CrooksTheme.BLOOD_DANGER, 2.7)
 				sfx.play_char_bark(_get_player_char_id(core.merchant_id), "shock", -4.5)
 			else:
-				cinema_banner.show_banner(ev["text"], CrooksTheme.BRASS_HOT, 2.8)
+				cinema_banner.show_banner(ev_txt, CrooksTheme.BRASS_HOT, 2.8)
 				if it != "SNIPE":
 					reveal_mood_override[w_merch] = {"mood": "pass", "dur": 1.8}
 		elif t == "RENT_DEFAULTED":
 			world.set_mood(w_actor, "shock", 3.0)
 			sfx.play_char_bark(_get_player_char_id(actor_id), "shock", -2.5)
 		elif t == "BLACK_MARKET_BAILOUT" or t == "TURN_TIMEOUT":
-			cinema_banner.show_banner(str(ev.get("text", "")), CrooksTheme.BRASS_GOLD, 2.5)
+			cinema_banner.show_banner(L10n.format_event(ev, core), CrooksTheme.BRASS_GOLD, 2.5)
 		elif t == "ROULETTE_BANG":
 			if actor_id == local_pid:
-				cinema_banner.show_impact("实弹击发！", "你出局了", CrooksTheme.BLOOD_DANGER, 2.7)
+				cinema_banner.show_impact(L10n.pick("实弹击发！", "BANG!!"), L10n.pick("你出局了", "You're Out"), CrooksTheme.BLOOD_DANGER, 2.7)
 				if is_online_match:
 					world.hold_roulette_visuals = true
 					post_shot_hold = 2.6
@@ -1950,8 +1960,8 @@ func _sync_all() -> void:
 					tension_vignette.trigger_impact_punch(true)
 					tension_vignette.trigger_death_burst(2.2)
 			else:
-				var pname := str(core.get_player(actor_id).get("name", ""))
-				cinema_banner.show_impact("实弹！", "%s 出局" % pname, CrooksTheme.BLOOD_DANGER, 2.6)
+				var pname := L10n.player_name(core.get_player(actor_id))
+				cinema_banner.show_impact(L10n.pick("实弹！", "BANG!"), L10n.pick("%s 出局", "%s Eliminated", [pname]), CrooksTheme.BLOOD_DANGER, 2.6)
 				if is_client_online or (is_online_match and actor_is_human):
 					world.hold_roulette_visuals = true
 					post_shot_hold = 2.5
@@ -1962,7 +1972,7 @@ func _sync_all() -> void:
 					tension_vignette.trigger_impact_punch(true)
 		elif t == "ROULETTE_CLICK":
 			if actor_id == local_pid:
-				cinema_banner.show_impact("空 枪 ！", "惊险逃生", CrooksTheme.FELT_SAFE, 2.3)
+				cinema_banner.show_impact(L10n.pick("空 枪 ！", "CLICK!"), L10n.pick("惊险逃生", "Empty Chamber — Survived"), CrooksTheme.FELT_SAFE, 2.3)
 				if is_online_match:
 					world.hold_roulette_visuals = true
 					post_shot_hold = 2.2
@@ -1974,8 +1984,8 @@ func _sync_all() -> void:
 					tension_vignette.trigger_spike(0.32)
 					tension_vignette.trigger_flash(CrooksTheme.BRASS_HOT, 0.24)
 			else:
-				var pname := str(core.get_player(actor_id).get("name", ""))
-				cinema_banner.show_impact("空 枪 ！", "%s 逃生" % pname, CrooksTheme.FELT_SAFE, 2.3)
+				var pname := L10n.player_name(core.get_player(actor_id))
+				cinema_banner.show_impact(L10n.pick("空 枪 ！", "CLICK!"), L10n.pick("%s 逃生", "%s Survived", [pname]), CrooksTheme.FELT_SAFE, 2.3)
 				if is_client_online or (is_online_match and actor_is_human):
 					world.hold_roulette_visuals = true
 					post_shot_hold = 2.2
@@ -1985,7 +1995,7 @@ func _sync_all() -> void:
 					world.trigger_ai_shot(w_actor, false)
 					world.trigger_blank_relief(w_actor)
 		elif t == "SNIPE_CHOSEN":
-			cinema_banner.show_impact("借刀锁定！", ev["text"], CrooksTheme.BLOOD_DANGER, 2.3)
+			cinema_banner.show_impact(L10n.pick("借刀锁定！", "TARGET LOCKED!"), L10n.format_event(ev, core), CrooksTheme.BLOOD_DANGER, 2.3)
 			sfx.play("snipe")
 			world.set_mood(w_actor, "point", 2.4)
 			if core.roulette_target_id != "":
@@ -2027,14 +2037,16 @@ func _sync_all() -> void:
 	if core.phase == "SNIPE_TARGET" and prev_synced_phase != "SNIPE_TARGET":
 		sfx.play("tension_drone", -2.0)
 		if core.snipe_shooter_id == local_pid:
-			cinema_banner.show_impact("借刀锁定！", "选一人立刻开枪", CrooksTheme.BLOOD_DANGER, 2.3)
+			cinema_banner.show_impact(L10n.pick("借刀锁定！", "HIRED GUN!"), L10n.pick("选一人立刻开枪", "Pick someone to pull the trigger"), CrooksTheme.BLOOD_DANGER, 2.3)
 	if not world.hold_roulette_visuals:
 		_maybe_trigger_roulette_entry_fx()
 	if core.phase == "MERCHANT_PEEK_AND_PRICE" and core.merchant_id == local_pid:
-		var hname := str(core.get_player(local_pid).get("name", "你"))
+		var hname := L10n.player_name(core.get_player(local_pid))
+		if hname.is_empty():
+			hname = L10n.t("common.you")
 		world.set_table_projection(
-			"%s 坐庄" % hname,
-			"暗换炸弹 · %s" % CrooksTheme.format_dollars(draft_price) if draft_use_swap else "报价 %s" % CrooksTheme.format_dollars(draft_price),
+			L10n.pick("%s 坐庄", "%s DEALS", [hname]),
+			L10n.pick("暗换炸弹 · %s", "BOMB SWAPPED · %s", [CrooksTheme.format_dollars(draft_price)]) if draft_use_swap else L10n.pick("报价 %s", "ASK %s", [CrooksTheme.format_dollars(draft_price)]),
 			CrooksTheme.BLOOD_DANGER if draft_use_swap else CrooksTheme.BRASS_HOT,
 			0
 		)
@@ -2042,7 +2054,7 @@ func _sync_all() -> void:
 		var cands := _get_snipe_candidates()
 		if not cands.is_empty():
 			var cand: Dictionary = cands[clampi(snipe_target_idx, 0, cands.size() - 1)]
-			world.set_table_projection("借刀杀人", "锁定 %s" % str(cand["name"]), CrooksTheme.BLOOD_DANGER, _net_to_world_seat(int(cand["seat"])))
+			world.set_table_projection(L10n.pick("借刀杀人", "HIRED GUN"), L10n.pick("锁定 %s", "LOCKED %s", [L10n.player_name(cand)]), CrooksTheme.BLOOD_DANGER, _net_to_world_seat(int(cand["seat"])))
 
 	match_hud.sync_from_core(core, draft_price, draft_use_swap, _current_snipe_target_name(), human_shot_stage, _is_human_social_on_cooldown(), emote_cooldowns)
 	if is_online_match:
@@ -2070,7 +2082,7 @@ func _sync_phase_overlays() -> void:
 			if pid == local_pid:
 				human_paid = bool(o["paid"])
 			outcomes.append({
-				"name": str(p.get("name", pid)),
+				"name": L10n.player_name(p) if not p.is_empty() else pid,
 				"is_human": (pid == local_pid),
 				"paid": bool(o["paid"]),
 				"amount": int(o["amount"]),
@@ -2107,7 +2119,7 @@ func _sync_phase_overlays() -> void:
 		gameover_overlay.set_network_mode(is_online_match, is_online_match and net.is_room_host())
 		var w := core.get_player(core.winner_id)
 		var won: bool = (not w.is_empty()) and (str(w.get("id", "")) == local_pid)
-		var wname: String = str(w["name"]) if not w.is_empty() else ""
+		var wname: String = L10n.player_name(w) if not w.is_empty() else ""
 		if phase_changed:
 			if won:
 				sfx.play("victory", -2.0)
@@ -2164,15 +2176,15 @@ func _schedule_next_step() -> void:
 				net.broadcast_ai_cue("roulette_stage", _pid_str_to_int(act_pid), "raise_mid")
 			ai_cooldown = 1.40 if sp else 1.10
 		elif core.phase == "BUYER_DECISION":
-			var bname: String = str(core.get_player(act_pid).get("name", ""))
-			var mname: String = str(core.get_player(core.merchant_id).get("name", ""))
+			var bname: String = L10n.player_name(core.get_player(act_pid))
+			var mname: String = L10n.player_name(core.get_player(core.merchant_id))
 			var consider_txt := ""
 			if ai_price_pause_pending:
 				ai_price_pause_pending = false
-				consider_txt = "%s 报价 %s → %s" % [mname, CrooksTheme.format_dollars(core.asking_price), bname]
+				consider_txt = L10n.pick("%s 报价 %s → %s", "%s asks %s → %s", [mname, CrooksTheme.format_dollars(core.asking_price), bname])
 				ai_cooldown = 2.15 if sp else 1.35
 			else:
-				consider_txt = "%s 验价 %s…" % [bname, CrooksTheme.format_dollars(core.asking_price)]
+				consider_txt = L10n.pick("%s 验价 %s…", "%s inspects %s…", [bname, CrooksTheme.format_dollars(core.asking_price)])
 				ai_cooldown = 1.55 if sp else 1.05
 			world.set_mood(_net_to_world_pid(act_pid), "consider", ai_cooldown)
 			match_hud.set_handoff_prompt(consider_txt, CrooksTheme.BRASS_HOT)
@@ -2180,8 +2192,8 @@ func _schedule_next_step() -> void:
 				net.broadcast_ai_cue("handoff_consider", _pid_str_to_int(act_pid), consider_txt)
 		elif core.phase == "MERCHANT_PEEK_AND_PRICE":
 			ai_price_pause_pending = false
-			var mname: String = str(core.get_player(core.merchant_id).get("name", ""))
-			var merch_txt := "%s 定价中…" % mname
+			var mname: String = L10n.player_name(core.get_player(core.merchant_id))
+			var merch_txt := L10n.pick("%s 定价中…", "%s is pricing…", [mname])
 			match_hud.set_handoff_prompt(merch_txt, CrooksTheme.PARCHMENT)
 			if is_online_match:
 				net.broadcast_ai_cue("handoff_merchant", _pid_str_to_int(core.merchant_id), merch_txt)
@@ -2204,10 +2216,12 @@ func _adjust_price(delta: int) -> void:
 	match_hud.pulse_dial(-1 if delta < 0 else 1)
 	match_hud.flash_keycap("ADJUST")
 	world.notify_price_adjusted(draft_price, delta)
-	var hname := str(core.get_player(local_pid).get("name", "你"))
+	var hname := L10n.player_name(core.get_player(local_pid))
+	if hname.is_empty():
+		hname = L10n.t("common.you")
 	world.set_table_projection(
-		"%s 坐庄" % hname,
-		"暗换炸弹 · %s" % CrooksTheme.format_dollars(draft_price) if draft_use_swap else "报价 %s" % CrooksTheme.format_dollars(draft_price),
+		L10n.pick("%s 坐庄", "%s DEALS", [hname]),
+		L10n.pick("暗换炸弹 · %s", "BOMB SWAPPED · %s", [CrooksTheme.format_dollars(draft_price)]) if draft_use_swap else L10n.pick("报价 %s", "ASK %s", [CrooksTheme.format_dollars(draft_price)]),
 		CrooksTheme.BLOOD_DANGER if draft_use_swap else CrooksTheme.BRASS_HOT,
 		0
 	)
@@ -2260,10 +2274,12 @@ func _do_human_pass() -> void:
 		net.submit_player_action("pass")
 		return
 	if core.phase == "BUYER_DECISION" and core.current_buyer_id == local_pid and core.buyer_queue.size() <= 1:
-		var mname := str(core.get_player(core.merchant_id).get("name", "掌柜"))
+		var mname := L10n.player_name(core.get_player(core.merchant_id))
+		if mname.is_empty():
+			mname = L10n.pick("掌柜", "Dealer")
 		sfx.play("box_slide")
 		world.play_fp_box_push(false)
-		match_hud.set_handoff_prompt("全员过牌 · 退回 %s" % mname, CrooksTheme.BRASS_GOLD)
+		match_hud.set_handoff_prompt(L10n.pick("全员过牌 · 退回 %s", "All passed · Back to %s", [mname]), CrooksTheme.BRASS_GOLD)
 		pending_human_pass_timer = 0.85
 		return
 	if core.act_pass_box(local_pid):
@@ -2397,7 +2413,7 @@ func _cycle_snipe_target(step: int) -> void:
 	if is_online_match:
 		_last_broadcast_snipe_target = cand_id
 		net.broadcast_ai_cue("snipe_highlight", _pid_str_to_int(local_pid), cand_id)
-	world.set_table_projection("借刀杀人", "锁定 %s" % str(cand["name"]), CrooksTheme.BLOOD_DANGER, _net_to_world_seat(int(cand["seat"])))
+	world.set_table_projection(L10n.pick("借刀杀人", "HIRED GUN"), L10n.pick("锁定 %s", "LOCKED %s", [L10n.player_name(cand)]), CrooksTheme.BLOOD_DANGER, _net_to_world_seat(int(cand["seat"])))
 	match_hud.sync_from_core(core, draft_price, draft_use_swap, _current_snipe_target_name(), 0, _is_human_social_on_cooldown(), emote_cooldowns)
 	match_hud.pulse_dial(-1 if step < 0 else 1)
 	match_hud.flash_keycap("ADJUST")
@@ -2504,7 +2520,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		var now_muted := voice.is_muted()
 		sfx.play("tick", -4.0)
 		_sync_mic_ui_state()
-		toast_stack.push_toast("麦克风已关闭" if now_muted else "麦克风已开启", "warn" if now_muted else "safe", 1.8)
+		toast_stack.push_toast(L10n.pick("麦克风已关闭", "Mic muted") if now_muted else L10n.pick("麦克风已开启", "Mic unmuted"), "warn" if now_muted else "safe", 1.8)
 		return
 
 	if _is_in_login():
@@ -2936,10 +2952,10 @@ func _execute_ai_step() -> void:
 		ai_decision_stage = 1
 		var sp := not is_online_match
 		var pid: String = str(act["player_id"])
-		var bname: String = str(core.get_player(pid).get("name", ""))
+		var bname: String = L10n.player_name(core.get_player(pid))
 		match act["type"]:
 			"BUY_BOX":
-				var buy_txt := "%s 买下 %s！" % [bname, CrooksTheme.format_dollars(core.asking_price)]
+				var buy_txt := L10n.pick("%s 买下 %s！", "%s BUYS for %s!", [bname, CrooksTheme.format_dollars(core.asking_price)])
 				match_hud.set_handoff_prompt(buy_txt, CrooksTheme.FELT_SAFE)
 				world.set_mood(_net_to_world_pid(pid), "buy", 1.35)
 				sfx.play("tick")
@@ -2952,10 +2968,12 @@ func _execute_ai_step() -> void:
 				var pass_col := CrooksTheme.BRASS_GOLD
 				if core.buyer_queue.size() > 1:
 					var next_p := maxi(GameCore.MIN_PASSED_PRICE, core.asking_price - GameCore.PASS_DISCOUNT)
-					pass_txt = "%s 过牌 → %s" % [bname, CrooksTheme.format_dollars(next_p)]
+					pass_txt = L10n.pick("%s 过牌 → %s", "%s passes → %s", [bname, CrooksTheme.format_dollars(next_p)])
 				else:
-					var mname: String = str(core.get_player(core.merchant_id).get("name", "掌柜"))
-					pass_txt = "%s 过牌 · 退回 %s" % [bname, mname]
+					var mname: String = L10n.player_name(core.get_player(core.merchant_id))
+					if mname.is_empty():
+						mname = L10n.pick("掌柜", "Dealer")
+					pass_txt = L10n.pick("%s 过牌 · 退回 %s", "%s passes · Back to %s", [bname, mname])
 					pass_col = CrooksTheme.BLOOD_DANGER
 				match_hud.set_handoff_prompt(pass_txt, pass_col)
 				world.set_mood(_net_to_world_pid(pid), "pass", 1.35)
@@ -3159,3 +3177,7 @@ func _try_autonomous_ai_social_action() -> void:
 		world.play_social_emote(wpid, picked, 0.0)
 		if is_online_match:
 			net.broadcast_ai_cue("ai_emote", _pid_str_to_int(chosen_pid), picked)
+
+
+func _exit_tree() -> void:
+	L10n.clear_listeners()

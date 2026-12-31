@@ -119,6 +119,7 @@ func _test_screen_router_exclusivity() -> void:
 	vp.free()
 
 func _initialize() -> void:
+	L10n.set_lang("zh", false)
 	await _test_screen_router_exclusivity()
 
 	var core := GameCore.new()
@@ -805,5 +806,6 @@ func _initialize() -> void:
 		await process_frame
 		vp8.free()
 
+	L10n.clear_listeners()
 	print("GODOT_UI_LAYOUT_TESTS: %d failed across %d viewport sizes" % [_failed, SIZES.size()])
 	quit(1 if _failed > 0 else 0)

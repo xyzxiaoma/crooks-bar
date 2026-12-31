@@ -48,6 +48,7 @@ var _busy := false
 var _server_url := DEFAULT_SERVER_URL
 
 var _left_col: VBoxContainer
+var _title_block: VBoxContainer
 var _card_panel: PanelContainer
 var _card_body: VBoxContainer
 var _fields_box: VBoxContainer
@@ -55,14 +56,20 @@ var _fields_box: VBoxContainer
 var _status_dot: _ServerStatusDot
 var _status_lbl: Label
 var _retry_btn: Button
+var _last_srv_online := false
+var _last_srv_custom_text := ""
 
 var _tab_login_btn: Button
 var _tab_register_btn: Button
 
+var _user_lbl: Label
 var _user_edit: LineEdit
+var _nick_lbl: Label
 var _nick_row: VBoxContainer
 var _nick_edit: LineEdit
+var _pass_lbl: Label
 var _pass_edit: LineEdit
+var _confirm_lbl: Label
 var _confirm_row: VBoxContainer
 var _confirm_edit: LineEdit
 
@@ -71,6 +78,7 @@ var _remember_cb: CheckBox
 var _feedback_lbl: Label
 var _submit_btn: Button
 
+var _lang_btn: Button
 var _settings_btn: Button
 var _quit_btn: Button
 
@@ -80,6 +88,7 @@ func _ready() -> void:
 	visible = false
 	theme = CrooksTheme.get_theme()
 	_build_ui()
+	L10n.on_change(Callable(self, "refresh_locale"))
 	_set_mode("login", false)
 
 func _build_ui() -> void:
@@ -122,9 +131,9 @@ func _build_ui() -> void:
 	add_child(_left_col)
 
 	# Style C Bold Graphic Game Logo Block
-	var title_block := CrooksTheme.make_editorial_title("奸商酒馆", "CROOK'S BAR", true)
-	title_block.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	_left_col.add_child(title_block)
+	_title_block = CrooksTheme.make_editorial_title("", "", true)
+	_title_block.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_left_col.add_child(_title_block)
 
 	# Docked Folder Index Tabs + Deep Wine-Burgundy Velvet Riveted Card Stack
 	var card_stack := VBoxContainer.new()
@@ -144,11 +153,11 @@ func _build_ui() -> void:
 	tabs.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tab_margin.add_child(tabs)
 
-	_tab_login_btn = CrooksTheme.make_underline_tab("账号登录", true, 15)
+	_tab_login_btn = CrooksTheme.make_underline_tab(L10n.pick("账号登录", "Sign In"), true, 15)
 	_tab_login_btn.pressed.connect(func() -> void: _set_mode("login", true))
 	tabs.add_child(_tab_login_btn)
 
-	_tab_register_btn = CrooksTheme.make_underline_tab("注册新账号", false, 15)
+	_tab_register_btn = CrooksTheme.make_underline_tab(L10n.pick("注册新账号", "Create Account"), false, 15)
 	_tab_register_btn.pressed.connect(func() -> void: _set_mode("register", true))
 	tabs.add_child(_tab_register_btn)
 
@@ -175,17 +184,19 @@ func _build_ui() -> void:
 	identity_pair.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_fields_box.add_child(identity_pair)
 
-	_user_edit = CrooksTheme.make_input_field("3-24位字母数字下划线", Vector2(150, 38), false, false)
+	_user_edit = CrooksTheme.make_input_field(L10n.pick("3-24位字母数字下划线", "3-24 letters, digits, _"), Vector2(150, 38), false, false)
 	_user_edit.max_length = 24
 	_user_edit.text_submitted.connect(func(_t: String) -> void: _on_submit_pressed())
-	var user_box := _make_stacked_field("账号", _user_edit)
+	var user_box := _make_stacked_field(L10n.pick("账号", "Username"), _user_edit)
+	_user_lbl = user_box.get_child(0) as Label
 	user_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	identity_pair.add_child(user_box)
 
-	_nick_edit = CrooksTheme.make_input_field("选填，留空同账号", Vector2(150, 38), false, false)
+	_nick_edit = CrooksTheme.make_input_field(L10n.pick("选填，留空同账号", "Optional display name"), Vector2(150, 38), false, false)
 	_nick_edit.max_length = 16
 	_nick_edit.text_submitted.connect(func(_t: String) -> void: _on_submit_pressed())
-	_nick_row = _make_stacked_field("酒馆昵称（选填）", _nick_edit)
+	_nick_row = _make_stacked_field(L10n.pick("酒馆昵称（选填）", "Nickname (Optional)"), _nick_edit)
+	_nick_lbl = _nick_row.get_child(0) as Label
 	_nick_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	identity_pair.add_child(_nick_row)
 
@@ -194,17 +205,19 @@ func _build_ui() -> void:
 	secret_pair.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_fields_box.add_child(secret_pair)
 
-	_pass_edit = CrooksTheme.make_input_field("输入密码（至少6位）", Vector2(150, 38), false, true)
+	_pass_edit = CrooksTheme.make_input_field(L10n.pick("输入密码（至少6位）", "Password (6+ chars)"), Vector2(150, 38), false, true)
 	_pass_edit.max_length = 64
 	_pass_edit.text_submitted.connect(func(_t: String) -> void: _on_submit_pressed())
-	var pass_box := _make_stacked_field("密码", _pass_edit)
+	var pass_box := _make_stacked_field(L10n.pick("密码", "Password"), _pass_edit)
+	_pass_lbl = pass_box.get_child(0) as Label
 	pass_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	secret_pair.add_child(pass_box)
 
-	_confirm_edit = CrooksTheme.make_input_field("再次输入密码", Vector2(150, 38), false, true)
+	_confirm_edit = CrooksTheme.make_input_field(L10n.pick("再次输入密码", "Re-enter password"), Vector2(150, 38), false, true)
 	_confirm_edit.max_length = 64
 	_confirm_edit.text_submitted.connect(func(_t: String) -> void: _on_submit_pressed())
-	_confirm_row = _make_stacked_field("确认密码", _confirm_edit)
+	_confirm_row = _make_stacked_field(L10n.pick("确认密码", "Confirm Password"), _confirm_edit)
+	_confirm_lbl = _confirm_row.get_child(0) as Label
 	_confirm_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	secret_pair.add_child(_confirm_row)
 
@@ -222,7 +235,7 @@ func _build_ui() -> void:
 	flat_sb.content_margin_bottom = 1.0
 
 	_remember_cb = CheckBox.new()
-	_remember_cb.text = "记住通行证"
+	_remember_cb.text = L10n.pick("记住通行证", "Remember session")
 	_remember_cb.button_pressed = true
 	_remember_cb.focus_mode = Control.FOCUS_ALL
 	_remember_cb.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -243,7 +256,7 @@ func _build_ui() -> void:
 	_card_body.add_child(_feedback_lbl)
 
 	# Iconic Style C Crimson-Gold 3D Beveled Poker CTA
-	_submit_btn = CrooksTheme.make_primary_brass_cta("推门入馆", Vector2(360, 48))
+	_submit_btn = CrooksTheme.make_primary_brass_cta(L10n.pick("推门入馆", "ENTER THE TAVERN"), Vector2(360, 48))
 	_submit_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_submit_btn.pressed.connect(_on_submit_pressed)
 	_card_body.add_child(_submit_btn)
@@ -284,11 +297,11 @@ func _build_ui() -> void:
 	_status_dot = _ServerStatusDot.new()
 	status_row.add_child(_status_dot)
 
-	_status_lbl = CrooksTheme.make_label("连接中…", 12, CrooksTheme.ASH_MUTED, false, true)
+	_status_lbl = CrooksTheme.make_label(L10n.pick("连接中…", "Connecting…"), 12, CrooksTheme.ASH_MUTED, false, true)
 	_status_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	status_row.add_child(_status_lbl)
 
-	_retry_btn = CrooksTheme.make_ghost_button("重试", 12, Vector2(54, 26), CrooksTheme.BRASS_GOLD)
+	_retry_btn = CrooksTheme.make_ghost_button(L10n.pick("重试", "Retry"), 12, Vector2(58, 26), CrooksTheme.BRASS_GOLD)
 	_retry_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_retry_btn.pressed.connect(func() -> void:
 		ui_sfx.emit("click")
@@ -296,12 +309,12 @@ func _build_ui() -> void:
 	)
 	status_row.add_child(_retry_btn)
 
-	# 4. Bottom-Right Chunky Beveled Game Utility Buttons (设置 | 退出)
+	# 4. Bottom-Right Chunky Beveled Game Utility Buttons (Language | Settings | Quit)
 	var bot_row := HBoxContainer.new()
 	bot_row.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	bot_row.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	bot_row.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	bot_row.offset_left = -200.0
+	bot_row.offset_left = -290.0
 	bot_row.offset_right = -26.0
 	bot_row.offset_top = -62.0
 	bot_row.offset_bottom = -22.0
@@ -310,14 +323,22 @@ func _build_ui() -> void:
 	bot_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(bot_row)
 
-	_settings_btn = CrooksTheme.make_ghost_button("设置", 13, Vector2(78, 36), CrooksTheme.BRASS_GOLD)
+	_lang_btn = CrooksTheme.make_ghost_button(L10n.t("lang.toggle_btn"), 13, Vector2(64, 36), CrooksTheme.BRASS_GOLD)
+	_lang_btn.tooltip_text = L10n.t("lang.toggle_tooltip")
+	_lang_btn.pressed.connect(func() -> void:
+		ui_sfx.emit("click")
+		L10n.toggle_lang()
+	)
+	bot_row.add_child(_lang_btn)
+
+	_settings_btn = CrooksTheme.make_ghost_button(L10n.pick("设置", "Settings"), 13, Vector2(88, 36), CrooksTheme.BRASS_GOLD)
 	_settings_btn.pressed.connect(func() -> void:
 		ui_sfx.emit("click")
 		settings_requested.emit()
 	)
 	bot_row.add_child(_settings_btn)
 
-	_quit_btn = CrooksTheme.make_ghost_button("退出", 13, Vector2(78, 36), CrooksTheme.ASH_MUTED)
+	_quit_btn = CrooksTheme.make_ghost_button(L10n.pick("退出", "Quit"), 13, Vector2(78, 36), CrooksTheme.ASH_MUTED)
 	_quit_btn.pressed.connect(func() -> void:
 		ui_sfx.emit("click")
 		quit_requested.emit()
@@ -352,7 +373,7 @@ func _set_mode(next_mode: String, play_sfx: bool) -> void:
 	var is_reg := (_mode == "register")
 	_nick_row.visible = is_reg
 	_confirm_row.visible = is_reg
-	_submit_btn.text = "注册并入馆" if is_reg else "推门入馆"
+	_submit_btn.text = L10n.pick("注册并入馆", "REGISTER & ENTER") if is_reg else L10n.pick("推门入馆", "ENTER THE TAVERN")
 	CrooksTheme.set_underline_tab_active(_tab_login_btn, not is_reg)
 	CrooksTheme.set_underline_tab_active(_tab_register_btn, is_reg)
 
@@ -390,25 +411,25 @@ func _on_submit_pressed() -> void:
 	var server_url := _get_server_url()
 
 	if uname.is_empty():
-		set_error("请输入账号")
+		set_error(L10n.pick("请输入账号", "Please enter a username."))
 		_user_edit.grab_focus()
 		return
 	if pwd.is_empty():
-		set_error("请输入密码")
+		set_error(L10n.pick("请输入密码", "Please enter a password."))
 		_pass_edit.grab_focus()
 		return
 
 	if _mode == "register":
 		if not _is_valid_username(uname):
-			set_error("账号须为 3-24 位字母、数字或下划线")
+			set_error(L10n.pick("账号须为 3-24 位字母、数字或下划线", "Username must be 3–24 letters, digits, or underscores."))
 			_user_edit.grab_focus()
 			return
 		if pwd.length() < 6:
-			set_error("密码长度至少为 6 位")
+			set_error(L10n.pick("密码长度至少为 6 位", "Password must be at least 6 characters."))
 			_pass_edit.grab_focus()
 			return
 		if pwd != _confirm_edit.text:
-			set_error("两次输入的密码不一致")
+			set_error(L10n.pick("两次输入的密码不一致", "Passwords do not match."))
 			_confirm_edit.grab_focus()
 			return
 		var nick := _nick_edit.text.strip_edges()
@@ -441,18 +462,20 @@ func hide_screen(animate := true) -> void:
 		visible = false
 
 func set_server_status(online: bool, text: String) -> void:
+	_last_srv_online = online
+	_last_srv_custom_text = text
 	if _status_lbl == null:
 		return
 	var trimmed := text.strip_edges()
 	if online:
 		_status_dot.state = "online"
-		_status_lbl.text = trimmed if not trimmed.is_empty() else "服务在线"
+		_status_lbl.text = trimmed if not trimmed.is_empty() else L10n.pick("服务在线", "Server Online")
 		_status_lbl.add_theme_color_override("font_color", CrooksTheme.FELT_SAFE)
 		_retry_btn.visible = false
 	else:
-		var is_checking := trimmed.contains("连接中") or trimmed.contains("检查")
+		var is_checking := trimmed.contains("连接中") or trimmed.contains("检查") or trimmed.to_lower().contains("connect") or trimmed.to_lower().contains("check")
 		_status_dot.state = "checking" if is_checking else "offline"
-		_status_lbl.text = trimmed if not trimmed.is_empty() else "服务离线"
+		_status_lbl.text = trimmed if not trimmed.is_empty() else L10n.pick("服务离线", "Server Offline")
 		_status_lbl.add_theme_color_override("font_color", CrooksTheme.BRASS_GOLD if is_checking else CrooksTheme.BLOOD_DANGER)
 		_retry_btn.visible = true
 
@@ -470,13 +493,13 @@ func set_busy(busy: bool, msg: String = "") -> void:
 	_submit_btn.disabled = busy
 	_retry_btn.disabled = busy
 	if busy:
-		_submit_btn.text = msg if not msg.is_empty() else "验证通行证…"
+		_submit_btn.text = msg if not msg.is_empty() else L10n.pick("验证通行证…", "Verifying…")
 		if not msg.is_empty():
 			_feedback_lbl.text = msg
 			_feedback_lbl.add_theme_color_override("font_color", CrooksTheme.BRASS_HOT)
 			_feedback_lbl.visible = true
 	else:
-		_submit_btn.text = "注册并入馆" if _mode == "register" else "推门入馆"
+		_submit_btn.text = L10n.pick("注册并入馆", "REGISTER & ENTER") if _mode == "register" else L10n.pick("推门入馆", "ENTER THE TAVERN")
 		if _feedback_lbl.get_theme_color("font_color") == CrooksTheme.BRASS_HOT:
 			_feedback_lbl.visible = false
 
@@ -495,3 +518,41 @@ func prefill(username: String, server_url: String, remember: bool) -> void:
 		_server_url = server_url.strip_edges()
 	if _remember_cb != null:
 		_remember_cb.button_pressed = remember
+
+func refresh_locale() -> void:
+	if _title_block != null:
+		CrooksTheme.refresh_editorial_title(_title_block)
+	if _tab_login_btn != null:
+		_tab_login_btn.text = L10n.pick("账号登录", "Sign In")
+	if _tab_register_btn != null:
+		_tab_register_btn.text = L10n.pick("注册新账号", "Create Account")
+	if _user_lbl != null:
+		_user_lbl.text = L10n.pick("账号", "Username")
+	if _user_edit != null:
+		_user_edit.placeholder_text = L10n.pick("3-24位字母数字下划线", "3-24 letters, digits, _")
+	if _nick_lbl != null:
+		_nick_lbl.text = L10n.pick("酒馆昵称（选填）", "Nickname (Optional)")
+	if _nick_edit != null:
+		_nick_edit.placeholder_text = L10n.pick("选填，留空同账号", "Optional display name")
+	if _pass_lbl != null:
+		_pass_lbl.text = L10n.pick("密码", "Password")
+	if _pass_edit != null:
+		_pass_edit.placeholder_text = L10n.pick("输入密码（至少6位）", "Password (6+ chars)")
+	if _confirm_lbl != null:
+		_confirm_lbl.text = L10n.pick("确认密码", "Confirm Password")
+	if _confirm_edit != null:
+		_confirm_edit.placeholder_text = L10n.pick("再次输入密码", "Re-enter password")
+	if _remember_cb != null:
+		_remember_cb.text = L10n.pick("记住通行证", "Remember session")
+	if _retry_btn != null:
+		_retry_btn.text = L10n.pick("重试", "Retry")
+	if _lang_btn != null:
+		_lang_btn.text = L10n.t("lang.toggle_btn")
+		_lang_btn.tooltip_text = L10n.t("lang.toggle_tooltip")
+	if _settings_btn != null:
+		_settings_btn.text = L10n.pick("设置", "Settings")
+	if _quit_btn != null:
+		_quit_btn.text = L10n.pick("退出", "Quit")
+	if not _busy and _submit_btn != null:
+		_submit_btn.text = L10n.pick("注册并入馆", "REGISTER & ENTER") if _mode == "register" else L10n.pick("推门入馆", "ENTER THE TAVERN")
+	set_server_status(_last_srv_online, "")

@@ -22,8 +22,18 @@ signal character_selected(idx: int)
 signal ui_sfx(key: String)
 
 var _left_panel: VBoxContainer
+var _title_block: VBoxContainer
 var _account_badge: AccountBadge
 var _version_btn: Button
+var _lang_btn: Button
+var _has_update_badge := false
+var _latest_ver_badge := ""
+var _mandatory_badge := false
+var _mp_btn: Button
+var _solo_btn: Button
+var _guide_btn: Button
+var _settings_btn: Button
+var _quit_btn: Button
 var _action_btns: Array[Button] = []
 var _menu_spacers: Dictionary = {}  # Button -> Control (for smooth slide-right focus micro-motion)
 
@@ -44,6 +54,7 @@ func _ready() -> void:
 	visible = false
 	theme = CrooksTheme.get_theme()
 	_build_ui()
+	L10n.on_change(Callable(self, "refresh_locale"))
 
 func _build_ui() -> void:
 	# 1. Left Feathered Dark-Burgundy / Ink Vignette Curtain (keeps right ~64% 3D tavern open!)
@@ -86,9 +97,9 @@ func _build_ui() -> void:
 	_left_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_left_panel)
 
-	var title_block := CrooksTheme.make_editorial_title("奸商酒馆", "CROOK'S BAR", false)
-	title_block.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	_left_panel.add_child(title_block)
+	_title_block = CrooksTheme.make_editorial_title("", "", false)
+	_title_block.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_left_panel.add_child(_title_block)
 
 	var menu_box := VBoxContainer.new()
 	menu_box.add_theme_constant_override("separation", 8)
@@ -96,12 +107,12 @@ func _build_ui() -> void:
 	_left_panel.add_child(menu_box)
 
 	# Primary Hero CTA: Iconic Style C Crimson-Gold 3D Beveled Poker CTA
-	var mp_btn := CrooksTheme.make_primary_brass_cta("联机开黑", Vector2(256, 52))
-	mp_btn.pressed.connect(func() -> void:
+	_mp_btn = CrooksTheme.make_primary_brass_cta(L10n.pick("联机开黑", "PLAY ONLINE"), Vector2(256, 52))
+	_mp_btn.pressed.connect(func() -> void:
 		ui_sfx.emit("click")
 		multiplayer_requested.emit()
 	)
-	menu_box.add_child(_wrap_menu_button(mp_btn))
+	menu_box.add_child(_wrap_menu_button(_mp_btn))
 
 	var cta_gap := Control.new()
 	cta_gap.custom_minimum_size = Vector2(1, 4)
@@ -109,36 +120,36 @@ func _build_ui() -> void:
 	menu_box.add_child(cta_gap)
 
 	# 4 Secondary Navigation Items: Chunky Beveled Charcoal-and-Gold Game Buttons
-	var solo_btn := _make_game_menu_button("单人练习局", 16, "SPACE", false)
-	solo_btn.pressed.connect(func() -> void:
+	_solo_btn = _make_game_menu_button(L10n.pick("单人练习局", "Solo Practice"), 16, "SPACE", false)
+	_solo_btn.pressed.connect(func() -> void:
 		ui_sfx.emit("click")
 		start_game_requested.emit()
 		play_requested.emit()
 	)
-	menu_box.add_child(_wrap_menu_button(solo_btn))
+	menu_box.add_child(_wrap_menu_button(_solo_btn))
 
-	var guide_btn := _make_game_menu_button("酒馆法则", 16, "F1", false)
-	guide_btn.pressed.connect(func() -> void:
+	_guide_btn = _make_game_menu_button(L10n.pick("酒馆法则", "House Rules"), 16, "F1", false)
+	_guide_btn.pressed.connect(func() -> void:
 		ui_sfx.emit("click")
 		guide_requested.emit()
 	)
-	menu_box.add_child(_wrap_menu_button(guide_btn))
+	menu_box.add_child(_wrap_menu_button(_guide_btn))
 
-	var settings_btn := _make_game_menu_button("系统设置", 16, "", false)
-	settings_btn.pressed.connect(func() -> void:
+	_settings_btn = _make_game_menu_button(L10n.pick("系统设置", "Settings"), 16, "", false)
+	_settings_btn.pressed.connect(func() -> void:
 		ui_sfx.emit("click")
 		settings_requested.emit()
 	)
-	menu_box.add_child(_wrap_menu_button(settings_btn))
+	menu_box.add_child(_wrap_menu_button(_settings_btn))
 
-	var quit_btn := _make_game_menu_button("离开酒馆", 15, "", true)
-	quit_btn.pressed.connect(func() -> void:
+	_quit_btn = _make_game_menu_button(L10n.pick("离开酒馆", "Quit"), 15, "", true)
+	_quit_btn.pressed.connect(func() -> void:
 		ui_sfx.emit("click")
 		quit_requested.emit()
 	)
-	menu_box.add_child(_wrap_menu_button(quit_btn))
+	menu_box.add_child(_wrap_menu_button(_quit_btn))
 
-	_action_btns = [mp_btn, solo_btn, guide_btn, settings_btn, quit_btn]
+	_action_btns = [_mp_btn, _solo_btn, _guide_btn, _settings_btn, _quit_btn]
 	for i in range(_action_btns.size()):
 		var this_b: Button = _action_btns[i]
 		var is_nav := i > 0
@@ -267,24 +278,43 @@ func _build_ui() -> void:
 	_qe_cap.set_meta("_cap_highlight", false)
 	add_child(_qe_cap)
 
-	# 5. Bottom-Left Subtle Version & Auto-Update Pill (never overlaps left menu or showcase card)
+	# 5. Bottom-Left Subtle Version & Auto-Update + Language Switcher Row
+	var foot_row := HBoxContainer.new()
+	foot_row.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	foot_row.offset_left = 52.0
+	foot_row.offset_top = -48.0
+	foot_row.offset_right = 340.0
+	foot_row.offset_bottom = -18.0
+	foot_row.add_theme_constant_override("separation", 8)
+	foot_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(foot_row)
+
 	_version_btn = CrooksTheme.make_ghost_button(
 		"v%s" % AutoUpdater.get_current_version(),
 		12,
 		Vector2(96, 30),
 		CrooksTheme.ASH_MUTED
 	)
-	_version_btn.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	_version_btn.offset_left = 52.0
-	_version_btn.offset_top = -48.0
-	_version_btn.offset_right = 240.0
-	_version_btn.offset_bottom = -18.0
 	_version_btn.focus_mode = Control.FOCUS_NONE
 	_version_btn.pressed.connect(func() -> void:
 		ui_sfx.emit("click")
 		update_requested.emit()
 	)
-	add_child(_version_btn)
+	foot_row.add_child(_version_btn)
+
+	_lang_btn = CrooksTheme.make_ghost_button(
+		L10n.t("lang.toggle_btn"),
+		12,
+		Vector2(56, 30),
+		CrooksTheme.BRASS_GOLD
+	)
+	_lang_btn.focus_mode = Control.FOCUS_NONE
+	_lang_btn.tooltip_text = L10n.t("lang.toggle_tooltip")
+	_lang_btn.pressed.connect(func() -> void:
+		ui_sfx.emit("click")
+		L10n.toggle_lang()
+	)
+	foot_row.add_child(_lang_btn)
 
 	set_selected_character(_selected_idx, false)
 
@@ -531,7 +561,7 @@ func _make_portrait_button(idx: int, cid: String, prof: Dictionary) -> Dictionar
 	btn.custom_minimum_size = Vector2(62, 62)
 	btn.pivot_offset = Vector2(31, 31)
 	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	btn.tooltip_text = str(prof.get("title", prof.get("name", "")))
+	btn.tooltip_text = L10n.char_title(cid)
 	var empty_sb := StyleBoxEmpty.new()
 	btn.add_theme_stylebox_override("normal", empty_sb)
 	btn.add_theme_stylebox_override("hover", empty_sb)
@@ -543,7 +573,7 @@ func _make_portrait_button(idx: int, cid: String, prof: Dictionary) -> Dictionar
 	btn.add_child(frame)
 	wrap.add_child(btn)
 
-	var name_lbl := CrooksTheme.make_label(str(prof["name"]), 11, Color(0.80, 0.74, 0.65, 0.85), false, true)
+	var name_lbl := CrooksTheme.make_label(L10n.char_name(cid), 11, Color(0.80, 0.74, 0.65, 0.85), false, true)
 	name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	wrap.add_child(name_lbl)
 
@@ -592,11 +622,14 @@ func set_user(user: Dictionary, online: bool = true) -> void:
 		_account_badge.set_user(user, online)
 
 func set_update_badge(has_update: bool, latest_version: String = "", mandatory: bool = false) -> void:
+	_has_update_badge = has_update
+	_latest_ver_badge = latest_version
+	_mandatory_badge = mandatory
 	if _version_btn == null:
 		return
 	var cur := AutoUpdater.get_current_version()
 	if has_update and not latest_version.is_empty():
-		_version_btn.text = "有新版本 v%s" % latest_version
+		_version_btn.text = L10n.pick("有新版本 v%s", "Update v%s", [latest_version])
 		var col := CrooksTheme.BLOOD_DANGER if mandatory else CrooksTheme.BRASS_HOT
 		_version_btn.add_theme_color_override("font_color", col)
 		_version_btn.add_theme_color_override("font_hover_color", CrooksTheme.BRASS_HOT)
@@ -609,11 +642,10 @@ func set_selected_character(idx: int, animate := true) -> void:
 	var prev_idx := _selected_idx
 	_selected_idx = clampi(idx, 0, GameCore.CHARACTER_ORDER.size() - 1)
 	var cid: String = GameCore.CHARACTER_ORDER[_selected_idx]
-	var prof: Dictionary = GameCore.CHARACTERS[cid]
 
-	_char_title_lbl.text = str(prof.get("title", prof.get("name", "")))
-	_char_en_lbl.text = str(prof.get("en", "")).to_upper()
-	_char_quote_lbl.text = str(prof.get("tagline", ""))
+	_char_title_lbl.text = L10n.char_title(cid)
+	_char_en_lbl.text = L10n.char_species(cid).to_upper() if L10n.is_en() else str(GameCore.CHARACTERS[cid].get("en", "")).to_upper()
+	_char_quote_lbl.text = L10n.char_tagline(cid)
 
 	for entry in _portrait_btns:
 		var sel: bool = (int(entry["idx"]) == _selected_idx)
@@ -675,3 +707,35 @@ func focus_action_bar(index: int = 0) -> void:
 	var clamped := clampi(index, 0, _action_btns.size() - 1)
 	if is_inside_tree():
 		_action_btns[clamped].grab_focus()
+
+func _set_nav_btn_text(btn: Button, text: String) -> void:
+	if btn == null:
+		return
+	if btn.has_meta("_nav_lbl"):
+		var lbl: Label = btn.get_meta("_nav_lbl")
+		if lbl != null:
+			lbl.text = text
+		btn.tooltip_text = text
+	else:
+		btn.text = text
+
+func refresh_locale() -> void:
+	if _title_block != null:
+		CrooksTheme.refresh_editorial_title(_title_block)
+	if _mp_btn != null:
+		_mp_btn.text = L10n.pick("联机开黑", "PLAY ONLINE")
+	_set_nav_btn_text(_solo_btn, L10n.pick("单人练习局", "Solo Practice"))
+	_set_nav_btn_text(_guide_btn, L10n.pick("酒馆法则", "House Rules"))
+	_set_nav_btn_text(_settings_btn, L10n.pick("系统设置", "Settings"))
+	_set_nav_btn_text(_quit_btn, L10n.pick("离开酒馆", "Quit"))
+	if _lang_btn != null:
+		_lang_btn.text = L10n.t("lang.toggle_btn")
+		_lang_btn.tooltip_text = L10n.t("lang.toggle_tooltip")
+	for entry in _portrait_btns:
+		var cid: String = str(entry["cid"])
+		var btn: Button = entry["btn"]
+		var name_lbl: Label = entry["name_lbl"]
+		btn.tooltip_text = L10n.char_title(cid)
+		name_lbl.text = L10n.char_name(cid)
+	set_update_badge(_has_update_badge, _latest_ver_badge, _mandatory_badge)
+	set_selected_character(_selected_idx, false)

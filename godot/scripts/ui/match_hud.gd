@@ -240,12 +240,18 @@ var _social_cd_fill: ColorRect
 var _social_cd_ratio := 0.0
 var _active_keycaps: Dictionary = {}
 var _social_caps: Dictionary = {}
+var _rent_cap_lbl: Label
+var _soc_tag_lbl: Label
+var _spectator_switch_lbl: Label
+var _spectator_skip_lbl: Label
+var _last_sync_args: Dictionary = {}
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	theme = CrooksTheme.get_theme()
 	_build_ui()
+	L10n.on_change(Callable(self, "refresh_locale"))
 
 func _process(dt: float) -> void:
 	_voice_anim_t += dt * 11.0
@@ -331,7 +337,7 @@ func _build_top_left() -> void:
 	top_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tl.add_child(top_row)
 
-	_night_lbl = CrooksTheme.make_label("第 I 夜  ·  1/3 轮", 19, CrooksTheme.BRASS_HOT, false, true)
+	_night_lbl = CrooksTheme.make_label(L10n.pick("第 I 夜  ·  1/3 轮", "NIGHT I  ·  ROUND 1/3"), 19, CrooksTheme.BRASS_HOT, false, true)
 	_night_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	top_row.add_child(_night_lbl)
 
@@ -363,9 +369,9 @@ func _build_top_left() -> void:
 	var rent_row := HBoxContainer.new()
 	rent_row.add_theme_constant_override("separation", 7)
 	rent_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var rent_cap := CrooksTheme.make_label("本夜房租", 13, CrooksTheme.ASH_MUTED, false, false)
-	rent_cap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	rent_row.add_child(rent_cap)
+	_rent_cap_lbl = CrooksTheme.make_label(L10n.pick("本夜房租", "Rent Due"), 13, CrooksTheme.ASH_MUTED, false, false)
+	_rent_cap_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	rent_row.add_child(_rent_cap_lbl)
 
 	_rent_amount_lbl = CrooksTheme.make_label("$600", 16, CrooksTheme.BRASS_GOLD, true, true)
 	_rent_amount_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -505,7 +511,7 @@ func _build_top_right() -> void:
 	_util_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tr_col.add_child(_util_row)
 
-	for u in [["TAB", "战况"], ["F1", "图鉴"], ["ESC", "菜单"]]:
+	for u in [["TAB", L10n.pick("战况", "Stats")], ["F1", L10n.pick("图鉴", "Rules")], ["ESC", L10n.pick("菜单", "Menu")]]:
 		var pill := CrooksTheme.make_keycap_row(u[0], u[1], CrooksTheme.BRASS_DIM, false, true)
 		pill["cap"].set_meta("_cap_highlight", false)
 		_util_row.add_child(pill["row"])
@@ -527,7 +533,7 @@ func _build_top_right() -> void:
 	_mic_glyph = _HudMicGlyph.new()
 	mrow.add_child(_mic_glyph)
 
-	_mic_status_lbl = CrooksTheme.make_label("麦已开 [M]", 12, CrooksTheme.BRASS_GOLD, false, true)
+	_mic_status_lbl = CrooksTheme.make_label(L10n.pick("麦已开 [M]", "Mic ON [M]"), 12, CrooksTheme.BRASS_GOLD, false, true)
 	_mic_status_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	mrow.add_child(_mic_status_lbl)
 
@@ -838,12 +844,12 @@ func _build_bottom_right() -> void:
 	_social_sep.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_social_divider_row.add_child(_social_sep)
 
-	var soc_tag := CrooksTheme.make_label("酒馆互动", 11, CrooksTheme.ASH_MUTED, false, false)
-	soc_tag.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	soc_tag.modulate.a = 0.72
-	_social_divider_row.add_child(soc_tag)
+	_soc_tag_lbl = CrooksTheme.make_label(L10n.pick("酒馆互动", "Emotes"), 11, CrooksTheme.ASH_MUTED, false, false)
+	_soc_tag_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_soc_tag_lbl.modulate.a = 0.72
+	_social_divider_row.add_child(_soc_tag_lbl)
 
-	# Row 1: Paid Tavern Emotes ([1] 豪饮 -$20, [2] 抽雪茄 -$20) — quieter secondary styling
+	# Row 1: Paid Tavern Emotes ([1] Drink -$20, [2] Cigar -$20) — quieter secondary styling
 	_social_row = HBoxContainer.new()
 	_social_row.alignment = BoxContainer.ALIGNMENT_END
 	_social_row.add_theme_constant_override("separation", 9)
@@ -852,8 +858,8 @@ func _build_bottom_right() -> void:
 	_keycap_dock.add_child(_social_row)
 
 	for spec in [
-		{"id": "DRINK", "key": "1", "label": "豪饮 -$%d" % GameCore.DRINK_COST, "accent": CrooksTheme.BRASS_DIM},
-		{"id": "SMOKE", "key": "2", "label": "抽雪茄 -$%d" % GameCore.SMOKE_COST, "accent": CrooksTheme.BRASS_DIM},
+		{"id": "DRINK", "key": "1", "label": L10n.pick("豪饮 -$%d", "Drink -$%d", [GameCore.DRINK_COST]), "accent": CrooksTheme.BRASS_DIM},
+		{"id": "SMOKE", "key": "2", "label": L10n.pick("抽雪茄 -$%d", "Cigar -$%d", [GameCore.SMOKE_COST]), "accent": CrooksTheme.BRASS_DIM},
 	]:
 		var entry := CrooksTheme.make_keycap_row(str(spec["key"]), str(spec["label"]), spec["accent"], false, true)
 		entry["cap"].set_meta("_cap_highlight", false)
@@ -871,7 +877,7 @@ func _build_bottom_right() -> void:
 		_social_row.add_child(rctrl)
 		_social_caps[sid] = entry
 
-	# Row 2: Free Viral Social Emotes ([3] 拍桌, [4] 狂笑, [5] 抛筹码) — quieter secondary styling
+	# Row 2: Free Viral Social Emotes ([3] Slam, [4] Laugh, [5] Flip Coin) — quieter secondary styling
 	_emote_row = HBoxContainer.new()
 	_emote_row.alignment = BoxContainer.ALIGNMENT_END
 	_emote_row.add_theme_constant_override("separation", 8)
@@ -880,9 +886,9 @@ func _build_bottom_right() -> void:
 	_keycap_dock.add_child(_emote_row)
 
 	for spec in [
-		{"id": "SLAM_POINT", "key": "3", "label": "拍桌", "accent": CrooksTheme.BRASS_DIM},
-		{"id": "LAUGH", "key": "4", "label": "狂笑", "accent": CrooksTheme.BRASS_DIM},
-		{"id": "COIN_FLIP", "key": "5", "label": "抛筹码", "accent": CrooksTheme.BRASS_DIM},
+		{"id": "SLAM_POINT", "key": "3", "label": L10n.pick("拍桌", "Slam"), "accent": CrooksTheme.BRASS_DIM},
+		{"id": "LAUGH", "key": "4", "label": L10n.pick("狂笑", "Laugh"), "accent": CrooksTheme.BRASS_DIM},
+		{"id": "COIN_FLIP", "key": "5", "label": L10n.pick("抛筹码", "Flip"), "accent": CrooksTheme.BRASS_DIM},
 	]:
 		var entry := CrooksTheme.make_keycap_row(str(spec["key"]), str(spec["label"]), spec["accent"], false, true)
 		entry["cap"].set_meta("_cap_highlight", false)
@@ -959,7 +965,7 @@ func _build_spectator_bar() -> void:
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_spectator_bar.add_child(row)
 
-	_spectator_view_lbl = CrooksTheme.make_label("观战模式  ·  视角: 全局赌桌", 15, CrooksTheme.BRASS_HOT, false, true)
+	_spectator_view_lbl = CrooksTheme.make_label(L10n.pick("观战模式  ·  视角: 全局赌桌", "SPECTATING  ·  View: Full Table"), 15, CrooksTheme.BRASS_HOT, false, true)
 	_spectator_view_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row.add_child(_spectator_view_lbl)
 
@@ -968,10 +974,14 @@ func _build_spectator_bar() -> void:
 	sep.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(sep)
 
-	row.add_child(CrooksTheme.make_keycap_row("A / D", "切换视角", CrooksTheme.BRASS_GOLD, false, true)["row"])
-	_spectator_skip_row = CrooksTheme.make_keycap_row("SPACE", "跳过并结算", CrooksTheme.BRASS_HOT, true, true)["row"]
+	var sw_k := CrooksTheme.make_keycap_row("A / D", L10n.pick("切换视角", "Switch View"), CrooksTheme.BRASS_GOLD, false, true)
+	_spectator_switch_lbl = sw_k.get("action_lbl")
+	row.add_child(sw_k["row"])
+	var sk_k := CrooksTheme.make_keycap_row("SPACE", L10n.pick("跳过并结算", "Skip to End"), CrooksTheme.BRASS_HOT, true, true)
+	_spectator_skip_row = sk_k["row"]
+	_spectator_skip_lbl = sk_k.get("action_lbl")
 	row.add_child(_spectator_skip_row)
-	_spectator_net_lbl = CrooksTheme.make_label("联机观战中 · 自由环视牌桌", 13, CrooksTheme.ASH_MUTED, false, false)
+	_spectator_net_lbl = CrooksTheme.make_label(L10n.pick("联机观战中 · 自由环视牌桌", "Spectating Live · Look Around Freely"), 13, CrooksTheme.ASH_MUTED, false, false)
 	_spectator_net_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_spectator_net_lbl.visible = false
 	row.add_child(_spectator_net_lbl)
@@ -1158,19 +1168,19 @@ func set_mic_status(mode: String, muted: bool, speaking: bool, rms: float = 0.0)
 
 	var is_ptt := (mode == "ptt")
 	if muted:
-		_mic_status_lbl.text = "麦已关 [M]"
+		_mic_status_lbl.text = L10n.pick("麦已关 [M]", "Mic OFF [M]")
 		_mic_status_lbl.add_theme_color_override("font_color", CrooksTheme.BLOOD_DANGER)
 		_mic_badge.add_theme_stylebox_override("panel", CrooksTheme.make_action_pill_style(CrooksTheme.BLOOD_DANGER, true))
 	elif speaking:
-		_mic_status_lbl.text = "通话中 [V]" if is_ptt else "麦已开 [M]"
+		_mic_status_lbl.text = L10n.pick("通话中 [V]", "Talking [V]") if is_ptt else L10n.pick("麦已开 [M]", "Mic ON [M]")
 		_mic_status_lbl.add_theme_color_override("font_color", CrooksTheme.FELT_SAFE)
 		_mic_badge.add_theme_stylebox_override("panel", CrooksTheme.make_action_pill_style(CrooksTheme.FELT_SAFE, true))
 	elif is_ptt:
-		_mic_status_lbl.text = "按住 [V] 说话"
+		_mic_status_lbl.text = L10n.pick("按住 [V] 说话", "Hold [V] Talk")
 		_mic_status_lbl.add_theme_color_override("font_color", CrooksTheme.ASH_MUTED)
 		_mic_badge.add_theme_stylebox_override("panel", CrooksTheme.make_action_pill_style(CrooksTheme.BRASS_DIM, false))
 	else:
-		_mic_status_lbl.text = "麦已开 [M]"
+		_mic_status_lbl.text = L10n.pick("麦已开 [M]", "Mic ON [M]")
 		_mic_status_lbl.add_theme_color_override("font_color", CrooksTheme.BRASS_GOLD)
 		_mic_badge.add_theme_stylebox_override("panel", CrooksTheme.make_action_pill_style(CrooksTheme.BRASS_GOLD, false))
 
@@ -1297,19 +1307,19 @@ func update_opponent_strip(core: GameCore) -> void:
 	match core.phase:
 		"MERCHANT_PEEK_AND_PRICE":
 			active_pid = core.merchant_id
-			active_role_tag = "坐庄"
+			active_role_tag = L10n.pick("坐庄", "DEAL")
 			active_accent = CrooksTheme.BRASS_HOT
 		"BUYER_DECISION":
 			active_pid = core.current_buyer_id
-			active_role_tag = "思考中"
+			active_role_tag = L10n.pick("思考中", "THINK")
 			active_accent = CrooksTheme.BRASS_GOLD
 		"SNIPE_TARGET":
 			active_pid = core.snipe_shooter_id
-			active_role_tag = "瞄准"
+			active_role_tag = L10n.pick("瞄准", "AIM")
 			active_accent = CrooksTheme.BLOOD_DANGER
 		"ROULETTE":
 			active_pid = core.roulette_target_id
-			active_role_tag = "开枪"
+			active_role_tag = L10n.pick("开枪", "SHOT")
 			active_accent = CrooksTheme.BLOOD_DANGER
 
 	var active_marker_ref: Control = null
@@ -1352,8 +1362,9 @@ func update_opponent_strip(core: GameCore) -> void:
 			cr.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			line.add_child(cr)
 
-		var raw_name := str(p.get("name", ""))
-		var disp_name := raw_name if raw_name.length() <= 6 else (raw_name.substr(0, 5) + "…")
+		var raw_name := L10n.player_name(p)
+		var max_len := 10 if L10n.is_en() else 6
+		var disp_name := raw_name if raw_name.length() <= max_len else (raw_name.substr(0, max_len - 1) + "…")
 		var base_name_col := CrooksTheme.ASH_MUTED if not alive else (CrooksTheme.BRASS_HOT if is_active else CrooksTheme.PARCHMENT)
 		var nlbl := CrooksTheme.make_label(disp_name, 13, CrooksTheme.FELT_SAFE if cur_rms > 0.05 else base_name_col, false, is_active or cur_rms > 0.05)
 		nlbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -1401,7 +1412,7 @@ func update_opponent_strip(core: GameCore) -> void:
 				rpill.add_child(rlbl)
 				line.add_child(rpill)
 		else:
-			var out_lbl := CrooksTheme.make_label("已出局", 11, CrooksTheme.BLOOD_DANGER, false, false)
+			var out_lbl := CrooksTheme.make_label(L10n.pick("已出局", "OUT"), 11, CrooksTheme.BLOOD_DANGER, false, false)
 			out_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			line.add_child(out_lbl)
 
@@ -1432,7 +1443,7 @@ func clear_handoff_prompt() -> void:
 	_handoff_text = ""
 	_handoff_accent = CrooksTheme.PARCHMENT
 
-func set_spectator_mode(enabled: bool, view_label: String = "全局赌桌") -> void:
+func set_spectator_mode(enabled: bool, view_label: String = "") -> void:
 	_is_spectating = enabled
 	if enabled:
 		_clear_deal_fx()
@@ -1440,7 +1451,8 @@ func set_spectator_mode(enabled: bool, view_label: String = "全局赌桌") -> v
 		_spectator_bar.visible = enabled
 		_refresh_spectator_bar()
 	if _spectator_view_lbl != null:
-		_spectator_view_lbl.text = "观战模式  ·  视角: %s" % view_label
+		var lbl := view_label if not view_label.is_empty() else L10n.pick("全局赌桌", "Full Table")
+		_spectator_view_lbl.text = L10n.pick("观战模式  ·  视角: %s", "SPECTATING  ·  View: %s", [lbl])
 	if _bl_cluster != null:
 		_bl_cluster.visible = not enabled
 	if _keycap_dock != null:
@@ -1458,7 +1470,7 @@ func play_card_deal_animation(card_type: String) -> void:
 		return
 	var is_peek := (card_type == "PEEK")
 	var accent := CrooksTheme.BRASS_HOT if is_peek else CrooksTheme.BLOOD_DANGER
-	var toast_txt := "获得千术牌 · 偷窥镜 [F]" if is_peek else "获得千术牌 · 掉包计 [F]"
+	var toast_txt := L10n.pick("获得千术牌 · 偷窥镜 [F]", "Cheat Card · Peek Glass [F]") if is_peek else L10n.pick("获得千术牌 · 掉包计 [F]", "Cheat Card · Sleight Swap [F]")
 
 	# 1. Transient minimalist deal toast
 	if _deal_toast_tw != null and _deal_toast_tw.is_valid():
@@ -1635,7 +1647,7 @@ func _rebuild_tab_ledger() -> void:
 			out_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			out_pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			out_pill.add_theme_stylebox_override("panel", CrooksTheme.make_wax_seal_badge_style(CrooksTheme.BLOOD_DANGER, false))
-			var out_lbl := CrooksTheme.make_label("已出局", 11, CrooksTheme.PARCHMENT, false, true)
+			var out_lbl := CrooksTheme.make_label(L10n.pick("已出局", "OUT"), 11, CrooksTheme.PARCHMENT, false, true)
 			out_pill.add_child(out_lbl)
 			stat_row.add_child(out_pill)
 		cell.add_child(stat_row)
@@ -1718,29 +1730,29 @@ func _sync_phase_tag(core: GameCore) -> void:
 	match core.phase:
 		"MERCHANT_PEEK_AND_PRICE":
 			if core.merchant_id == _local_pid:
-				txt = "坐庄定价"
+				txt = L10n.pick("坐庄定价", "Your Deal")
 				col = CrooksTheme.BRASS_HOT
 			else:
-				txt = "掌柜定价"
+				txt = L10n.pick("掌柜定价", "Dealer Turn")
 				col = CrooksTheme.BRASS_DIM
 		"BUYER_DECISION":
 			if core.current_buyer_id == _local_pid:
-				txt = "买家抉择"
+				txt = L10n.pick("买家抉择", "Your Call")
 				col = CrooksTheme.BRASS_GOLD
 			else:
-				txt = "对手验价"
+				txt = L10n.pick("对手验价", "Buyer Turn")
 				col = CrooksTheme.BRASS_DIM
 		"BOX_REVEAL":
-			txt = "开盒揭晓"
+			txt = L10n.pick("开盒揭晓", "Box Reveal")
 			col = CrooksTheme.BRASS_HOT
 		"SNIPE_TARGET":
-			txt = "借刀锁定"
+			txt = L10n.pick("借刀锁定", "Hired Gun")
 			col = CrooksTheme.BLOOD_DANGER
 		"ROULETTE":
-			txt = "轮盘时刻"
+			txt = L10n.pick("轮盘时刻", "Roulette")
 			col = CrooksTheme.BLOOD_DANGER
 		"RENT_COLLECTION":
-			txt = "房东收租"
+			txt = L10n.pick("房东收租", "Rent Night")
 			col = CrooksTheme.BRASS_GOLD
 		_:
 			txt = ""
@@ -1758,7 +1770,7 @@ func _sync_rent_header(core: GameCore, human: Dictionary) -> void:
 	_rent_warn_pill.visible = is_short
 	if is_short:
 		var shortfall := core.rent_amount - chips
-		_rent_warn_lbl.text = "缺 %s" % CrooksTheme.format_dollars(shortfall)
+		_rent_warn_lbl.text = L10n.pick("缺 %s", "-%s", [CrooksTheme.format_dollars(shortfall)])
 	_rent_amount_lbl.add_theme_color_override("font_color", CrooksTheme.BLOOD_DANGER if is_short else CrooksTheme.BRASS_GOLD)
 	_update_rent_pulse(is_short)
 
@@ -1778,52 +1790,60 @@ func _sync_turn_objective_banner(core: GameCore, human: Dictionary, draft_use_sw
 				if draft_use_swap:
 					accent = CrooksTheme.BLOOD_DANGER
 					text_col = Color(1.0, 0.88, 0.84)
-					txt = "轮到你坐庄 · 已暗换炸弹，[E] 拍桌推给下家"
+					txt = L10n.pick("轮到你坐庄 · 已暗换炸弹，[E] 拍桌推给下家", "Your Deal · Bomb armed! Press [E] to slide")
 				else:
 					accent = CrooksTheme.BRASS_HOT
 					text_col = CrooksTheme.BRASS_HOT
-					txt = "轮到你坐庄 · 调价并 [E] 拍桌推给下家"
+					txt = L10n.pick("轮到你坐庄 · 调价并 [E] 拍桌推给下家", "Your Deal · Set price & press [E] to slide")
 			else:
-				var mname := str(core.get_player(core.merchant_id).get("name", "掌柜"))
+				var mname := L10n.player_name(core.get_player(core.merchant_id))
+				if mname.is_empty():
+					mname = L10n.pick("掌柜", "Dealer")
 				accent = CrooksTheme.BRASS_DIM
 				text_col = CrooksTheme.PARCHMENT
-				txt = "等待 %s 坐庄报价…" % mname
+				txt = L10n.pick("等待 %s 坐庄报价…", "Waiting for %s to set price…", [mname])
 		"BUYER_DECISION":
 			if alive and core.current_buyer_id == _local_pid:
 				is_my_turn = true
 				accent = CrooksTheme.BRASS_HOT
 				text_col = CrooksTheme.BRASS_HOT
 				if core.can_afford(_local_pid):
-					txt = "轮到你抉择 · [E] 花 %s 买盒 或 [Q] 过牌降 $%d" % [CrooksTheme.format_dollars(core.asking_price), GameCore.PASS_DISCOUNT]
+					txt = L10n.pick("轮到你抉择 · [E] 花 %s 买盒 或 [Q] 过牌降 $%d", "Your Call · [E] Buy for %s or [Q] Pass (-$%d)", [CrooksTheme.format_dollars(core.asking_price), GameCore.PASS_DISCOUNT])
 				else:
-					txt = "轮到你抉择 · 筹码不足，按 [Q] 过牌降 $%d" % GameCore.PASS_DISCOUNT
+					txt = L10n.pick("轮到你抉择 · 筹码不足，按 [Q] 过牌降 $%d", "Your Call · Not enough chips, press [Q] to Pass (-$%d)", [GameCore.PASS_DISCOUNT])
 			else:
-				var bname := str(core.get_player(core.current_buyer_id).get("name", "下家"))
+				var bname := L10n.player_name(core.get_player(core.current_buyer_id))
+				if bname.is_empty():
+					bname = L10n.pick("下家", "Buyer")
 				accent = CrooksTheme.BRASS_DIM
 				text_col = CrooksTheme.PARCHMENT
-				txt = "等待 %s 决定买盒或过牌…" % bname
+				txt = L10n.pick("等待 %s 决定买盒或过牌…", "Waiting for %s to buy or pass…", [bname])
 		"SNIPE_TARGET":
 			if alive and core.snipe_shooter_id == _local_pid:
 				is_my_turn = true
 				accent = CrooksTheme.BLOOD_DANGER
 				text_col = Color(1.0, 0.88, 0.84)
-				txt = "借刀杀人！A/D 选目标 · [E] 逼其扣扳机"
+				txt = L10n.pick("借刀杀人！A/D 选目标 · [E] 逼其扣扳机", "Hired Gun! A/D pick target · [E] Force trigger")
 			else:
-				var sname := str(core.get_player(core.snipe_shooter_id).get("name", "对手"))
+				var sname := L10n.player_name(core.get_player(core.snipe_shooter_id))
+				if sname.is_empty():
+					sname = L10n.pick("对手", "Opponent")
 				accent = CrooksTheme.BLOOD_DANGER
 				text_col = Color(1.0, 0.82, 0.78)
-				txt = "%s 正在瞄准目标…" % sname
+				txt = L10n.pick("%s 正在瞄准目标…", "%s is picking a target…", [sname])
 		"ROULETTE":
 			if alive and core.roulette_target_id == _local_pid:
 				is_my_turn = true
 				accent = CrooksTheme.BLOOD_DANGER
 				text_col = Color(1.0, 0.88, 0.84)
-				txt = "轮到你扣扳机！按 [SPACE] 开枪" if roulette_stage == 0 else "轮到你扣扳机 · 屏住呼吸…"
+				txt = L10n.pick("轮到你扣扳机！按 [SPACE] 开枪", "Your trigger! Press [SPACE] to fire") if roulette_stage == 0 else L10n.pick("轮到你扣扳机 · 屏住呼吸…", "Your trigger · Hold your breath…")
 			else:
-				var rname := str(core.get_player(core.roulette_target_id).get("name", "对手"))
+				var rname := L10n.player_name(core.get_player(core.roulette_target_id))
+				if rname.is_empty():
+					rname = L10n.pick("对手", "Opponent")
 				accent = CrooksTheme.BLOOD_DANGER
 				text_col = Color(1.0, 0.82, 0.78)
-				txt = "%s 正在扣扳机…" % rname
+				txt = L10n.pick("%s 正在扣扳机…", "%s is pulling the trigger…", [rname])
 		_:
 			txt = ""
 
@@ -1866,12 +1886,20 @@ func _sync_turn_objective_banner(core: GameCore, human: Dictionary, draft_use_sw
 
 func sync_from_core(core: GameCore, draft_price: int, draft_use_swap: bool, snipe_target_name: String, roulette_stage := 0, social_on_cooldown := false, emote_cooldowns: Dictionary = {}) -> void:
 	_last_core = core
+	_last_sync_args = {
+		"draft_price": draft_price,
+		"draft_use_swap": draft_use_swap,
+		"snipe_target_name": snipe_target_name,
+		"roulette_stage": roulette_stage,
+		"social_on_cooldown": social_on_cooldown,
+		"emote_cooldowns": emote_cooldowns.duplicate(),
+	}
 	var human := core.get_player(_local_pid)
 	if human.is_empty():
 		return
 
 	# Top-left Art-Deco Night Header, Phase Pill & Live Rent Shortfall
-	_night_lbl.text = "第 %s 夜  ·  %d/%d 轮" % [CrooksTheme.to_roman(core.night), core.round_in_night, GameCore.ROUNDS_PER_NIGHT]
+	_night_lbl.text = L10n.pick("第 %s 夜  ·  %d/%d 轮", "NIGHT %s  ·  %d/%d", [CrooksTheme.to_roman(core.night), core.round_in_night, core.rounds_per_night])
 	_sync_phase_tag(core)
 	_sync_rent_header(core, human)
 	update_opponent_strip(core)
@@ -1880,10 +1908,10 @@ func sync_from_core(core: GameCore, draft_price: int, draft_use_swap: bool, snip
 	# Bottom-left Chips
 	_update_chips_counter(int(human["chips"]))
 	if not bool(human["alive"]):
-		_role_lbl.text = "已出局 · 旁观"
+		_role_lbl.text = L10n.pick("已出局 · 旁观", "OUT · Spectating")
 		_role_lbl.add_theme_color_override("font_color", CrooksTheme.BLOOD_DANGER)
 	elif core.merchant_id == _local_pid:
-		_role_lbl.text = "本轮掌柜"
+		_role_lbl.text = L10n.pick("本轮掌柜", "Dealer")
 		_role_lbl.add_theme_color_override("font_color", CrooksTheme.BRASS_GOLD)
 	else:
 		_role_lbl.text = ""
@@ -2201,16 +2229,16 @@ func _sync_tarot_cards(cards: Array, can_peek: bool, can_swap: bool, swap_armed:
 	# Crisp 1-line punchy badge beside fanned cards (zero verbose gray helper clutter!)
 	_card_guide_col.visible = true
 	if dual_cheat:
-		_set_card_badge("[F] 偷窥  ·  [G] 掉包", CrooksTheme.BRASS_HOT, true)
+		_set_card_badge(L10n.pick("[F] 偷窥  ·  [G] 掉包", "[F] Peek  ·  [G] Swap"), CrooksTheme.BRASS_HOT, true)
 	elif can_peek:
-		_set_card_badge("[F] 偷窥镜 · 私密验盒", CrooksTheme.BRASS_HOT, true)
+		_set_card_badge(L10n.pick("[F] 偷窥镜 · 私密验盒", "[F] Peek Glass · Secret Look"), CrooksTheme.BRASS_HOT, true)
 	elif can_swap and is_merchant and swap_armed:
-		_set_card_badge("[F] 掉包计 · 已武装", CrooksTheme.BLOOD_DANGER, true)
+		_set_card_badge(L10n.pick("[F] 掉包计 · 已武装", "[F] Sleight Swap · Armed"), CrooksTheme.BLOOD_DANGER, true)
 	elif can_swap:
-		_set_card_badge("[F] 掉包计 · 暗换炸弹", CrooksTheme.BLOOD_DANGER, true)
+		_set_card_badge(L10n.pick("[F] 掉包计 · 暗换炸弹", "[F] Sleight Swap · Plant Bomb"), CrooksTheme.BLOOD_DANGER, true)
 	else:
 		var first_card := str(cards[0])
-		_set_card_badge("偷窥镜 · 待机" if first_card == "PEEK" else "掉包计 · 待机", CrooksTheme.ASH_MUTED, false)
+		_set_card_badge(L10n.pick("偷窥镜 · 待机", "Peek Glass · Idle") if first_card == "PEEK" else L10n.pick("掉包计 · 待机", "Sleight Swap · Idle"), CrooksTheme.ASH_MUTED, false)
 
 func _set_card_badge(title: String, accent: Color, active: bool) -> void:
 	_card_guide_col.modulate.a = 1.0 if active else 0.72
@@ -2262,39 +2290,41 @@ func _update_peek_cue(core: GameCore, as_merchant: bool, draft_use_swap: bool, c
 	if as_merchant and draft_use_swap:
 		accent = CrooksTheme.BLOOD_DANGER
 		text_col = Color(1.0, 0.86, 0.82)
-		line = "已暗换：炸弹 · 定低价诱人买下！别被退回"
+		line = L10n.pick("已暗换：炸弹 · 定低价诱人买下！别被退回", "SWAPPED: BOMB · Price low to bait a buyer! Don't let it bounce back")
 	elif eff_item == "GOLD":
 		accent = CrooksTheme.BRASS_HOT
 		text_col = CrooksTheme.BRASS_HOT
 		if as_merchant:
-			line = "盒内：纯金 %s · 报价越接近 %s 赚越多" % [gold_str, gold_str]
+			line = L10n.pick("盒内：纯金 %s · 报价越接近 %s 赚越多", "INSIDE: GOLD %s · Closer to %s = bigger profit", [gold_str, gold_str])
 		else:
-			line = "偷窥：纯金 %s · 只要价格低于 %s 买下就赚！" % [gold_str, gold_str]
+			line = L10n.pick("偷窥：纯金 %s · 只要价格低于 %s 买下就赚！", "PEEKED: GOLD %s · Any price under %s is pure profit!", [gold_str, gold_str])
 	elif eff_item == "BOMB":
 		accent = CrooksTheme.BLOOD_DANGER
 		text_col = Color(1.0, 0.86, 0.82)
 		if as_merchant:
-			line = "盒内：炸弹 · 定低价诱人买下！别被退回"
+			line = L10n.pick("盒内：炸弹 · 定低价诱人买下！别被退回", "INSIDE: BOMB · Price low to bait a buyer! Don't let it bounce back")
 		elif core.buyer_queue.size() <= 1:
-			line = "偷窥：炸弹！快按 [Q] 过牌退回掌柜！"
+			line = L10n.pick("偷窥：炸弹！快按 [Q] 过牌退回掌柜！", "PEEKED: BOMB! Press [Q] to bounce it back to the dealer!")
 		else:
-			line = "偷窥：炸弹！快按 [Q] 过牌甩给别人！"
+			line = L10n.pick("偷窥：炸弹！快按 [Q] 过牌甩给别人！", "PEEKED: BOMB! Press [Q] to dump it on the next player!")
 	elif eff_item == "SNIPE":
 		accent = CrooksTheme.BLOOD_DANGER
 		text_col = Color(1.0, 0.88, 0.82)
 		if as_merchant:
-			line = "盒内：借刀杀人 · 抬高报价防买走，或 [F] 暗换炸弹" if can_use_swap else "盒内：借刀杀人 · 抬高报价防买走，谨防反杀"
+			line = L10n.pick("盒内：借刀杀人 · 抬高报价防买走，或 [F] 暗换炸弹", "INSIDE: HIRED GUN · Price high to deter buyers, or [F] Swap to Bomb") if can_use_swap else L10n.pick("盒内：借刀杀人 · 抬高报价防买走，谨防反杀", "INSIDE: HIRED GUN · Price high so nobody shoots you!")
 		else:
-			line = "偷窥：借刀杀人 · 买下可指定一人扣扳机！"
+			line = L10n.pick("偷窥：借刀杀人 · 买下可指定一人扣扳机！", "PEEKED: HIRED GUN · Buy to force any rival to pull the trigger!")
 	else:
 		accent = CrooksTheme.FELT_SAFE
 		text_col = Color(0.76, 0.98, 0.86)
 		var rich := _find_richest_player(core)
-		var rname := str(rich.get("name", "首富"))
+		var rname := L10n.player_name(rich)
+		if rname.is_empty():
+			rname = L10n.pick("首富", "Richest")
 		if as_merchant:
-			line = "盒内：劫富济贫 · 买下会与首富（%s）互换筹码" % rname
+			line = L10n.pick("盒内：劫富济贫 · 买下会与首富（%s）互换筹码", "INSIDE: ROBIN HOOD · Buyer swaps all chips with richest (%s)", [rname])
 		else:
-			line = "偷窥：劫富济贫 · 买下与首富（%s）互换筹码！" % rname
+			line = L10n.pick("偷窥：劫富济贫 · 买下与首富（%s）互换筹码！", "PEEKED: ROBIN HOOD · Buy to swap all chips with %s!", [rname])
 
 	var just_revealed := not _peek_was_visible
 	_peek_was_visible = true
@@ -2450,17 +2480,17 @@ func _rebuild_decision_and_keycaps(
 		_focus_main_lbl.add_theme_color_override("font_color", dial_col)
 		_focus_rule.accent_color = dial_col
 		_set_dial_glow(dial_col)
-		_focus_sub_lbl.text = "A / D 调整报价  ·  E 拍桌推给下家"
+		_focus_sub_lbl.text = L10n.pick("A / D 调整报价  ·  E 拍桌推给下家", "A / D Adjust Price  ·  E Slam & Slide")
 		_chev_left.visible = true
 		_chev_right.visible = true
 		_dia_left.visible = true
 		_dia_right.visible = true
 		_set_chevron_breathe(true, dial_col)
 
-		_add_keycap("ADJUST", "A / D", "调整报价", CrooksTheme.BRASS_GOLD, false, false)
+		_add_keycap("ADJUST", "A / D", L10n.pick("调整报价", "Adjust Price"), CrooksTheme.BRASS_GOLD, false, false)
 		if can_use_swap:
-			_add_keycap("CHEAT", "F", "取消掉包计" if draft_use_swap else "掉包计 · 换炸弹", CrooksTheme.BLOOD_DANGER, false, true)
-		_add_keycap("CONFIRM", "E", "拍桌开价", CrooksTheme.BLOOD_DANGER if draft_use_swap else CrooksTheme.BRASS_HOT, true, true)
+			_add_keycap("CHEAT", "F", L10n.pick("取消掉包计", "Disarm Swap") if draft_use_swap else L10n.pick("掉包计 · 换炸弹", "Swap · Plant Bomb"), CrooksTheme.BLOOD_DANGER, false, true)
+		_add_keycap("CONFIRM", "E", L10n.pick("拍桌开价", "Slam Price"), CrooksTheme.BLOOD_DANGER if draft_use_swap else CrooksTheme.BRASS_HOT, true, true)
 
 	elif core.phase == "BUYER_DECISION" and core.current_buyer_id == _local_pid:
 		_center_stack.visible = true
@@ -2468,7 +2498,9 @@ func _rebuild_decision_and_keycaps(
 			_update_peek_cue(core, false, false, can_use_swap)
 		else:
 			_peek_was_visible = false
-		var merch_name: String = core.get_player(core.merchant_id).get("name", "掌柜")
+		var merch_name: String = L10n.player_name(core.get_player(core.merchant_id))
+		if merch_name.is_empty():
+			merch_name = L10n.pick("掌柜", "Dealer")
 		var affordable := core.can_afford(_local_pid)
 		var known_gold_bargain := already_peeked and str(core.box.get("actual_item", "")) == "GOLD" and int(core.box.get("gold_value", 0)) > core.asking_price
 		var known_bomb := already_peeked and str(core.box.get("actual_item", "")) == "BOMB"
@@ -2484,15 +2516,15 @@ func _rebuild_decision_and_keycaps(
 		_dia_right.visible = true
 		_dia_left.accent_color = dial_col
 		_dia_right.accent_color = dial_col
-		_focus_sub_lbl.text = ("%s 报价 · 筹码不足" % merch_name) if not affordable else ("%s 报价 · 已私密看穿" % merch_name if already_peeked else "%s 报价 · 信还是不信？" % merch_name)
+		_focus_sub_lbl.text = L10n.pick("%s 报价 · 筹码不足", "%s asks · Not enough chips", [merch_name]) if not affordable else (L10n.pick("%s 报价 · 已私密看穿", "%s asks · Peeked inside", [merch_name]) if already_peeked else L10n.pick("%s 报价 · 信还是不信？", "%s asks · Trust or bluff?", [merch_name]))
 
 		if affordable:
-			_add_keycap("BUY", "E", "买下开盒", CrooksTheme.FELT_SAFE, not known_bomb, true)
-		_add_keycap("PASS", "Q", "过牌降价 (-$%d)" % GameCore.PASS_DISCOUNT, CrooksTheme.BRASS_HOT if known_bomb else CrooksTheme.BRASS_GOLD, (not affordable) or known_bomb, true)
+			_add_keycap("BUY", "E", L10n.pick("买下开盒", "Buy & Open"), CrooksTheme.FELT_SAFE, not known_bomb, true)
+		_add_keycap("PASS", "Q", L10n.pick("过牌降价 (-$%d)", "Pass (-$%d)", [GameCore.PASS_DISCOUNT]), CrooksTheme.BRASS_HOT if known_bomb else CrooksTheme.BRASS_GOLD, (not affordable) or known_bomb, true)
 		if can_use_peek:
-			_add_keycap("CHEAT", "F", "偷窥镜 · 偷看盒内", CrooksTheme.BRASS_HOT, false, true)
+			_add_keycap("CHEAT", "F", L10n.pick("偷窥镜 · 偷看盒内", "Peek Glass · Look"), CrooksTheme.BRASS_HOT, false, true)
 		if can_use_swap:
-			_add_keycap("SWAP" if dual_cheat else "CHEAT", "G" if dual_cheat else "F", "掉包计 · 暗换炸弹", CrooksTheme.BLOOD_DANGER, false, true)
+			_add_keycap("SWAP" if dual_cheat else "CHEAT", "G" if dual_cheat else "F", L10n.pick("掉包计 · 暗换炸弹", "Sleight Swap · Bomb"), CrooksTheme.BLOOD_DANGER, false, true)
 
 	elif core.phase == "SNIPE_TARGET" and core.snipe_shooter_id == _local_pid:
 		_peek_was_visible = false
@@ -2503,15 +2535,15 @@ func _rebuild_decision_and_keycaps(
 		_focus_main_lbl.add_theme_color_override("font_color", CrooksTheme.BLOOD_DANGER)
 		_focus_rule.accent_color = CrooksTheme.BLOOD_DANGER
 		_set_dial_glow(CrooksTheme.BLOOD_DANGER)
-		_focus_sub_lbl.text = "借刀杀人 · 红光锁定目标"
+		_focus_sub_lbl.text = L10n.pick("借刀杀人 · 红光锁定目标", "Hired Gun · Lock your target")
 		_chev_left.visible = true
 		_chev_right.visible = true
 		_dia_left.visible = true
 		_dia_right.visible = true
 		_set_chevron_breathe(true, CrooksTheme.BLOOD_DANGER)
 
-		_add_keycap("ADJUST", "A / D", "切换目标", CrooksTheme.BRASS_GOLD, false, false)
-		_add_keycap("CONFIRM", "E", "指定立刻开枪", CrooksTheme.BLOOD_DANGER, true, true)
+		_add_keycap("ADJUST", "A / D", L10n.pick("切换目标", "Switch Target"), CrooksTheme.BRASS_GOLD, false, false)
+		_add_keycap("CONFIRM", "E", L10n.pick("指定立刻开枪", "Force Trigger"), CrooksTheme.BLOOD_DANGER, true, true)
 
 	elif core.phase == "ROULETTE" and core.roulette_target_id == _local_pid:
 		_peek_was_visible = false
@@ -2527,12 +2559,12 @@ func _rebuild_decision_and_keycaps(
 		_dia_left.accent_color = CrooksTheme.BLOOD_DANGER
 		_dia_right.accent_color = CrooksTheme.BLOOD_DANGER
 		match roulette_stage:
-			1: _focus_sub_lbl.text = "拨转弹巢 · 拉起击锤…"
-			2: _focus_sub_lbl.text = "举枪抵住太阳穴…"
-			3: _focus_sub_lbl.text = "扣动扳机……"
-			_: _focus_sub_lbl.text = "命运轮盘 · 当前实弹概率"
+			1: _focus_sub_lbl.text = L10n.pick("拨转弹巢 · 拉起击锤…", "Spinning cylinder · Cocking hammer…")
+			2: _focus_sub_lbl.text = L10n.pick("举枪抵住太阳穴…", "Barrel to the temple…")
+			3: _focus_sub_lbl.text = L10n.pick("扣动扳机……", "Pulling the trigger……")
+			_: _focus_sub_lbl.text = L10n.pick("命运轮盘 · 当前实弹概率", "Russian Roulette · Live Round Odds")
 		if roulette_stage == 0:
-			_add_keycap("PULL", "SPACE", "举枪扣扳机", CrooksTheme.BLOOD_DANGER, true, true)
+			_add_keycap("PULL", "SPACE", L10n.pick("举枪扣扳机", "Pull Trigger"), CrooksTheme.BLOOD_DANGER, true, true)
 
 	elif core.phase == "MERCHANT_PEEK_AND_PRICE" or core.phase == "BUYER_DECISION" or core.phase == "ROULETTE":
 		_peek_was_visible = false
@@ -2541,15 +2573,52 @@ func _rebuild_decision_and_keycaps(
 			_whisper_lbl.text = _handoff_text
 			_whisper_lbl.add_theme_color_override("font_color", _handoff_accent)
 		elif core.phase == "MERCHANT_PEEK_AND_PRICE":
-			_whisper_lbl.text = "%s 正在暗看黑箱并定价…" % core.get_player(core.merchant_id).get("name", "")
+			_whisper_lbl.text = L10n.pick("%s 正在暗看黑箱并定价…", "%s is peeking and setting a price…", [L10n.player_name(core.get_player(core.merchant_id))])
 			_whisper_lbl.add_theme_color_override("font_color", Color(CrooksTheme.PARCHMENT.r, CrooksTheme.PARCHMENT.g, CrooksTheme.PARCHMENT.b, 0.92))
 		elif core.phase == "BUYER_DECISION":
-			_whisper_lbl.text = "%s → %s 考虑中…" % [CrooksTheme.format_dollars(core.asking_price), core.get_player(core.current_buyer_id).get("name", "")]
+			_whisper_lbl.text = L10n.pick("%s → %s 考虑中…", "%s → %s is deciding…", [CrooksTheme.format_dollars(core.asking_price), L10n.player_name(core.get_player(core.current_buyer_id))])
 			_whisper_lbl.add_theme_color_override("font_color", CrooksTheme.BRASS_HOT)
 		else:
-			_whisper_lbl.text = "%s 举起了左轮…" % core.get_player(core.roulette_target_id).get("name", "")
+			_whisper_lbl.text = L10n.pick("%s 举起了左轮…", "%s raises the revolver…", [L10n.player_name(core.get_player(core.roulette_target_id))])
 			_whisper_lbl.add_theme_color_override("font_color", CrooksTheme.BLOOD_DANGER)
 	else:
 		_peek_was_visible = false
 
 	_center_velvet_scrim.visible = _center_stack.visible or _whisper_lbl.visible
+
+func refresh_locale() -> void:
+	if _rent_cap_lbl != null:
+		_rent_cap_lbl.text = L10n.pick("本夜房租", "Rent Due")
+	if _soc_tag_lbl != null:
+		_soc_tag_lbl.text = L10n.pick("酒馆互动", "Emotes")
+	var util_map := {"TAB": L10n.pick("战况", "Stats"), "F1": L10n.pick("图鉴", "Rules"), "ESC": L10n.pick("菜单", "Menu")}
+	for k in util_map.keys():
+		if _util_caps.has(k) and _util_caps[k].has("action_lbl"):
+			(_util_caps[k]["action_lbl"] as Label).text = str(util_map[k])
+	var soc_map := {
+		"DRINK": L10n.pick("豪饮 -$%d", "Drink -$%d", [GameCore.DRINK_COST]),
+		"SMOKE": L10n.pick("抽雪茄 -$%d", "Cigar -$%d", [GameCore.SMOKE_COST]),
+		"SLAM_POINT": L10n.pick("拍桌", "Slam"),
+		"LAUGH": L10n.pick("狂笑", "Laugh"),
+		"COIN_FLIP": L10n.pick("抛筹码", "Flip"),
+	}
+	for k in soc_map.keys():
+		if _social_caps.has(k) and _social_caps[k].has("action_lbl"):
+			(_social_caps[k]["action_lbl"] as Label).text = str(soc_map[k])
+	if _spectator_switch_lbl != null:
+		_spectator_switch_lbl.text = L10n.pick("切换视角", "Switch View")
+	if _spectator_skip_lbl != null:
+		_spectator_skip_lbl.text = L10n.pick("跳过并结算", "Skip to End")
+	if _spectator_net_lbl != null:
+		_spectator_net_lbl.text = L10n.pick("联机观战中 · 自由环视牌桌", "Spectating Live · Look Around Freely")
+	set_mic_status(_mic_mode, _mic_muted, _mic_speaking, _mic_rms)
+	if _last_core != null and not _last_sync_args.is_empty():
+		sync_from_core(
+			_last_core,
+			int(_last_sync_args.get("draft_price", 450)),
+			bool(_last_sync_args.get("draft_use_swap", false)),
+			str(_last_sync_args.get("snipe_target_name", "")),
+			int(_last_sync_args.get("roulette_stage", 0)),
+			bool(_last_sync_args.get("social_on_cooldown", false)),
+			_last_sync_args.get("emote_cooldowns", {})
+		)

@@ -234,17 +234,7 @@ static func get_rent_for_night(n: int) -> int:
 	return 1200 + (n - 3) * 350
 
 static func get_item_label(item: String, gold_val: int = 1000) -> String:
-	match item:
-		"GOLD":
-			return "纯金筹码箱 (+$%d)" % gold_val
-		"BOMB":
-			return "定时炸弹"
-		"SNIPE":
-			return "借刀杀人"
-		"ROBIN_HOOD":
-			return "劫富济贫"
-		_:
-			return item
+	return L10n.item_label(item, gold_val)
 
 static func get_odds_text(p: Dictionary) -> String:
 	var rem: int = max(1, int(p["total_chambers"]) - int(p["shots_fired"]))
@@ -362,12 +352,12 @@ func start_game(human_character_id: String, seed_val: int = -1) -> void:
 	var seat_configs: Array = []
 	for i in range(4):
 		var cid: String = order[i]
-		var prof: Dictionary = CHARACTERS[cid]
+		var cname := L10n.char_name(cid)
 		seat_configs.append({
 			"seat": i,
 			"pid": "p%d" % i,
 			"character_id": cid,
-			"name": ("%s (你)" % prof["name"]) if i == 0 else prof["name"],
+			"name": L10n.pick("%s (你)", "%s (You)", [cname]) if i == 0 else cname,
 			"is_human": i == 0,
 		})
 	start_multiplayer_game(seat_configs, seed_val)
@@ -413,10 +403,9 @@ func start_multiplayer_game(seat_configs: Array, seed_val: int = -1) -> void:
 		if not CHARACTERS.has(cid):
 			cid = str(fallback_chars[fb_cursor % fallback_chars.size()])
 			fb_cursor += 1
-		var prof: Dictionary = CHARACTERS[cid]
 		var pname: String = str(cfg.get("name", "")).strip_edges()
 		if pname.is_empty():
-			pname = str(prof["name"])
+			pname = L10n.char_name(cid)
 		players.append({
 			"id": "p%d" % i,
 			"seat": i,
@@ -445,7 +434,7 @@ func start_multiplayer_game(seat_configs: Array, seed_val: int = -1) -> void:
 	rent_outcomes.clear()
 
 	_deal_night_cards()
-	_push_event("GAME_STARTED", "", "欢迎入座《奸商酒馆》——首夜房租 $%d" % rent_amount)
+	_push_event("GAME_STARTED", "", L10n.pick("欢迎入座《奸商酒馆》——首夜房租 $%d", "Welcome to Crook's Bar — Night I Rent: $%d", [rent_amount]), {"i18n_key": "game_started", "rent": rent_amount})
 	_start_round("p0")
 
 ## Allows Host to convert a disconnected human seat to AI (or restore human control) mid-match.
@@ -491,11 +480,19 @@ func _quip(pid: String, key: String, extra: Dictionary = {}) -> void:
 	var p := get_player(pid)
 	if p.is_empty():
 		return
-	var lines: Array = CHARACTERS[p["character_id"]]["quips"].get(key, [])
+	var cid: String = str(p["character_id"])
+	var lines: Array = CHARACTERS[cid]["quips"].get(key, [])
 	if lines.is_empty():
 		return
-	var line: String = lines[rng.randi_range(0, lines.size() - 1)]
-	_push_event("SPEECH", pid, line, extra)
+	var qidx: int = rng.randi_range(0, lines.size() - 1)
+	var line: String = L10n.char_quip(cid, key, qidx)
+	if line.is_empty():
+		line = str(lines[qidx])
+	var merged: Dictionary = extra.duplicate(true)
+	merged["char_id"] = cid
+	merged["quip_key"] = key
+	merged["quip_idx"] = qidx
+	_push_event("SPEECH", pid, line, merged)
 
 func _grant_smart_card(p: Dictionary) -> String:
 	if not cheat_cards_enabled:
@@ -530,7 +527,7 @@ func _deal_night_cards() -> void:
 					"card_type": drawn,
 				})
 	if not deals.is_empty():
-		_push_event("CARDS_DEALT", "", "新夜发牌", {"deals": deals})
+		_push_event("CARDS_DEALT", "", L10n.pick("新夜发牌", "Nightly cheat cards dealt"), {"i18n_key": "cards_dealt", "deals": deals})
 
 func _roll_box(m_id: String) -> Dictionary:
 	var r := rng.randf()
@@ -591,15 +588,20 @@ func _start_round(m_id: String) -> void:
 	snipe_shooter_id = ""
 	phase = "MERCHANT_PEEK_AND_PRICE"
 	var m := get_player(m_id)
-	_push_event("ROUND_STARTED", m_id, "第 %d 夜 · %d/%d 轮：%s 坐庄" % [night, round_in_night, rounds_per_night, m["name"]])
+	_push_event("ROUND_STARTED", m_id, L10n.pick("第 %d 夜 · %d/%d 轮：%s 坐庄", "Night %d · Round %d/%d: %s deals", [night, round_in_night, rounds_per_night, L10n.player_name(m)]), {
+		"i18n_key": "round_started",
+		"night": night,
+		"round": round_in_night,
+		"rounds_per_night": rounds_per_night,
+	})
 
 func _check_game_over() -> bool:
 	var alive := get_alive_players()
 	if alive.size() <= 1:
 		phase = "GAME_OVER"
 		winner_id = alive[0]["id"] if alive.size() == 1 else ""
-		var msg := ("%s 笑到了最后，独霸《奸商酒馆》！" % alive[0]["name"]) if alive.size() == 1 else "酒馆鸦雀无声……"
-		_push_event("GAME_OVER", winner_id, msg)
+		var msg := L10n.pick("%s 笑到了最后，独霸《奸商酒馆》！", "%s is the last crook standing!", [L10n.player_name(alive[0])]) if alive.size() == 1 else L10n.pick("酒馆鸦雀无声……", "Dead silence falls over the tavern…")
+		_push_event("GAME_OVER", winner_id, msg, {"i18n_key": "game_over_win" if alive.size() == 1 else "game_over_none"})
 		return true
 	return false
 
@@ -609,21 +611,22 @@ func _finish_round_or_rent() -> void:
 	if round_in_night >= rounds_per_night:
 		rent_outcomes.clear()
 		rent_queue.clear()
-		var quote: String = OWL_QUOTES[rng.randi_range(0, OWL_QUOTES.size() - 1)]
-		_push_event("SPEECH", "landlord-owl", quote)
+		var owl_idx: int = rng.randi_range(0, OWL_QUOTES.size() - 1)
+		var quote: String = L10n.owl_quote(owl_idx)
+		_push_event("SPEECH", "landlord-owl", quote, {"owl_idx": owl_idx})
 		for p in players:
 			if not p["alive"]:
 				continue
 			if int(p["chips"]) >= rent_amount:
 				p["chips"] = int(p["chips"]) - rent_amount
 				rent_outcomes.append({"player_id": p["id"], "paid": true, "amount": rent_amount})
-				_push_event("RENT_PAID", p["id"], "%s 结清 $%d 房租" % [p["name"], rent_amount])
+				_push_event("RENT_PAID", p["id"], L10n.pick("%s 结清 $%d 房租", "%s paid $%d rent", [L10n.player_name(p), rent_amount]), {"i18n_key": "rent_paid", "amount": rent_amount})
 			else:
 				var seized: int = int(p["chips"])
 				p["chips"] = 0
 				rent_outcomes.append({"player_id": p["id"], "paid": false, "amount": seized})
 				rent_queue.append(p["id"])
-				_push_event("RENT_DEFAULTED", p["id"], "%s 交不起房租！余额清零并扣扳机" % p["name"])
+				_push_event("RENT_DEFAULTED", p["id"], L10n.pick("%s 交不起房租！余额清零并扣扳机", "%s defaulted on rent! Wiped clean & forced to pull the trigger", [L10n.player_name(p)]), {"i18n_key": "rent_defaulted"})
 		phase = "RENT_COLLECTION"
 		return
 
@@ -649,15 +652,19 @@ func _advance_to_next_night() -> void:
 				_push_event(
 					"BLACK_MARKET_BAILOUT",
 					str(p["id"]),
-					"%s 濒临破产，黑市暗中垫付 $%d 救济筹码" % [p["name"], BAILOUT_CHIPS],
-					{"amount": BAILOUT_CHIPS}
+					L10n.pick("%s 濒临破产，黑市暗中垫付 $%d 救济筹码", "%s is nearly broke — black market fronts $%d bailout", [L10n.player_name(p), BAILOUT_CHIPS]),
+					{"i18n_key": "bailout", "amount": BAILOUT_CHIPS}
 				)
 			p["chips"] = int(p["chips"]) + NIGHT_STIPEND
 	_deal_night_cards()
 	if cheat_cards_enabled:
-		_push_event("NIGHT_STARTED", "", "第 %d 夜降临！全员领 $%d 续命底金与 1 张老千牌，本夜房租 $%d" % [night, NIGHT_STIPEND, rent_amount])
+		_push_event("NIGHT_STARTED", "", L10n.pick("第 %d 夜降临！全员领 $%d 续命底金与 1 张老千牌，本夜房租 $%d", "Night %d begins! +$%d stipend & 1 cheat card each. Rent: $%d", [night, NIGHT_STIPEND, rent_amount]), {
+			"i18n_key": "night_started_cards", "night": night, "stipend": NIGHT_STIPEND, "rent": rent_amount
+		})
 	else:
-		_push_event("NIGHT_STARTED", "", "第 %d 夜降临！全员领 $%d 续命底金，本夜房租 $%d" % [night, NIGHT_STIPEND, rent_amount])
+		_push_event("NIGHT_STARTED", "", L10n.pick("第 %d 夜降临！全员领 $%d 续命底金，本夜房租 $%d", "Night %d begins! +$%d stipend each. Rent: $%d", [night, NIGHT_STIPEND, rent_amount]), {
+			"i18n_key": "night_started_nocards", "night": night, "stipend": NIGHT_STIPEND, "rent": rent_amount
+		})
 	_start_round(_next_alive_merchant(merchant_id))
 
 # --- Public State Machine Actions ---
@@ -684,7 +691,7 @@ func act_set_price(pid: String, price: int, use_swap: bool = false) -> bool:
 		var snaps: Dictionary = box.get("peeked_snapshots", {})
 		snaps[pid] = {"item": "BOMB", "gold_value": 0}
 		box["peeked_snapshots"] = snaps
-		_push_event("CHEAT_SWAP", pid, "%s 推盒瞬间悄悄动了手脚……" % m["name"], {"private_to": pid})
+		_push_event("CHEAT_SWAP", pid, L10n.pick("%s 推盒瞬间悄悄动了手脚……", "%s tampered with the box before sliding it…", [L10n.player_name(m)]), {"i18n_key": "cheat_swap_silent", "private_to": pid})
 	else:
 		var snaps_m: Dictionary = box.get("peeked_snapshots", {})
 		snaps_m[pid] = {"item": str(box["actual_item"]), "gold_value": int(box["gold_value"])}
@@ -697,7 +704,7 @@ func act_set_price(pid: String, price: int, use_swap: bool = false) -> bool:
 		return true
 	current_buyer_id = buyer_queue[0]
 	phase = "BUYER_DECISION"
-	_push_event("MERCHANT_PRICED", pid, "%s 拍桌报价 $%d，推给下家" % [m["name"], clamped], {"price": clamped})
+	_push_event("MERCHANT_PRICED", pid, L10n.pick("%s 拍桌报价 $%d，推给下家", "%s slams the table at $%d and slides the box", [L10n.player_name(m), clamped]), {"i18n_key": "merchant_priced", "price": clamped})
 	# Pitch quips vary by actual_item, so mark private_to merchant to prevent event-log side-channel leaks in MP
 	if box["actual_item"] == "GOLD":
 		_quip(pid, "pitch_gold", {"private_to": pid})
@@ -727,7 +734,7 @@ func act_use_peek(pid: String) -> bool:
 	var snaps: Dictionary = box.get("peeked_snapshots", {})
 	snaps[pid] = {"item": str(box["actual_item"]), "gold_value": int(box["gold_value"])}
 	box["peeked_snapshots"] = snaps
-	_push_event("CHEAT_PEEK", pid, "%s 发动偷窥镜，瞄了一眼盒内真相" % b["name"], {"private_to": pid})
+	_push_event("CHEAT_PEEK", pid, L10n.pick("%s 发动偷窥镜，瞄了一眼盒内真相", "%s used Peek Glass to glimpse inside the box", [L10n.player_name(b)]), {"i18n_key": "cheat_peek", "private_to": pid})
 	_quip(pid, "peek")
 	return true
 
@@ -752,7 +759,7 @@ func act_use_swap(pid: String) -> bool:
 	var snaps: Dictionary = box.get("peeked_snapshots", {})
 	snaps[pid] = {"item": "BOMB", "gold_value": 0}
 	box["peeked_snapshots"] = snaps
-	_push_event("CHEAT_SWAP", pid, "%s 悄悄发动掉包计，盒内已换为定时炸弹！" % actor["name"], {"private_to": pid})
+	_push_event("CHEAT_SWAP", pid, L10n.pick("%s 悄悄发动掉包计，盒内已换为定时炸弹！", "%s played Sleight Swap — the box is now a Time Bomb!", [L10n.player_name(actor)]), {"i18n_key": "cheat_swap", "private_to": pid})
 	_quip(pid, "swap", {"private_to": pid})
 	# Buyer SWAP turns the box into a Bomb AND stealth-passes it onward (never forcing swapper to eat their own bomb!)
 	if ok_b:
@@ -772,23 +779,33 @@ func act_buy_box(pid: String) -> bool:
 	var gval: int = int(box["gold_value"])
 	var swapped_by: String = str(box.get("swapped_by", ""))
 	var headline := ""
+	var ev_extra: Dictionary = {"item": item, "swapped": swapped_by != "", "swapped_by": swapped_by}
+	var bname := L10n.player_name(b)
 
 	if item == "GOLD":
 		b["chips"] = int(b["chips"]) + gval
 		var net := gval - asking_price
-		headline = "%s 开出 $%d 金条（%s$%d）" % [b["name"], gval, "+" if net >= 0 else "-", abs(net)]
+		headline = L10n.pick("%s 开出 $%d 金条（%s$%d）", "%s scored $%d gold (%s$%d)", [bname, gval, "+" if net >= 0 else "-", abs(net)])
+		ev_extra["i18n_key"] = "box_bought_gold"
+		ev_extra["gold_value"] = gval
+		ev_extra["net"] = net
 	elif item == "BOMB":
 		m["swindles"] = int(m["swindles"]) + 1
 		if swapped_by != "" and swapped_by != merchant_id:
 			var swp := get_player(swapped_by)
-			var swp_name: String = str(swp.get("name", swapped_by))
-			headline = "%s 踩雷！（%s 暗换）" % [b["name"], swp_name]
+			var swp_name: String = L10n.player_name(swp) if not swp.is_empty() else swapped_by
+			headline = L10n.pick("%s 踩雷！（%s 暗换）", "%s hit a BOMB! (Swapped by %s)", [bname, swp_name])
+			ev_extra["i18n_key"] = "box_bought_bomb_swapped_other"
 		elif swapped_by == merchant_id:
-			headline = "%s 踩雷！（掌柜暗换）" % b["name"]
+			headline = L10n.pick("%s 踩雷！（掌柜暗换）", "%s hit a BOMB! (Dealer swapped)", [bname])
+			ev_extra["i18n_key"] = "box_bought_bomb_swapped_merchant"
 		else:
-			headline = "%s 花 $%d 踩雷！" % [b["name"], asking_price]
+			headline = L10n.pick("%s 花 $%d 踩雷！", "%s paid $%d for a BOMB!", [bname, asking_price])
+			ev_extra["i18n_key"] = "box_bought_bomb"
+			ev_extra["price"] = asking_price
 	elif item == "SNIPE":
-		headline = "%s 开出借刀 · 选人开枪" % b["name"]
+		headline = L10n.pick("%s 开出借刀 · 选人开枪", "%s drew Hired Gun — pick a target!", [bname])
+		ev_extra["i18n_key"] = "box_bought_snipe"
 	elif item == "ROBIN_HOOD":
 		var richest := b
 		for p in get_alive_players():
@@ -798,9 +815,12 @@ func act_buy_box(pid: String) -> bool:
 			var tmp: int = int(b["chips"])
 			b["chips"] = int(richest["chips"])
 			richest["chips"] = tmp
-			headline = "劫富济贫！%s ↔ %s 互换筹码" % [b["name"], richest["name"]]
+			headline = L10n.pick("劫富济贫！%s ↔ %s 互换筹码", "Robin Hood! %s ↔ %s swapped chips", [bname, L10n.player_name(richest)])
+			ev_extra["i18n_key"] = "box_bought_robin_swap"
+			ev_extra["richest_id"] = str(richest["id"])
 		else:
-			headline = "%s 已是首富 · 劫富落空" % b["name"]
+			headline = L10n.pick("%s 已是首富 · 劫富落空", "%s is already richest — Robin Hood fizzled", [bname])
+			ev_extra["i18n_key"] = "box_bought_robin_already"
 
 	last_resolution = {
 		"kind": "BOUGHT",
@@ -813,7 +833,7 @@ func act_buy_box(pid: String) -> bool:
 		"headline": headline,
 	}
 	phase = "BOX_REVEAL"
-	_push_event("BOX_BOUGHT", pid, headline, {"item": item, "swapped": swapped_by != "", "swapped_by": swapped_by})
+	_push_event("BOX_BOUGHT", pid, headline, ev_extra)
 	if item == "BOMB":
 		_quip(merchant_id, "swindle")
 	else:
@@ -834,23 +854,28 @@ func _pass_box_internal(pid: String, from_swap: bool) -> bool:
 	if not buyer_queue.is_empty():
 		asking_price = max(MIN_PASSED_PRICE, asking_price - PASS_DISCOUNT)
 		current_buyer_id = buyer_queue[0]
-		_push_event("BUYER_PASSED", pid, "%s 跳过！黑匣子滑给下家，降至 $%d" % [b["name"], asking_price], {"price": asking_price})
+		_push_event("BUYER_PASSED", pid, L10n.pick("%s 跳过！黑匣子滑给下家，降至 $%d", "%s passed! Box slides on, now $%d", [L10n.player_name(b), asking_price]), {"i18n_key": "buyer_passed", "price": asking_price})
 		return true
 
 	current_buyer_id = ""
 	var m := get_player(merchant_id)
+	var mname := L10n.player_name(m)
 	var item: String = box["actual_item"]
 	var swapped_by: String = str(box.get("swapped_by", ""))
 	var headline := ""
+	var unsold_extra: Dictionary = {"item": item, "gold_value": int(box["gold_value"]), "swapped": swapped_by != "", "swapped_by": swapped_by}
 	if item == "BOMB":
 		if swapped_by != "" and swapped_by != merchant_id:
 			var swp := get_player(swapped_by)
-			var swp_name: String = str(swp.get("name", swapped_by))
-			headline = "流拍退回！%s 暗换炸弹反噬 %s" % [swp_name, m["name"]]
+			var swp_name: String = L10n.player_name(swp) if not swp.is_empty() else swapped_by
+			headline = L10n.pick("流拍退回！%s 暗换炸弹反噬 %s", "Unsold! %s's swapped bomb backfires on %s", [swp_name, mname])
+			unsold_extra["i18n_key"] = "box_unsold_bomb_swapped"
 		else:
-			headline = "全员过牌！炸弹退回 %s 手中" % m["name"]
+			headline = L10n.pick("全员过牌！炸弹退回 %s 手中", "Everyone passed! Bomb returns to %s", [mname])
+			unsold_extra["i18n_key"] = "box_unsold_bomb"
 	else:
-		headline = "全员流拍 · %s 没收" % get_item_label(item, int(box["gold_value"]))
+		headline = L10n.pick("全员流拍 · %s 没收", "Unsold — %s confiscated by the house", [get_item_label(item, int(box["gold_value"]))])
+		unsold_extra["i18n_key"] = "box_unsold_other"
 
 	last_resolution = {
 		"kind": "UNSOLD",
@@ -863,7 +888,7 @@ func _pass_box_internal(pid: String, from_swap: bool) -> bool:
 		"headline": headline,
 	}
 	phase = "BOX_REVEAL"
-	_push_event("BOX_UNSOLD", merchant_id, headline, {"item": item, "swapped": swapped_by != "", "swapped_by": swapped_by})
+	_push_event("BOX_UNSOLD", merchant_id, headline, unsold_extra)
 	if item == "BOMB":
 		_quip(merchant_id, "bomb_self")
 	return true
@@ -900,7 +925,7 @@ func act_choose_snipe(pid: String, target_id: String) -> bool:
 	if t.is_empty() or not t["alive"] or target_id == pid:
 		return false
 	var s := get_player(pid)
-	_push_event("SNIPE_CHOSEN", pid, "%s 将枪口指向了 %s！" % [s["name"], t["name"]])
+	_push_event("SNIPE_CHOSEN", pid, L10n.pick("%s 将枪口指向了 %s！", "%s aims the barrel at %s!", [L10n.player_name(s), L10n.player_name(t)]), {"i18n_key": "snipe_chosen", "target_id": target_id})
 	phase = "ROULETTE"
 	roulette_target_id = target_id
 	roulette_reason = "SNIPE"
@@ -917,27 +942,35 @@ func act_pull_trigger(pid: String) -> Dictionary:
 
 	if live:
 		v["alive"] = false
-		_push_event("ROULETTE_BANG", pid, "砰！！实弹击发——%s 当场倒在牌桌上！" % v["name"])
+		_push_event("ROULETTE_BANG", pid, L10n.pick("砰！！实弹击发——%s 当场倒在牌桌上！", "BANG!! Live round — %s hits the floor!", [L10n.player_name(v)]), {"i18n_key": "roulette_bang"})
 		_quip(pid, "die")
 	else:
 		v["bombs_survived"] = int(v["bombs_survived"]) + 1
 		var bonus_card := _grant_smart_card(v)
-		var reward_txt := ""
-		if bonus_card == "PEEK":
-			reward_txt = "，大难不死获赠【偷窥镜】"
-		elif bonus_card == "SWAP":
-			reward_txt = "，大难不死获赠【掉包计】"
-		else:
+		var bonus_chips := 0
+		var bailout_chips := 0
+		if bonus_card.is_empty():
 			v["chips"] = int(v["chips"]) + SURVIVAL_BONUS_CHIPS
-			reward_txt = "，改赠 $%d 压惊金" % SURVIVAL_BONUS_CHIPS
+			bonus_chips = SURVIVAL_BONUS_CHIPS
 		# Mid-night anti-soft-lock: if a non-rent Roulette survivor is broke (< $150) and got a card,
 		# also top them up with SURVIVAL_BONUS_CHIPS so they can immediately keep buying boxes this night.
 		if reason != "RENT" and not bonus_card.is_empty() and int(v["chips"]) < BAILOUT_THRESHOLD:
 			v["chips"] = int(v["chips"]) + SURVIVAL_BONUS_CHIPS
-			reward_txt += " + $%d 压惊救急金" % SURVIVAL_BONUS_CHIPS
-		_push_event("ROULETTE_CLICK", pid, "咔哒——空枪！%s 捡回一条命%s（下次 %s）" % [v["name"], reward_txt, get_odds_text(v)])
+			bailout_chips = SURVIVAL_BONUS_CHIPS
+		var click_extra := {
+			"i18n_key": "roulette_click",
+			"bonus_card": bonus_card,
+			"bonus_chips": bonus_chips,
+			"bailout_chips": bailout_chips,
+			"odds": get_odds_text(v),
+		}
+		var click_ev_preview := click_extra.duplicate()
+		click_ev_preview["type"] = "ROULETTE_CLICK"
+		click_ev_preview["actor_id"] = pid
+		_push_event("ROULETTE_CLICK", pid, L10n.format_event(click_ev_preview, self), click_extra)
 		if not bonus_card.is_empty():
-			_push_event("CARDS_DEALT", pid, "空枪奖励千术牌", {
+			_push_event("CARDS_DEALT", pid, L10n.pick("空枪奖励千术牌", "Survival bonus cheat card"), {
+				"i18n_key": "cards_dealt_survive",
 				"deals": [{
 					"pid": str(v["id"]),
 					"seat": int(v["seat"]),
@@ -983,7 +1016,7 @@ func act_drink(pid: String) -> bool:
 	if p.is_empty() or not bool(p["alive"]) or int(p["chips"]) < DRINK_COST:
 		return false
 	p["chips"] = int(p["chips"]) - DRINK_COST
-	_push_event("PLAYER_DRANK", pid, "%s 举杯喝了一口威士忌 (-$%d)" % [p["name"], DRINK_COST], {"cost": DRINK_COST})
+	_push_event("PLAYER_DRANK", pid, L10n.pick("%s 举杯喝了一口威士忌 (-$%d)", "%s downed a whiskey (-$%d)", [L10n.player_name(p), DRINK_COST]), {"i18n_key": "player_drank", "cost": DRINK_COST})
 	return true
 
 func act_smoke(pid: String) -> bool:
@@ -993,7 +1026,7 @@ func act_smoke(pid: String) -> bool:
 	if p.is_empty() or not bool(p["alive"]) or int(p["chips"]) < SMOKE_COST:
 		return false
 	p["chips"] = int(p["chips"]) - SMOKE_COST
-	_push_event("PLAYER_SMOKED", pid, "%s 慢悠悠抽了一口雪茄 (-$%d)" % [p["name"], SMOKE_COST], {"cost": SMOKE_COST})
+	_push_event("PLAYER_SMOKED", pid, L10n.pick("%s 慢悠悠抽了一口雪茄 (-$%d)", "%s took a slow drag of a cigar (-$%d)", [L10n.player_name(p), SMOKE_COST]), {"i18n_key": "player_smoked", "cost": SMOKE_COST})
 	return true
 
 # --- Multiplayer Anti-Cheat State Masking & AFK Timeout Resolution ---
@@ -1169,7 +1202,7 @@ func auto_act_timeout() -> Dictionary:
 			if m.is_empty():
 				return {"handled": false, "action": "", "actor_id": ""}
 			var fallback_price := clampi(450, MIN_ASKING_PRICE, MAX_ASKING_PRICE)
-			_push_event("TURN_TIMEOUT", pid, "%s 思考超时，自动拍桌报价 $%d" % [m["name"], fallback_price], {"action": "SET_PRICE"})
+			_push_event("TURN_TIMEOUT", pid, L10n.pick("%s 思考超时，自动拍桌报价 $%d", "%s timed out — auto-priced at $%d", [L10n.player_name(m), fallback_price]), {"i18n_key": "timeout_price", "action": "SET_PRICE", "price": fallback_price})
 			var ok := act_set_price(pid, fallback_price, false)
 			return {"handled": ok, "action": "SET_PRICE", "actor_id": pid, "price": fallback_price}
 
@@ -1178,7 +1211,7 @@ func auto_act_timeout() -> Dictionary:
 			var b := get_player(pid)
 			if b.is_empty():
 				return {"handled": false, "action": "", "actor_id": ""}
-			_push_event("TURN_TIMEOUT", pid, "%s 思考超时，自动跳过黑匣子" % b["name"], {"action": "PASS_BOX"})
+			_push_event("TURN_TIMEOUT", pid, L10n.pick("%s 思考超时，自动跳过黑匣子", "%s timed out — auto-passed", [L10n.player_name(b)]), {"i18n_key": "timeout_pass", "action": "PASS_BOX"})
 			var ok := act_pass_box(pid)
 			return {"handled": ok, "action": "PASS_BOX", "actor_id": pid}
 
@@ -1199,7 +1232,7 @@ func auto_act_timeout() -> Dictionary:
 				_check_game_over()
 				return {"handled": false, "action": "", "actor_id": pid}
 			var t := get_player(best_id)
-			_push_event("TURN_TIMEOUT", pid, "%s 瞄准超时，枪口自动锁定 %s" % [s["name"], t["name"]], {"action": "CHOOSE_SNIPE", "target_id": best_id})
+			_push_event("TURN_TIMEOUT", pid, L10n.pick("%s 瞄准超时，枪口自动锁定 %s", "%s timed out — auto-locked onto %s", [L10n.player_name(s), L10n.player_name(t)]), {"i18n_key": "timeout_snipe", "action": "CHOOSE_SNIPE", "target_id": best_id})
 			var ok := act_choose_snipe(pid, best_id)
 			return {"handled": ok, "action": "CHOOSE_SNIPE", "actor_id": pid, "target_id": best_id}
 
@@ -1208,7 +1241,7 @@ func auto_act_timeout() -> Dictionary:
 			var v := get_player(pid)
 			if v.is_empty():
 				return {"handled": false, "action": "", "actor_id": ""}
-			_push_event("TURN_TIMEOUT", pid, "%s 犹豫超时，被迫扣动扳机！" % v["name"], {"action": "PULL_TRIGGER"})
+			_push_event("TURN_TIMEOUT", pid, L10n.pick("%s 犹豫超时，被迫扣动扳机！", "%s hesitated too long — forced to pull the trigger!", [L10n.player_name(v)]), {"i18n_key": "timeout_roulette", "action": "PULL_TRIGGER"})
 			var res := act_pull_trigger(pid)
 			return {"handled": not res.is_empty(), "action": "PULL_TRIGGER", "actor_id": pid, "live": bool(res.get("live", false))}
 

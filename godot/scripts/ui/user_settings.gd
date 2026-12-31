@@ -11,6 +11,7 @@ const SECTION_NAME := "settings"
 
 const VALID_VOICE_MODES := ["vad", "ptt", "muted"]
 const VALID_WINDOW_MODES := ["windowed", "borderless", "fullscreen"]
+const VALID_LANGUAGES := ["", "zh", "en"]
 
 const DEFAULTS := {
 	"master_vol": 0.85,
@@ -24,6 +25,7 @@ const DEFAULTS := {
 	"window_mode": "windowed",
 	"vsync": true,
 	"streamer_mode": false,
+	"language": "",
 }
 
 static var _cache: Dictionary = {}
@@ -168,6 +170,15 @@ static func _sanitize_value(key: String, val: Variant) -> Variant:
 		"window_mode":
 			var wm: String = str(val).strip_edges().to_lower()
 			return wm if VALID_WINDOW_MODES.has(wm) else str(DEFAULTS["window_mode"])
+		"language":
+			var lg: String = str(val).strip_edges().to_lower()
+			if lg == "auto":
+				lg = ""
+			elif lg.begins_with("en"):
+				lg = "en"
+			elif lg.begins_with("zh"):
+				lg = "zh"
+			return lg if VALID_LANGUAGES.has(lg) else ""
 		_:
 			return val
 

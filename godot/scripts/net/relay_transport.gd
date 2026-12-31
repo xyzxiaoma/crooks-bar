@@ -68,14 +68,14 @@ func _process(delta: float) -> void:
 		_ping_accum = 0.0
 
 		if not intentional:
-			var reason_text: String = close_reason
+			var reason_text: String = L10n.translate_room_reason(close_reason)
 			if reason_text.is_empty():
 				if not had_opened:
-					reason_text = "无法建立实时房间连接，请检查网络连接后重试"
+					reason_text = L10n.pick("无法建立实时房间连接，请检查网络连接后重试", "Failed to connect to the live room. Check your network and retry.")
 				elif close_code != -1 and close_code != 1000:
-					reason_text = "实时房间连接已断开 (code=%d)" % close_code
+					reason_text = L10n.pick("实时房间连接已断开 (code=%d)", "Room connection closed (code=%d)", [close_code])
 				else:
-					reason_text = "与房间服务器的连接已断开"
+					reason_text = L10n.pick("与房间服务器的连接已断开", "Disconnected from the room server.")
 			disconnected.emit(reason_text)
 
 

@@ -1599,17 +1599,17 @@ static func set_underline_tab_active(btn: Button, active: bool) -> void:
 		if top_hi != null:
 			top_hi.visible = active
 
-## Style C Bold Graphic Game Logo Block (Heavy comic-outlined ZH + Crimson-Gold Ribbon Plaque)
-static func make_editorial_title(title_zh := "奸商酒馆", subtitle_en := "CROOK'S BAR", compact := false) -> VBoxContainer:
+## Style C Bold Graphic Game Logo Block (Heavy comic-outlined main title + Crimson-Gold Ribbon Plaque)
+static func make_editorial_title(title_zh := "", subtitle_en := "", compact := false) -> VBoxContainer:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 4 if compact else 6)
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.set_meta("_compact", compact)
+	v.set_meta("_custom_title", title_zh)
+	v.set_meta("_custom_subtitle", subtitle_en)
 
 	var zh := Label.new()
-	zh.text = title_zh
 	zh.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	zh.add_theme_font_override("font", zh_black())
-	zh.add_theme_font_size_override("font_size", 38 if compact else 46)
 	zh.add_theme_color_override("font_color", Color(0.988, 0.878, 0.545)) # #FCE08B
 	zh.add_theme_color_override("font_outline_color", Color(0.078, 0.043, 0.027, 1.0)) # #140B07
 	zh.add_theme_constant_override("outline_size", 5)
@@ -1617,6 +1617,7 @@ static func make_editorial_title(title_zh := "奸商酒馆", subtitle_en := "CRO
 	zh.add_theme_constant_override("shadow_offset_x", 2)
 	zh.add_theme_constant_override("shadow_offset_y", 4)
 	v.add_child(zh)
+	v.set_meta("_title_main_lbl", zh)
 
 	# Crimson-burgundy poker ribbon plaque flanking bold Cinzel subtitle with mini gold suit pips
 	var ribbon := PanelContainer.new()
@@ -1650,7 +1651,6 @@ static func make_editorial_title(title_zh := "奸商酒馆", subtitle_en := "CRO
 	r_row.add_child(_MiniSuitPip.new("spade", pip_sz, Color(0.945, 0.785, 0.390)))
 
 	var en := Label.new()
-	en.text = subtitle_en
 	en.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	en.add_theme_font_override("font", _display_tracked_font())
 	en.add_theme_font_size_override("font_size", 12 if compact else 14)
@@ -1661,9 +1661,25 @@ static func make_editorial_title(title_zh := "奸商酒馆", subtitle_en := "CRO
 	en.add_theme_constant_override("shadow_offset_x", 0)
 	en.add_theme_constant_override("shadow_offset_y", 1)
 	r_row.add_child(en)
+	v.set_meta("_title_sub_lbl", en)
 
 	r_row.add_child(_MiniSuitPip.new("diamond", pip_sz, Color(0.945, 0.785, 0.390)))
+	refresh_editorial_title(v)
 	return v
+
+static func refresh_editorial_title(v: VBoxContainer) -> void:
+	if v == null or not v.has_meta("_title_main_lbl"):
+		return
+	var compact: bool = bool(v.get_meta("_compact", false))
+	var main_lbl: Label = v.get_meta("_title_main_lbl")
+	var sub_lbl: Label = v.get_meta("_title_sub_lbl")
+	var is_en_mode := L10n.is_en()
+	if main_lbl != null:
+		main_lbl.text = L10n.t("brand.title_main")
+		main_lbl.add_theme_font_override("font", display_num() if is_en_mode else zh_black())
+		main_lbl.add_theme_font_size_override("font_size", (34 if compact else 42) if is_en_mode else (38 if compact else 46))
+	if sub_lbl != null:
+		sub_lbl.text = L10n.t("brand.title_sub")
 
 ## Chunky comic-outlined game badge pill for rule stats, presets, and tags
 static func make_gold_pill_badge(text: String, accent: Color = BRASS_GOLD, use_num_font := false) -> PanelContainer:

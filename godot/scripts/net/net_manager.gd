@@ -140,10 +140,10 @@ func _process(delta: float) -> void:
 				var msg: String = ""
 				if _transport_mode == "relay":
 					var disp_code: String = get_room_display_code()
-					msg = "加入房间超时 (%s)，房主可能已离开或网络不稳定" % disp_code
+					msg = L10n.pick("加入房间超时 (%s)，房主可能已离开或网络不稳定", "Timed out joining room (%s). Host may have left or network is unstable.", [disp_code])
 				else:
 					var target: String = "%s:%d" % [room_host_ip, room_port]
-					msg = "连接超时 (%s)，请检查地址、端口或防火墙" % target
+					msg = L10n.pick("连接超时 (%s)，请检查地址、端口或防火墙", "Connection timed out (%s). Check IP, port, or firewall.", [target])
 				_cleanup_peer_only()
 				_set_connection_state("error", msg)
 				room_notice.emit("danger", msg)
@@ -165,7 +165,7 @@ func _process(delta: float) -> void:
 				if bool(check.get("ok", false)):
 					start_network_match()
 				else:
-					var reason: String = str(check.get("reason", "开局条件未满足"))
+					var reason: String = str(check.get("reason", L10n.pick("开局条件未满足", "Start requirements not met.")))
 					_broadcast_room_notice("warn", reason)
 					_broadcast_lobby()
 				break
@@ -222,7 +222,7 @@ func host_room(player_name: String, char_id: String, port: int = DEFAULT_PORT) -
 	var enet := ENetMultiplayerPeer.new()
 	var err: int = enet.create_server(port, MAX_CLIENTS)
 	if err != OK:
-		_set_connection_state("error", "无法创建房间 (端口 %d, 错误 %d)" % [port, err])
+		_set_connection_state("error", L10n.pick("无法创建房间 (端口 %d, 错误 %d)", "Failed to create room (port %d, err %d)", [port, err]))
 		return err
 
 	_peer = enet
@@ -268,7 +268,7 @@ func join_room(host_ip: String, port: int, player_name: String, char_id: String)
 	var enet := ENetMultiplayerPeer.new()
 	var err: int = enet.create_client(ip_clean, port)
 	if err != OK:
-		_set_connection_state("error", "连接失败 (%s:%d, 错误 %d)" % [ip_clean, port, err])
+		_set_connection_state("error", L10n.pick("连接失败 (%s:%d, 错误 %d)", "Connection failed (%s:%d, err %d)", [ip_clean, port, err]))
 		return err
 
 	_peer = enet
@@ -317,7 +317,7 @@ func host_online_room(
 
 	var err: Error = _relay.connect_to_room(clean_ws_url)
 	if err != OK:
-		_set_connection_state("error", "无法连接房间服务器 (错误 %d)" % err)
+		_set_connection_state("error", L10n.pick("无法连接房间服务器 (错误 %d)", "Cannot reach room server (err %d)", [err]))
 		return err
 
 	_transport_mode = "relay"
@@ -393,7 +393,7 @@ func join_online_room(
 
 	var err: Error = _relay.connect_to_room(clean_ws_url)
 	if err != OK:
-		_set_connection_state("error", "无法连接房间服务器 (错误 %d)" % err)
+		_set_connection_state("error", L10n.pick("无法连接房间服务器 (错误 %d)", "Cannot reach room server (err %d)", [err]))
 		return err
 
 	_transport_mode = "relay"
@@ -441,8 +441,8 @@ func cancel_connect() -> void:
 	_connect_timeout_remaining = 0.0
 	_cleanup_peer_only()
 	_reset_default_seats()
-	_set_connection_state("offline", "已取消连接")
-	room_notice.emit("info", "已取消连接")
+	_set_connection_state("offline", L10n.pick("已取消连接", "Connection canceled"))
+	room_notice.emit("info", L10n.pick("已取消连接", "Connection canceled"))
 	lobby_updated.emit(get_lobby_seats())
 	_emit_room_state_changed()
 
@@ -652,11 +652,11 @@ func set_room_rules(rules: Dictionary) -> void:
 			_countdown_seconds = 0
 			_countdown_accum = 0.0
 			_broadcast_countdown(0)
-		var notice_text: String = "房主调整了赌桌规则，倒计时已中止，请重新准备" if cancelled_cd else "房主调整了赌桌规则，请确认并重新准备"
+		var notice_text: String = L10n.pick("房主调整了赌桌规则，倒计时已中止，请重新准备", "Host updated table rules — countdown canceled, please re-ready") if cancelled_cd else L10n.pick("房主调整了赌桌规则，请确认并重新准备", "Host updated table rules — please review & ready up")
 		if is_room_host():
 			_broadcast_room_notice("info", notice_text)
 		else:
-			room_notice.emit("info", "已更新赌桌规则")
+			room_notice.emit("info", L10n.pick("已更新赌桌规则", "Table rules updated"))
 
 	if is_room_host():
 		_broadcast_lobby()
@@ -675,11 +675,11 @@ func apply_rule_preset(preset_id: String) -> void:
 
 func can_start_match() -> Dictionary:
 	if not _is_online:
-		return {"ok": false, "reason": "尚未创建联机房间"}
+		return {"ok": false, "reason": L10n.pick("尚未创建联机房间", "No online room active")}
 	if not _is_host:
-		return {"ok": false, "reason": "仅房主可以开始牌局"}
+		return {"ok": false, "reason": L10n.pick("仅房主可以开始牌局", "Only the host can start the match")}
 	if _match_active and (host_core == null or host_core.phase != "GAME_OVER"):
-		return {"ok": false, "reason": "牌局正在进行中"}
+		return {"ok": false, "reason": L10n.pick("牌局正在进行中", "Match already in progress")}
 
 	var unready_names: PackedStringArray = PackedStringArray()
 	for i in range(1, _seats.size()):
@@ -688,7 +688,8 @@ func can_start_match() -> Dictionary:
 			unready_names.append(str(s.get("name", "P%d" % (i + 1))))
 
 	if not unready_names.is_empty():
-		return {"ok": false, "reason": "等待玩家准备：%s" % "、".join(unready_names)}
+		var sep := ", " if L10n.is_en() else "、"
+		return {"ok": false, "reason": L10n.pick("等待玩家准备：%s", "Waiting for ready: %s", [sep.join(unready_names)])}
 	return {"ok": true, "reason": ""}
 
 
@@ -697,7 +698,7 @@ func request_start_countdown() -> void:
 		return
 	var check: Dictionary = can_start_match()
 	if not bool(check.get("ok", false)):
-		var reason: String = str(check.get("reason", "尚无法开始牌局"))
+		var reason: String = str(check.get("reason", L10n.pick("尚无法开始牌局", "Cannot start match yet")))
 		room_notice.emit("warn", reason)
 		action_rejected.emit(reason)
 		return
@@ -707,7 +708,7 @@ func request_start_countdown() -> void:
 	_countdown_seconds = START_COUNTDOWN_SEC
 	_countdown_accum = 0.0
 	_broadcast_countdown(_countdown_seconds)
-	_broadcast_room_notice("info", "全员就绪，%d 秒后发牌开局…" % _countdown_seconds)
+	_broadcast_room_notice("info", L10n.pick("全员就绪，%d 秒后发牌开局…", "All ready! Dealing in %ds…", [_countdown_seconds]))
 	_broadcast_lobby()
 
 
@@ -773,10 +774,10 @@ func return_to_lobby() -> void:
 	returned_to_lobby.emit()
 	lobby_updated.emit(get_lobby_seats())
 	room_state_changed.emit(snap)
-	room_notice.emit("info", "已返回房间候场，语聊保持连通")
+	room_notice.emit("info", L10n.pick("已返回房间候场，语聊保持连通", "Returned to room lobby — voice chat stays live"))
 
 
-func kick_peer(peer_id: int, reason: String = "你已被房主移出房间") -> void:
+func kick_peer(peer_id: int, reason: String = "") -> void:
 	if not is_room_host():
 		return
 	if peer_id <= 1 or not _peer_to_seat.has(peer_id):
@@ -785,13 +786,13 @@ func kick_peer(peer_id: int, reason: String = "你已被房主移出房间") -> 
 	var seat_idx: int = int(_peer_to_seat[peer_id])
 	var clean_reason: String = reason.strip_edges()
 	if clean_reason.is_empty():
-		clean_reason = "你已被房主移出房间"
-	var kicked_name: String = "玩家"
+		clean_reason = L10n.pick("你已被房主移出房间", "You were removed from the room by the host.")
+	var kicked_name: String = L10n.pick("玩家", "Player")
 	if seat_idx >= 0 and seat_idx < _seats.size():
 		kicked_name = str(_seats[seat_idx].get("name", kicked_name))
 
 	if _countdown_seconds > 0:
-		cancel_start_countdown("%s 已被移出房间，倒计时已中止" % kicked_name)
+		cancel_start_countdown(L10n.pick("%s 已被移出房间，倒计时已中止", "%s was removed — countdown canceled", [kicked_name]))
 
 	if _transport_mode == "relay":
 		_send_relay_to_peer(peer_id, "lobby.kicked", {"reason": clean_reason})
@@ -812,7 +813,7 @@ func _schedule_peer_disconnect(peer_id: int, delay_sec: float = 0.25) -> void:
 func get_room_snapshot() -> Dictionary:
 	var can_start_info: Dictionary = can_start_match() if _is_host else _remote_can_start.duplicate(true)
 	if not _is_host and can_start_info.is_empty():
-		can_start_info = {"ok": false, "reason": "等待房主开始"}
+		can_start_info = {"ok": false, "reason": L10n.pick("等待房主开始", "Waiting for host to start")}
 	return {
 		"online": _is_online,
 		"in_room": _is_online and (_is_host or _local_seat >= 0),
@@ -894,7 +895,7 @@ func start_network_match(seed_val: int = -1) -> bool:
 	_last_broadcast_event_id = 0
 	var initial_events: Array = _collect_new_events()
 
-	_set_connection_state("in_match", "牌局已开始")
+	_set_connection_state("in_match", L10n.pick("牌局已开始", "Match started"))
 
 	var seats_wire: Array = _to_wire_seats(get_lobby_seats())
 	var active_rules: Dictionary = get_room_rules()
@@ -1107,7 +1108,7 @@ func _on_peer_connected(peer_id: int) -> void:
 	if not _is_host:
 		return
 	if _match_active:
-		_rpc_join_rejected.rpc_id(peer_id, "牌局已开始，暂不支持中途加入")
+		_rpc_join_rejected.rpc_id(peer_id, L10n.pick("牌局已开始，暂不支持中途加入", "Match in progress — mid-game joining is not supported."))
 		_schedule_peer_disconnect(peer_id, 0.25)
 
 
@@ -1119,12 +1120,12 @@ func _on_peer_disconnected(peer_id: int) -> void:
 		return
 
 	var seat_idx: int = int(_peer_to_seat[peer_id])
-	var leaving_name: String = "玩家"
+	var leaving_name: String = L10n.pick("玩家", "Player")
 	if seat_idx >= 0 and seat_idx < _seats.size():
 		leaving_name = str(_seats[seat_idx].get("name", leaving_name))
 
 	if not _match_active and _countdown_seconds > 0:
-		cancel_start_countdown("%s 离开了房间，倒计时已中止" % leaving_name)
+		cancel_start_countdown(L10n.pick("%s 离开了房间，倒计时已中止", "%s left the room — countdown canceled", [leaving_name]))
 
 	_remove_peer_from_seat(peer_id, false, leaving_name)
 
@@ -1141,7 +1142,7 @@ func _remove_peer_from_seat(peer_id: int, was_kicked: bool, display_name: String
 	var seat: Dictionary = _seats[seat_idx]
 	var pid: String = str(seat["pid"])
 	var cid: String = str(seat["char_id"])
-	var ai_name: String = "%s (AI)" % str(GameCore.CHARACTERS[cid]["name"])
+	var ai_name: String = "%s (AI)" % L10n.char_name(cid)
 
 	seat["peer_id"] = 0
 	seat["is_human"] = false
@@ -1158,7 +1159,7 @@ func _remove_peer_from_seat(peer_id: int, was_kicked: bool, display_name: String
 		if not p.is_empty():
 			p["is_human"] = false
 			p["name"] = ai_name
-		var detail_msg: String = ("%s 已被移出，由 AI 接管" % display_name) if was_kicked else ("%s 已断线，由 AI 接管" % pid)
+		var detail_msg: String = L10n.pick("%s 已被移出，由 AI 接管", "%s was kicked — AI took over", [display_name]) if was_kicked else L10n.pick("%s 已断线，由 AI 接管", "%s disconnected — AI took over", [display_name])
 		_set_connection_state("peer_left", detail_msg)
 		_broadcast_room_notice("warn", detail_msg)
 		broadcast_state_snapshot()
@@ -1167,16 +1168,16 @@ func _remove_peer_from_seat(peer_id: int, was_kicked: bool, display_name: String
 		_emit_room_state_changed()
 	else:
 		if was_kicked:
-			_broadcast_room_notice("info", "已将 %s 移出房间" % display_name)
+			_broadcast_room_notice("info", L10n.pick("已将 %s 移出房间", "Removed %s from room", [display_name]))
 		else:
-			_broadcast_room_notice("info", "%s 离开了房间" % display_name)
+			_broadcast_room_notice("info", L10n.pick("%s 离开了房间", "%s left the room", [display_name]))
 		_broadcast_lobby()
 
 
 func _on_connected_to_server() -> void:
 	if _is_host:
 		return
-	_set_connection_state("connected", "已连接房主，正在入座…")
+	_set_connection_state("connected", L10n.pick("已连接房主，正在入座…", "Connected to host, taking a seat…"))
 	var ver: String = _protocol_version_override if not _protocol_version_override.is_empty() else PROTOCOL_VERSION
 	_rpc_register_player.rpc_id(1, _pending_name, _pending_char_id, ver)
 
@@ -1184,15 +1185,17 @@ func _on_connected_to_server() -> void:
 func _on_connection_failed() -> void:
 	var target: String = "%s:%d" % [room_host_ip, room_port]
 	_cleanup_peer_only()
-	_set_connection_state("error", "无法连接到房主 %s" % target)
-	room_notice.emit("danger", "无法连接到房主 %s" % target)
+	var err_t := L10n.pick("无法连接到房主 %s", "Unable to reach host %s", [target])
+	_set_connection_state("error", err_t)
+	room_notice.emit("danger", err_t)
 	_emit_room_state_changed()
 
 
 func _on_server_disconnected() -> void:
 	_cleanup_peer_only()
-	_set_connection_state("disconnected", "房主已关闭房间或连接断开")
-	room_notice.emit("danger", "房主已关闭房间或连接断开")
+	var disc_t := L10n.pick("房主已关闭房间或连接断开", "Host closed the room or connection lost.")
+	_set_connection_state("disconnected", disc_t)
+	room_notice.emit("danger", disc_t)
 	_emit_room_state_changed()
 
 
@@ -1238,7 +1241,7 @@ func _reset_default_seats() -> void:
 	_seats.clear()
 	for i in range(MAX_SEATS):
 		var cid: String = str(GameCore.CHARACTER_ORDER[i])
-		var cname: String = str(GameCore.CHARACTERS[cid]["name"])
+		var cname: String = L10n.char_name(cid)
 		_seats.append({
 			"seat": i,
 			"pid": "p%d" % i,
@@ -1261,7 +1264,7 @@ func _init_host_seats(host_name: String, host_char_id: String) -> void:
 
 	for i in range(MAX_SEATS):
 		var cid: String = order[i]
-		var cname: String = str(GameCore.CHARACTERS[cid]["name"])
+		var cname: String = L10n.char_name(cid)
 		var is_h: bool = (i == 0)
 		_seats.append({
 			"seat": i,
@@ -1278,11 +1281,12 @@ func _init_host_seats(host_name: String, host_char_id: String) -> void:
 
 func _host_assign_client_seat(peer_id: int, player_name: String, requested_char: String) -> void:
 	if _match_active:
+		var rej_started := L10n.pick("牌局已开始", "Match has already started.")
 		if _transport_mode == "relay":
-			_send_relay_to_peer(peer_id, "lobby.join_rejected", {"reason": "牌局已开始"})
+			_send_relay_to_peer(peer_id, "lobby.join_rejected", {"reason": rej_started})
 			_drop_relay_peer_mapping(peer_id)
 		else:
-			_rpc_join_rejected.rpc_id(peer_id, "牌局已开始")
+			_rpc_join_rejected.rpc_id(peer_id, rej_started)
 			_schedule_peer_disconnect(peer_id, 0.25)
 		return
 
@@ -1298,11 +1302,12 @@ func _host_assign_client_seat(peer_id: int, player_name: String, requested_char:
 			break
 
 	if free_idx == -1:
+		var rej_full := L10n.pick("房间已满 (4/4)", "Room is full (4/4).")
 		if _transport_mode == "relay":
-			_send_relay_to_peer(peer_id, "lobby.join_rejected", {"reason": "房间已满 (4/4)"})
+			_send_relay_to_peer(peer_id, "lobby.join_rejected", {"reason": rej_full})
 			_drop_relay_peer_mapping(peer_id)
 		else:
-			_rpc_join_rejected.rpc_id(peer_id, "房间已满 (4/4)")
+			_rpc_join_rejected.rpc_id(peer_id, rej_full)
 			_schedule_peer_disconnect(peer_id, 0.25)
 		return
 
@@ -1316,7 +1321,7 @@ func _host_assign_client_seat(peer_id: int, player_name: String, requested_char:
 		if holder_idx != -1 and not bool(_seats[holder_idx]["is_human"]):
 			var old_char: String = str(seat["char_id"])
 			_seats[holder_idx]["char_id"] = old_char
-			_seats[holder_idx]["name"] = "%s (AI)" % str(GameCore.CHARACTERS[old_char]["name"])
+			_seats[holder_idx]["name"] = "%s (AI)" % L10n.char_name(old_char)
 			seat["char_id"] = clean_char
 		# Otherwise another human already holds clean_char -> keep free_idx's unique char_id
 
@@ -1340,9 +1345,9 @@ func _host_assign_client_seat(peer_id: int, player_name: String, requested_char:
 		_countdown_seconds = 0
 		_countdown_accum = 0.0
 		_broadcast_countdown(0)
-		_broadcast_room_notice("warn", "%s 加入了房间，倒计时已中止，请等待其准备" % clean_name)
+		_broadcast_room_notice("warn", L10n.pick("%s 加入了房间，倒计时已中止，请等待其准备", "%s joined — countdown canceled, waiting for ready", [clean_name]))
 	else:
-		_broadcast_room_notice("info", "%s 加入了房间" % clean_name)
+		_broadcast_room_notice("info", L10n.pick("%s 加入了房间", "%s joined the room", [clean_name]))
 	_broadcast_lobby()
 
 
@@ -1356,14 +1361,14 @@ func _host_change_character(peer_id: int, char_id: String) -> void:
 
 	var holder_idx: int = _find_seat_by_char(char_id)
 	if holder_idx != -1 and bool(_seats[holder_idx]["is_human"]):
-		_send_action_rejected(peer_id, "该角色已被其他玩家占用")
+		_send_action_rejected(peer_id, L10n.pick("该角色已被其他玩家占用", "That character is already taken."))
 		return
 
 	var old_char: String = str(seat["char_id"])
 	seat["char_id"] = char_id
 	if holder_idx != -1:
 		_seats[holder_idx]["char_id"] = old_char
-		_seats[holder_idx]["name"] = "%s (AI)" % str(GameCore.CHARACTERS[old_char]["name"])
+		_seats[holder_idx]["name"] = "%s (AI)" % L10n.char_name(old_char)
 
 	_broadcast_lobby()
 
@@ -1378,7 +1383,7 @@ func _host_toggle_ready(peer_id: int) -> void:
 		var next_ready: bool = not bool(_seats[seat_idx]["ready"])
 		_seats[seat_idx]["ready"] = next_ready
 		if not next_ready and _countdown_seconds > 0:
-			cancel_start_countdown("%s 取消了准备，倒计时已中止" % str(_seats[seat_idx]["name"]))
+			cancel_start_countdown(L10n.pick("%s 取消了准备，倒计时已中止", "%s unreadied — countdown canceled", [str(_seats[seat_idx]["name"])]))
 			return
 	_broadcast_lobby()
 
@@ -1503,21 +1508,21 @@ func _configure_core_from_seats(core: GameCore, seed_val: int) -> void:
 	if not core.event_log.is_empty():
 		var last_ev: Dictionary = core.event_log[core.event_log.size() - 1]
 		if str(last_ev.get("type", "")) == "ROUND_STARTED" and str(last_ev.get("actor_id", "")) == "p0":
-			last_ev["text"] = "第 %d 夜 · %d/%d 轮：%s 坐庄" % [core.night, core.round_in_night, core.rounds_per_night, str(_seats[0]["name"])]
+			last_ev["text"] = L10n.pick("第 %d 夜 · %d/%d 轮：%s 坐庄", "Night %d · Round %d/%d: %s deals", [core.night, core.round_in_night, core.rounds_per_night, str(_seats[0]["name"])])
 
 
 func _host_process_action(sender_peer_id: int, action_type: String, payload: Dictionary) -> void:
 	if host_core == null or not _match_active:
-		_send_action_rejected(sender_peer_id, "当前没有进行中的牌局")
+		_send_action_rejected(sender_peer_id, L10n.pick("当前没有进行中的牌局", "No active match in progress."))
 		return
 
 	var pid: String = get_pid_for_peer(sender_peer_id)
 	if pid.is_empty():
-		_send_action_rejected(sender_peer_id, "未找到你的座位身份")
+		_send_action_rejected(sender_peer_id, L10n.pick("未找到你的座位身份", "Could not verify your seat."))
 		return
 
 	var ok: bool = false
-	var reject_reason: String = "非法操作或未轮到你的回合"
+	var reject_reason: String = L10n.pick("非法操作或未轮到你的回合", "Invalid action or not your turn.")
 
 	match action_type:
 		"set_price":
@@ -1526,19 +1531,19 @@ func _host_process_action(sender_peer_id: int, action_type: String, payload: Dic
 				var use_swap: bool = bool(payload.get("use_swap", false))
 				ok = host_core.act_set_price(pid, price, use_swap)
 			else:
-				reject_reason = "现在不是你的坐庄报价阶段"
+				reject_reason = L10n.pick("现在不是你的坐庄报价阶段", "Not your dealer pricing turn.")
 		"buy":
 			if host_core.phase == "BUYER_DECISION" and host_core.current_buyer_id == pid:
 				ok = host_core.act_buy_box(pid)
 				if not ok:
-					reject_reason = "筹码不足，无法接盘"
+					reject_reason = L10n.pick("筹码不足，无法接盘", "Not enough chips to buy.")
 			else:
-				reject_reason = "现在不是你的买家决策回合"
+				reject_reason = L10n.pick("现在不是你的买家决策回合", "Not your buyer decision turn.")
 		"pass":
 			if host_core.phase == "BUYER_DECISION" and host_core.current_buyer_id == pid:
 				ok = host_core.act_pass_box(pid)
 			else:
-				reject_reason = "现在不是你的买家决策回合"
+				reject_reason = L10n.pick("现在不是你的买家决策回合", "Not your buyer decision turn.")
 		"use_cheat":
 			var card_type: String = str(payload.get("card_type", "")).to_upper()
 			if card_type == "PEEK":
@@ -1555,53 +1560,53 @@ func _host_process_action(sender_peer_id: int, action_type: String, payload: Dic
 				elif cards.has("SWAP"):
 					ok = host_core.act_use_swap(pid)
 			if not ok:
-				reject_reason = "当前无法使用该老千牌"
+				reject_reason = L10n.pick("当前无法使用该老千牌", "Cannot play that cheat card right now.")
 		"use_peek":
 			ok = host_core.act_use_peek(pid)
 			if not ok:
-				reject_reason = "无法使用偷窥镜"
+				reject_reason = L10n.pick("无法使用偷窥镜", "Cannot use Peek Glass right now.")
 		"use_swap":
 			ok = host_core.act_use_swap(pid)
 			if not ok:
-				reject_reason = "无法使用掉包计"
+				reject_reason = L10n.pick("无法使用掉包计", "Cannot use Sleight Swap right now.")
 		"snipe":
 			if host_core.phase == "SNIPE_TARGET" and host_core.snipe_shooter_id == pid:
 				var target_id: String = str(payload.get("target_id", ""))
 				ok = host_core.act_choose_snipe(pid, target_id)
 				if not ok:
-					reject_reason = "无效的借刀杀人目标"
+					reject_reason = L10n.pick("无效的借刀杀人目标", "Invalid Hired Gun target.")
 			else:
-				reject_reason = "现在不是你的指枪回合"
+				reject_reason = L10n.pick("现在不是你的指枪回合", "Not your snipe target turn.")
 		"pull_trigger":
 			if host_core.phase == "ROULETTE" and host_core.roulette_target_id == pid:
 				var res: Dictionary = host_core.act_pull_trigger(pid)
 				ok = not res.is_empty()
 			else:
-				reject_reason = "现在不是你的轮盘扣扳机回合"
+				reject_reason = L10n.pick("现在不是你的轮盘扣扳机回合", "Not your roulette turn.")
 		"drink":
 			ok = host_core.act_drink(pid)
 			if not ok:
-				reject_reason = "筹码不足或已出局，无法豪饮"
+				reject_reason = L10n.pick("筹码不足或已出局，无法豪饮", "Not enough chips or eliminated — cannot drink.")
 			else:
 				_host_relay_emote(sender_peer_id, "drink", float(payload.get("target_yaw", 0.0)))
 		"smoke":
 			ok = host_core.act_smoke(pid)
 			if not ok:
-				reject_reason = "筹码不足或已出局，无法抽雪茄"
+				reject_reason = L10n.pick("筹码不足或已出局，无法抽雪茄", "Not enough chips or eliminated — cannot smoke.")
 			else:
 				_host_relay_emote(sender_peer_id, "smoke", float(payload.get("target_yaw", 0.0)))
 		"next_night", "advance_rent":
 			if host_core.phase == "RENT_COLLECTION" and sender_peer_id == 1:
 				ok = host_core.act_advance_rent()
 			else:
-				reject_reason = "仅房主可在房租结算阶段推进下一夜"
+				reject_reason = L10n.pick("仅房主可在房租结算阶段推进下一夜", "Only the host can advance past rent collection.")
 		"continue_reveal":
 			if host_core.phase == "BOX_REVEAL" and sender_peer_id == 1:
 				ok = host_core.act_continue_reveal()
 			else:
-				reject_reason = "仅房主可推进开箱结算"
+				reject_reason = L10n.pick("仅房主可推进开箱结算", "Only the host can advance past box reveal.")
 		_:
-			reject_reason = "未知操作类型: %s" % action_type
+			reject_reason = L10n.pick("未知操作类型: %s", "Unknown action: %s", [action_type])
 
 	if ok:
 		broadcast_state_snapshot()
@@ -1810,8 +1815,8 @@ func _rpc_register_player(player_name: String, char_id: String, protocol_version
 		return
 	var sender: int = multiplayer.get_remote_sender_id()
 	if protocol_version != PROTOCOL_VERSION:
-		var got_ver: String = protocol_version if not protocol_version.is_empty() else "未知"
-		var err_msg: String = "协议版本不匹配（房间 %s，你的版本 %s），请使用相同版本联机" % [PROTOCOL_VERSION, got_ver]
+		var got_ver: String = protocol_version if not protocol_version.is_empty() else L10n.t("common.unknown")
+		var err_msg: String = L10n.pick("协议版本不匹配（房间 %s，你的版本 %s），请使用相同版本联机", "Protocol mismatch (room %s, yours %s). Please update to the same version.", [PROTOCOL_VERSION, got_ver])
 		_rpc_join_rejected.rpc_id(sender, err_msg)
 		_schedule_peer_disconnect(sender, 0.25)
 		return
@@ -1823,27 +1828,29 @@ func _rpc_seat_assigned(seat_idx: int, pid: String) -> void:
 	_connect_timeout_remaining = 0.0
 	_local_seat = seat_idx
 	_local_pid = pid
-	_set_connection_state("connected", "已入座 %s" % pid.to_upper())
+	_set_connection_state("connected", L10n.pick("已入座 %s", "Seated at %s", [pid.to_upper()]))
 	_emit_room_state_changed()
 
 
 @rpc("authority", "reliable")
 func _rpc_join_rejected(reason: String) -> void:
+	var localized := L10n.translate_room_reason(reason)
 	_connect_timeout_remaining = 0.0
 	_cleanup_peer_only()
-	_set_connection_state("error", reason)
-	action_rejected.emit(reason)
-	room_notice.emit("danger", reason)
+	_set_connection_state("error", localized)
+	action_rejected.emit(localized)
+	room_notice.emit("danger", localized)
 	_emit_room_state_changed()
 
 
 @rpc("authority", "reliable")
 func _rpc_kicked(reason: String) -> void:
+	var localized := L10n.translate_room_reason(reason)
 	_connect_timeout_remaining = 0.0
 	_cleanup_peer_only()
-	_set_connection_state("disconnected", reason)
-	action_rejected.emit(reason)
-	room_notice.emit("danger", reason)
+	_set_connection_state("disconnected", localized)
+	action_rejected.emit(localized)
+	room_notice.emit("danger", localized)
 	_emit_room_state_changed()
 
 
@@ -1860,11 +1867,11 @@ func _rpc_return_to_lobby(seats: Array, room_meta: Dictionary = {}) -> void:
 	_countdown_seconds = 0
 	_countdown_accum = 0.0
 	_apply_wire_seats_and_meta(seats, room_meta)
-	_set_connection_state("connected", "已返回房间候场")
+	_set_connection_state("connected", L10n.pick("已返回房间候场", "Returned to room lobby"))
 	returned_to_lobby.emit()
 	lobby_updated.emit(get_lobby_seats())
 	_emit_room_state_changed()
-	room_notice.emit("info", "房主已将全员带回房间候场")
+	room_notice.emit("info", L10n.pick("房主已将全员带回房间候场", "Host brought everyone back to the room lobby."))
 
 
 @rpc("authority", "reliable")
@@ -1958,7 +1965,7 @@ func _rpc_match_started(init_payload: Dictionary) -> void:
 		for s in init_payload["seats"]:
 			if s is Dictionary:
 				_seats.append(_normalize_wire_seat(s as Dictionary))
-	_set_connection_state("in_match", "牌局已开始")
+	_set_connection_state("in_match", L10n.pick("牌局已开始", "Match started"))
 	match_started.emit(init_payload)
 	_emit_room_state_changed()
 
@@ -1989,7 +1996,7 @@ func _rpc_submit_player_action(action_type: String, payload: Dictionary) -> void
 
 @rpc("authority", "reliable")
 func _rpc_action_rejected(reason: String) -> void:
-	action_rejected.emit(reason)
+	action_rejected.emit(L10n.translate_room_reason(reason))
 
 
 @rpc("any_peer", "unreliable_ordered")
@@ -2056,7 +2063,7 @@ func _sanitize_char_id(char_id: String) -> String:
 func _sanitize_player_name(raw_name: String, fallback_char_id: String) -> String:
 	var cleaned: String = raw_name.strip_edges()
 	if cleaned.is_empty():
-		return str(GameCore.CHARACTERS[fallback_char_id]["name"])
+		return L10n.char_name(fallback_char_id)
 	if cleaned.length() > 18:
 		cleaned = cleaned.substr(0, 18)
 	return cleaned
@@ -2195,7 +2202,7 @@ func _on_relay_connected() -> void:
 	if _is_host:
 		_push_relay_room_meta()
 	else:
-		_set_connection_state("connected", "已连接服务器，正在入座…")
+		_set_connection_state("connected", L10n.pick("已连接服务器，正在入座…", "Connected to server, taking a seat…"))
 
 
 func _on_relay_disconnected(reason: String) -> void:
@@ -2203,9 +2210,9 @@ func _on_relay_disconnected(reason: String) -> void:
 		return
 	var was_host: bool = _is_host
 	_cleanup_peer_only()
-	var msg: String = reason.strip_edges()
+	var msg: String = L10n.translate_room_reason(reason.strip_edges())
 	if msg.is_empty():
-		msg = "与房间服务器的连接已断开" if was_host else "房主已关闭房间或连接断开"
+		msg = L10n.pick("与房间服务器的连接已断开", "Disconnected from the room server.") if was_host else L10n.pick("房主已关闭房间或连接断开", "Host closed the room or connection lost.")
 	_set_connection_state("disconnected", msg)
 	room_notice.emit("danger", msg)
 	_emit_room_state_changed()
@@ -2273,7 +2280,7 @@ func _on_relay_json(msg: Dictionary) -> void:
 				_emit_room_state_changed()
 			elif not _relay_registered:
 				_relay_registered = true
-				_set_connection_state("connected", "已连接服务器，正在入座…")
+				_set_connection_state("connected", L10n.pick("已连接服务器，正在入座…", "Connected to server, taking a seat…"))
 				var ver: String = _protocol_version_override if not _protocol_version_override.is_empty() else PROTOCOL_VERSION
 				_send_relay_to_host("lobby.register", {
 					"name": _pending_name,
@@ -2292,7 +2299,7 @@ func _on_relay_json(msg: Dictionary) -> void:
 			var joined_peer_id: int = _get_or_alloc_relay_peer_id(joined_uid)
 			if _match_active:
 				_send_relay_to_peer(joined_peer_id, "lobby.join_rejected", {
-					"reason": "牌局已开始，暂不支持中途加入",
+					"reason": L10n.pick("牌局已开始，暂不支持中途加入", "Match in progress — mid-game joining is not supported."),
 				})
 				_drop_relay_peer_mapping(joined_peer_id)
 
@@ -2310,9 +2317,9 @@ func _on_relay_json(msg: Dictionary) -> void:
 		"sys.host_disconnected":
 			if _is_host:
 				return
-			var reason: String = str(p.get("reason", "房主已离开房间")).strip_edges()
+			var reason: String = L10n.translate_room_reason(str(p.get("reason", "")).strip_edges())
 			if reason.is_empty():
-				reason = "房主已离开房间"
+				reason = L10n.pick("房主已离开房间", "The host left the room.")
 			_cleanup_peer_only()
 			_set_connection_state("disconnected", reason)
 			room_notice.emit("danger", reason)
@@ -2327,8 +2334,8 @@ func _on_relay_json(msg: Dictionary) -> void:
 			var sender_peer: int = _get_or_alloc_relay_peer_id(from_uid)
 			var protocol_version: String = str(p.get("protocol_version", "")).strip_edges()
 			if protocol_version != PROTOCOL_VERSION:
-				var got_ver: String = protocol_version if not protocol_version.is_empty() else "未知"
-				var err_msg: String = "协议版本不匹配（房间 %s，你的版本 %s），请使用相同版本联机" % [PROTOCOL_VERSION, got_ver]
+				var got_ver: String = protocol_version if not protocol_version.is_empty() else L10n.t("common.unknown")
+				var err_msg: String = L10n.pick("协议版本不匹配（房间 %s，你的版本 %s），请使用相同版本联机", "Protocol mismatch (room %s, yours %s). Please update to the same version.", [PROTOCOL_VERSION, got_ver])
 				_send_relay_to_peer(sender_peer, "lobby.join_rejected", {"reason": err_msg})
 				_drop_relay_peer_mapping(sender_peer)
 				return
@@ -2373,12 +2380,12 @@ func _on_relay_json(msg: Dictionary) -> void:
 		"lobby.join_rejected":
 			if _is_host:
 				return
-			_rpc_join_rejected(str(p.get("reason", "无法加入房间")))
+			_rpc_join_rejected(str(p.get("reason", L10n.pick("无法加入房间", "Unable to join room."))))
 
 		"lobby.kicked":
 			if _is_host:
 				return
-			_rpc_kicked(str(p.get("reason", "你已被房主移出房间")))
+			_rpc_kicked(str(p.get("reason", L10n.pick("你已被房主移出房间", "You were removed from the room by the host."))))
 
 		"lobby.sync":
 			if _is_host:
@@ -2420,7 +2427,7 @@ func _on_relay_json(msg: Dictionary) -> void:
 		"match.action_rejected":
 			if _is_host:
 				return
-			_rpc_action_rejected(str(p.get("reason", "操作被拒绝")))
+			_rpc_action_rejected(str(p.get("reason", L10n.pick("操作被拒绝", "Action rejected."))))
 
 		"match.turn_timer":
 			if _is_host:

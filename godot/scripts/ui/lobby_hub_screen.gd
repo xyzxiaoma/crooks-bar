@@ -15,11 +15,16 @@ signal lan_fallback_requested
 signal logout_requested
 signal ui_sfx(key: String)
 
-const PRESET_LABELS := {
-	"standard": "标准酒馆",
-	"blitz": "极速收租",
-	"chaos": "疯狂老千",
-}
+static func _preset_label(preset: String) -> String:
+	match preset:
+		"standard":
+			return L10n.pick("标准酒馆", "Standard")
+		"blitz":
+			return L10n.pick("极速收租", "Blitz Rent")
+		"chaos":
+			return L10n.pick("疯狂老千", "Chaos Cheats")
+		_:
+			return L10n.pick("自定义", "Custom")
 
 const INK_OUTLINE := Color(0.055, 0.028, 0.022, 0.98)
 const CRIMSON_BADGE := Color(0.68, 0.14, 0.18, 1.0)
@@ -130,7 +135,9 @@ var _create_preset := "standard"
 var _create_opts_open := false
 var _busy := false
 var _rooms: Array = []
+var _last_stats: Dictionary = {"online_users": 0, "active_rooms": 0}
 var _room_name_user_edited := false
+var _i18n_refs: Dictionary = {}
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -138,6 +145,7 @@ func _ready() -> void:
 	visible = false
 	theme = CrooksTheme.get_theme()
 	_build_ui()
+	L10n.on_change(Callable(self, "refresh_locale"))
 	_set_create_visibility(true, false)
 	_set_create_preset("standard", false)
 	_set_create_opts_open(false, false)
@@ -210,7 +218,7 @@ func _build_top_bar() -> void:
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root_vbox.add_child(bar)
 
-	_back_btn = CrooksTheme.make_ghost_button("← 返回", 14, Vector2(92, 36), CrooksTheme.PARCHMENT)
+	_back_btn = CrooksTheme.make_ghost_button(L10n.pick("← 返回", "← Back"), 14, Vector2(92, 36), CrooksTheme.PARCHMENT)
 	_back_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_back_btn.pressed.connect(func() -> void:
 		ui_sfx.emit("back")
@@ -225,8 +233,9 @@ func _build_top_bar() -> void:
 	vsep.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bar.add_child(vsep)
 
-	var zh_lbl := _make_comic_title("联机酒馆", 24, Color(0.988, 0.878, 0.545), 4)
+	var zh_lbl := _make_comic_title(L10n.pick("联机酒馆", "ONLINE LOUNGE"), 24, Color(0.988, 0.878, 0.545), 4)
 	zh_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_i18n_refs["top_title"] = zh_lbl
 	bar.add_child(zh_lbl)
 
 	var spacer := Control.new()
@@ -274,11 +283,11 @@ func _build_action_bar(parent: Control) -> void:
 	bar_panel.add_child(hbox)
 
 	# Left: Primary One-Click Create Table CTA + Optional Settings Toggle
-	_create_cta_btn = CrooksTheme.make_primary_brass_cta("开设牌桌", Vector2(168, 42))
+	_create_cta_btn = CrooksTheme.make_primary_brass_cta(L10n.pick("开设牌桌", "CREATE TABLE"), Vector2(168, 42))
 	_create_cta_btn.pressed.connect(_on_create_pressed)
 	hbox.add_child(_create_cta_btn)
 
-	_opts_toggle_btn = CrooksTheme.make_ghost_button("建房设置 ▾", 13, Vector2(106, 40), CrooksTheme.PARCHMENT)
+	_opts_toggle_btn = CrooksTheme.make_ghost_button(L10n.pick("建房设置 ▾", "Options ▾"), 13, Vector2(106, 40), CrooksTheme.PARCHMENT)
 	_opts_toggle_btn.pressed.connect(func() -> void: _set_create_opts_open(not _create_opts_open, true))
 	hbox.add_child(_opts_toggle_btn)
 
@@ -295,11 +304,12 @@ func _build_action_bar(parent: Control) -> void:
 	hbox.add_child(sep)
 
 	# Right: Compact 6-char Room Code Quick Join (no permanent password field!)
-	var code_lbl := CrooksTheme.make_label("房码入座", 13, CrooksTheme.ASH_MUTED, false, true)
+	var code_lbl := CrooksTheme.make_label(L10n.pick("房码入座", "Room Code"), 13, CrooksTheme.ASH_MUTED, false, true)
 	code_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_i18n_refs["code_lbl"] = code_lbl
 	hbox.add_child(code_lbl)
 
-	_code_edit = CrooksTheme.make_input_field("输入6位房码", Vector2(158, 38), true, false)
+	_code_edit = CrooksTheme.make_input_field(L10n.pick("输入6位房码", "6-char code"), Vector2(158, 38), true, false)
 	_compact_input_padding(_code_edit, 3.0)
 	_code_edit.max_length = 7
 	_code_edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -309,11 +319,11 @@ func _build_action_bar(parent: Control) -> void:
 	_code_edit.text_submitted.connect(func(_t: String) -> void: _on_join_code_pressed())
 	hbox.add_child(_code_edit)
 
-	_paste_btn = CrooksTheme.make_ghost_button("粘贴", 13, Vector2(58, 38), CrooksTheme.ASH_MUTED)
+	_paste_btn = CrooksTheme.make_ghost_button(L10n.pick("粘贴", "Paste"), 13, Vector2(62, 38), CrooksTheme.ASH_MUTED)
 	_paste_btn.pressed.connect(_on_paste_code)
 	hbox.add_child(_paste_btn)
 
-	_join_code_btn = CrooksTheme.make_ghost_button("加入", 14, Vector2(78, 38), CrooksTheme.BRASS_GOLD)
+	_join_code_btn = CrooksTheme.make_ghost_button(L10n.pick("加入", "Join"), 14, Vector2(78, 38), CrooksTheme.BRASS_GOLD)
 	_join_code_btn.pressed.connect(_on_join_code_pressed)
 	hbox.add_child(_join_code_btn)
 
@@ -335,25 +345,29 @@ func _build_collapsible_create_opts(parent: Control) -> void:
 	row1.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vbox.add_child(row1)
 
-	row1.add_child(CrooksTheme.make_label("牌桌名", 13, CrooksTheme.ASH_MUTED, false, true))
-	_room_name_edit = CrooksTheme.make_input_field("输入牌桌名称", Vector2(180, 34), false, false)
+	var rname_lbl := CrooksTheme.make_label(L10n.pick("牌桌名", "Table"), 13, CrooksTheme.ASH_MUTED, false, true)
+	_i18n_refs["rname_lbl"] = rname_lbl
+	row1.add_child(rname_lbl)
+	_room_name_edit = CrooksTheme.make_input_field(L10n.pick("输入牌桌名称", "Table name"), Vector2(180, 34), false, false)
 	_compact_input_padding(_room_name_edit, 3.0)
 	_room_name_edit.max_length = 24
-	_room_name_edit.text = "老千的牌桌"
+	_room_name_edit.text = L10n.pick("老千的牌桌", "Crook's Table")
 	_room_name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_room_name_edit.text_changed.connect(func(_t: String) -> void: _room_name_user_edited = true)
 	row1.add_child(_room_name_edit)
 
-	row1.add_child(CrooksTheme.make_label("权限", 13, CrooksTheme.ASH_MUTED, false, true))
-	_vis_public_btn = _make_pill_toggle("公开", Vector2(56, 34))
+	var vis_lbl := CrooksTheme.make_label(L10n.pick("权限", "Access"), 13, CrooksTheme.ASH_MUTED, false, true)
+	_i18n_refs["vis_lbl"] = vis_lbl
+	row1.add_child(vis_lbl)
+	_vis_public_btn = _make_pill_toggle(L10n.pick("公开", "Public"), Vector2(64, 34))
 	_vis_public_btn.pressed.connect(func() -> void: _set_create_visibility(true, true))
 	row1.add_child(_vis_public_btn)
 
-	_vis_private_btn = _make_pill_toggle("私密", Vector2(56, 34))
+	_vis_private_btn = _make_pill_toggle(L10n.pick("私密", "Private"), Vector2(64, 34))
 	_vis_private_btn.pressed.connect(func() -> void: _set_create_visibility(false, true))
 	row1.add_child(_vis_private_btn)
 
-	_create_pwd_edit = CrooksTheme.make_input_field("密码（选填）", Vector2(140, 34), false, true)
+	_create_pwd_edit = CrooksTheme.make_input_field(L10n.pick("密码（选填）", "Password (opt.)"), Vector2(140, 34), false, true)
 	_compact_input_padding(_create_pwd_edit, 3.0)
 	_create_pwd_edit.max_length = 24
 	row1.add_child(_create_pwd_edit)
@@ -364,18 +378,21 @@ func _build_collapsible_create_opts(parent: Control) -> void:
 	row2.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vbox.add_child(row2)
 
-	row2.add_child(CrooksTheme.make_label("玩法", 13, CrooksTheme.ASH_MUTED, false, true))
+	var preset_lbl := CrooksTheme.make_label(L10n.pick("玩法", "Mode"), 13, CrooksTheme.ASH_MUTED, false, true)
+	_i18n_refs["preset_lbl"] = preset_lbl
+	row2.add_child(preset_lbl)
 	_create_preset_btns.clear()
 	for pid in ["standard", "blitz", "chaos"]:
-		var pb := _make_pill_toggle(str(PRESET_LABELS[pid]), Vector2(96, 32))
+		var pb := _make_pill_toggle(_preset_label(pid), Vector2(104, 32))
 		var cap_pid: String = pid
 		pb.pressed.connect(func() -> void: _set_create_preset(cap_pid, true))
 		row2.add_child(pb)
 		_create_preset_btns[pid] = pb
 
-	var hint_lbl := CrooksTheme.make_label("（入座后也可随时调整规则）", 12, CrooksTheme.ASH_MUTED, false, false)
+	var hint_lbl := CrooksTheme.make_label(L10n.pick("（入座后也可随时调整规则）", "(Rules can also be edited in lobby)"), 12, CrooksTheme.ASH_MUTED, false, false)
 	hint_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_i18n_refs["opts_hint"] = hint_lbl
 	row2.add_child(hint_lbl)
 
 func _build_join_pwd_bar(parent: Control) -> void:
@@ -392,20 +409,23 @@ func _build_join_pwd_bar(parent: Control) -> void:
 	_join_pwd_bar.add_child(hbox)
 
 	hbox.add_child(_LockGlyph.new())
-	hbox.add_child(CrooksTheme.make_label("该牌桌设有密码", 13, CrooksTheme.BRASS_HOT, false, true))
+	var pwd_cap := CrooksTheme.make_label(L10n.pick("该牌桌设有密码", "Password Required"), 13, CrooksTheme.BRASS_HOT, false, true)
+	_i18n_refs["pwd_cap"] = pwd_cap
+	hbox.add_child(pwd_cap)
 
-	_join_pwd_edit = CrooksTheme.make_input_field("输入房间密码后按回车加入", Vector2(220, 34), false, true)
+	_join_pwd_edit = CrooksTheme.make_input_field(L10n.pick("输入房间密码后按回车加入", "Enter password & press Enter"), Vector2(220, 34), false, true)
 	_compact_input_padding(_join_pwd_edit, 3.0)
 	_join_pwd_edit.max_length = 24
 	_join_pwd_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_join_pwd_edit.text_submitted.connect(func(_t: String) -> void: _on_join_code_pressed())
 	hbox.add_child(_join_pwd_edit)
 
-	var ok_btn := CrooksTheme.make_ghost_button("验证入座", 13, Vector2(92, 34), CrooksTheme.BRASS_GOLD)
+	var ok_btn := CrooksTheme.make_ghost_button(L10n.pick("验证入座", "Join Table"), 13, Vector2(96, 34), CrooksTheme.BRASS_GOLD)
 	ok_btn.pressed.connect(_on_join_code_pressed)
+	_i18n_refs["pwd_ok"] = ok_btn
 	hbox.add_child(ok_btn)
 
-	_join_pwd_cancel_btn = CrooksTheme.make_ghost_button("取消", 13, Vector2(64, 34), CrooksTheme.ASH_MUTED)
+	_join_pwd_cancel_btn = CrooksTheme.make_ghost_button(L10n.t("common.cancel"), 13, Vector2(68, 34), CrooksTheme.ASH_MUTED)
 	_join_pwd_cancel_btn.pressed.connect(func() -> void:
 		ui_sfx.emit("back")
 		_join_pwd_edit.text = ""
@@ -446,13 +466,14 @@ func _build_public_tables_panel(parent: Control) -> void:
 	l_head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	lv.add_child(l_head)
 
-	var l_title := _make_comic_title("公开牌桌", 18, CrooksTheme.BRASS_HOT, 3)
+	var l_title := _make_comic_title(L10n.pick("公开牌桌", "PUBLIC TABLES"), 18, CrooksTheme.BRASS_HOT, 3)
 	l_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_i18n_refs["pub_title"] = l_title
 	l_head.add_child(l_title)
 
 	l_head.add_child(_LiveStatDot.new())
 
-	_stats_lbl = CrooksTheme.make_label("在线 0 · 牌桌 0", 12, CrooksTheme.ASH_MUTED, false, true)
+	_stats_lbl = CrooksTheme.make_label(L10n.pick("在线 0 · 牌桌 0", "Online 0 · Tables 0"), 12, CrooksTheme.ASH_MUTED, false, true)
 	_stats_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	l_head.add_child(_stats_lbl)
 
@@ -461,7 +482,7 @@ func _build_public_tables_panel(parent: Control) -> void:
 	head_sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	l_head.add_child(head_sp)
 
-	_refresh_btn = CrooksTheme.make_ghost_button("刷新", 13, Vector2(70, 32), CrooksTheme.BRASS_GOLD)
+	_refresh_btn = CrooksTheme.make_ghost_button(L10n.pick("刷新", "Refresh"), 13, Vector2(78, 32), CrooksTheme.BRASS_GOLD)
 	_refresh_btn.pressed.connect(func() -> void:
 		ui_sfx.emit("click")
 		_emit_refresh()
@@ -515,12 +536,14 @@ func _build_public_tables_panel(parent: Control) -> void:
 		crest_img.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		ev.add_child(crest_img)
 
-	var e_title := _make_comic_title("暂无公开牌桌", 19, CrooksTheme.BRASS_HOT, 3)
+	var e_title := _make_comic_title(L10n.pick("暂无公开牌桌", "No Public Tables"), 19, CrooksTheme.BRASS_HOT, 3)
 	e_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_i18n_refs["empty_title"] = e_title
 	ev.add_child(e_title)
 
-	var e_sub := CrooksTheme.make_label("点击上方「开设牌桌」开局，或输入好友 6 位房码直接入座", 13, CrooksTheme.ASH_MUTED, false, false)
+	var e_sub := CrooksTheme.make_label(L10n.pick("点击上方「开设牌桌」开局，或输入好友 6 位房码直接入座", "Click CREATE TABLE above, or enter a friend's 6-character room code."), 13, CrooksTheme.ASH_MUTED, false, false)
 	e_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_i18n_refs["empty_sub"] = e_sub
 	ev.add_child(e_sub)
 
 func _build_footer() -> void:
@@ -539,7 +562,7 @@ func _build_footer() -> void:
 	footer.add_child(_feedback_lbl)
 
 	_lan_link_btn = Button.new()
-	_lan_link_btn.text = "局域网直连 ▸"
+	_lan_link_btn.text = L10n.pick("局域网直连 ▸", "LAN Direct ▸")
 	_lan_link_btn.flat = true
 	_lan_link_btn.focus_mode = Control.FOCUS_ALL
 	_lan_link_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -629,7 +652,7 @@ func _set_create_opts_open(open: bool, play_sfx: bool) -> void:
 	if _create_opts_panel != null:
 		_create_opts_panel.visible = open
 	if _opts_toggle_btn != null:
-		_opts_toggle_btn.text = "收起设置 ▴" if open else "建房设置 ▾"
+		_opts_toggle_btn.text = L10n.pick("收起设置 ▴", "Hide Opts ▴") if open else L10n.pick("建房设置 ▾", "Options ▾")
 
 func _set_join_pwd_visible(show_bar: bool) -> void:
 	if _join_pwd_bar != null:
@@ -643,7 +666,7 @@ func _set_create_visibility(is_public: bool, play_sfx: bool) -> void:
 	_style_pill_toggle(_vis_private_btn, not is_public)
 
 func _set_create_preset(preset_id: String, play_sfx: bool) -> void:
-	if not PRESET_LABELS.has(preset_id):
+	if preset_id != "standard" and preset_id != "blitz" and preset_id != "chaos":
 		return
 	_create_preset = preset_id
 	if play_sfx:
@@ -691,7 +714,7 @@ func _on_join_code_pressed() -> void:
 	ui_sfx.emit("click")
 	var clean_code := _code_edit.text.strip_edges().to_upper().replace("-", "").replace(" ", "")
 	if clean_code.length() < 4:
-		set_error("请输入完整的 6 位房间码")
+		set_error(L10n.pick("请输入完整的 6 位房间码", "Enter a valid 6-character room code."))
 		_code_edit.grab_focus()
 		return
 	set_error("")
@@ -704,8 +727,9 @@ func _on_create_pressed() -> void:
 	ui_sfx.emit("confirm")
 	var rname := _room_name_edit.text.strip_edges() if _room_name_edit != null else ""
 	if rname.is_empty():
-		var nick := str(_user.get("nickname", "老千")).strip_edges()
-		rname = "%s的牌桌" % (nick if not nick.is_empty() else "老千")
+		var nick := str(_user.get("nickname", L10n.pick("老千", "Crook"))).strip_edges()
+		var n := nick if not nick.is_empty() else L10n.pick("老千", "Crook")
+		rname = L10n.pick("%s的牌桌", "%s's Table", [n])
 	set_error("")
 	create_room_requested.emit({
 		"name": rname,
@@ -741,12 +765,12 @@ func _make_room_row_style(hovered: bool, dim: bool) -> StyleBoxFlat:
 
 func _make_room_row_card(room: Dictionary) -> PanelContainer:
 	var code: String = str(room.get("code", "")).strip_edges().to_upper()
-	var rname: String = str(room.get("name", "酒馆牌桌")).strip_edges()
+	var rname: String = str(room.get("name", L10n.pick("酒馆牌桌", "Tavern Table"))).strip_edges()
 	if rname.is_empty():
-		rname = "酒馆牌桌"
-	var host_nick: String = str(room.get("host_nickname", "神秘房主")).strip_edges()
+		rname = L10n.pick("酒馆牌桌", "Tavern Table")
+	var host_nick: String = str(room.get("host_nickname", L10n.pick("神秘房主", "Mystery Host"))).strip_edges()
 	var preset: String = str(room.get("preset", "standard"))
-	var preset_lbl: String = str(PRESET_LABELS.get(preset, "自定义"))
+	var preset_lbl: String = _preset_label(preset)
 	var has_pwd: bool = bool(room.get("has_password", false))
 	var status: String = str(room.get("status", "lobby"))
 	var pcount: int = int(room.get("player_count", 1))
@@ -783,7 +807,7 @@ func _make_room_row_card(room: Dictionary) -> PanelContainer:
 	name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	info.add_child(name_lbl)
 
-	var sub_lbl := CrooksTheme.make_label("房主 · %s" % host_nick, 12, CrooksTheme.ASH_MUTED, false, false)
+	var sub_lbl := CrooksTheme.make_label(L10n.pick("房主 · %s", "Host · %s", [host_nick]), 12, CrooksTheme.ASH_MUTED, false, false)
 	sub_lbl.clip_text = true
 	info.add_child(sub_lbl)
 
@@ -809,10 +833,10 @@ func _make_room_row_card(room: Dictionary) -> PanelContainer:
 
 	if has_pwd:
 		var lock_ic := _LockGlyph.new()
-		lock_ic.tooltip_text = "需要房间密码"
+		lock_ic.tooltip_text = L10n.pick("需要房间密码", "Password protected")
 		hbox.add_child(lock_ic)
 
-	var join_txt := "入座" if can_join else ("满员" if pcount >= max_p else "局中")
+	var join_txt := L10n.pick("入座", "Join") if can_join else (L10n.pick("满员", "Full") if pcount >= max_p else L10n.pick("局中", "Live"))
 	var join_btn := CrooksTheme.make_ghost_button(join_txt, 13, Vector2(72, 32), CrooksTheme.BRASS_GOLD if can_join else CrooksTheme.ASH_MUTED)
 	join_btn.disabled = (not can_join) or _busy
 	var cap_code: String = code
@@ -860,10 +884,11 @@ func set_user(user: Dictionary, online: bool = true) -> void:
 	if not _room_name_user_edited and _room_name_edit != null:
 		var nick := str(_user.get("nickname", _user.get("username", ""))).strip_edges()
 		if not nick.is_empty():
-			_room_name_edit.text = "%s的牌桌" % nick
+			_room_name_edit.text = L10n.pick("%s的牌桌", "%s's Table", [nick])
 
 func set_rooms(rooms: Array, stats: Dictionary) -> void:
 	_rooms = rooms.duplicate(true)
+	_last_stats = stats.duplicate(true)
 	if _rooms_list == null:
 		return
 	for ch in _rooms_list.get_children():
@@ -878,7 +903,7 @@ func set_rooms(rooms: Array, stats: Dictionary) -> void:
 
 	var online_users := int(stats.get("online_users", 0))
 	var active_rooms := int(stats.get("active_rooms", _rooms.size()))
-	_stats_lbl.text = "在线 %d · 牌桌 %d" % [online_users, active_rooms]
+	_stats_lbl.text = L10n.pick("在线 %d · 牌桌 %d", "Online %d · Tables %d", [online_users, active_rooms])
 
 func set_busy(busy: bool, msg: String = "") -> void:
 	_busy = busy
@@ -898,7 +923,7 @@ func set_busy(busy: bool, msg: String = "") -> void:
 		_create_pwd_edit.editable = not busy
 	if busy:
 		var trimmed := msg.strip_edges()
-		_feedback_lbl.text = trimmed if not trimmed.is_empty() else "正在联络酒馆…"
+		_feedback_lbl.text = trimmed if not trimmed.is_empty() else L10n.pick("正在联络酒馆…", "Contacting tavern…")
 		_feedback_lbl.add_theme_color_override("font_color", CrooksTheme.BRASS_GOLD)
 	else:
 		if _feedback_lbl.get_theme_color("font_color") == CrooksTheme.BRASS_GOLD:
@@ -914,3 +939,64 @@ func set_error(msg: String) -> void:
 		_set_join_pwd_visible(true)
 		if _join_pwd_edit != null:
 			_join_pwd_edit.grab_focus()
+
+func refresh_locale() -> void:
+	if _back_btn != null:
+		_back_btn.text = L10n.pick("← 返回", "← Back")
+	if _i18n_refs.get("top_title") is Label:
+		(_i18n_refs["top_title"] as Label).text = L10n.pick("联机酒馆", "ONLINE LOUNGE")
+	if _create_cta_btn != null:
+		_create_cta_btn.text = L10n.pick("开设牌桌", "CREATE TABLE")
+	if _opts_toggle_btn != null:
+		_opts_toggle_btn.text = L10n.pick("收起设置 ▴", "Hide Opts ▴") if _create_opts_open else L10n.pick("建房设置 ▾", "Options ▾")
+	if _i18n_refs.get("code_lbl") is Label:
+		(_i18n_refs["code_lbl"] as Label).text = L10n.pick("房码入座", "Room Code")
+	if _code_edit != null:
+		_code_edit.placeholder_text = L10n.pick("输入6位房码", "6-char code")
+	if _paste_btn != null:
+		_paste_btn.text = L10n.pick("粘贴", "Paste")
+	if _join_code_btn != null:
+		_join_code_btn.text = L10n.pick("加入", "Join")
+	if _i18n_refs.get("rname_lbl") is Label:
+		(_i18n_refs["rname_lbl"] as Label).text = L10n.pick("牌桌名", "Table")
+	if _room_name_edit != null:
+		_room_name_edit.placeholder_text = L10n.pick("输入牌桌名称", "Table name")
+		if not _room_name_user_edited:
+			var nick := str(_user.get("nickname", _user.get("username", ""))).strip_edges()
+			if nick.is_empty():
+				_room_name_edit.text = L10n.pick("老千的牌桌", "Crook's Table")
+			else:
+				_room_name_edit.text = L10n.pick("%s的牌桌", "%s's Table", [nick])
+	if _i18n_refs.get("vis_lbl") is Label:
+		(_i18n_refs["vis_lbl"] as Label).text = L10n.pick("权限", "Access")
+	if _vis_public_btn != null:
+		_vis_public_btn.text = L10n.pick("公开", "Public")
+	if _vis_private_btn != null:
+		_vis_private_btn.text = L10n.pick("私密", "Private")
+	if _create_pwd_edit != null:
+		_create_pwd_edit.placeholder_text = L10n.pick("密码（选填）", "Password (opt.)")
+	if _i18n_refs.get("preset_lbl") is Label:
+		(_i18n_refs["preset_lbl"] as Label).text = L10n.pick("玩法", "Mode")
+	for pid in _create_preset_btns.keys():
+		(_create_preset_btns[pid] as Button).text = _preset_label(str(pid))
+	if _i18n_refs.get("opts_hint") is Label:
+		(_i18n_refs["opts_hint"] as Label).text = L10n.pick("（入座后也可随时调整规则）", "(Rules can also be edited in lobby)")
+	if _i18n_refs.get("pwd_cap") is Label:
+		(_i18n_refs["pwd_cap"] as Label).text = L10n.pick("该牌桌设有密码", "Password Required")
+	if _join_pwd_edit != null:
+		_join_pwd_edit.placeholder_text = L10n.pick("输入房间密码后按回车加入", "Enter password & press Enter")
+	if _i18n_refs.get("pwd_ok") is Button:
+		(_i18n_refs["pwd_ok"] as Button).text = L10n.pick("验证入座", "Join Table")
+	if _join_pwd_cancel_btn != null:
+		_join_pwd_cancel_btn.text = L10n.t("common.cancel")
+	if _i18n_refs.get("pub_title") is Label:
+		(_i18n_refs["pub_title"] as Label).text = L10n.pick("公开牌桌", "PUBLIC TABLES")
+	if _refresh_btn != null:
+		_refresh_btn.text = L10n.pick("刷新", "Refresh")
+	if _i18n_refs.get("empty_title") is Label:
+		(_i18n_refs["empty_title"] as Label).text = L10n.pick("暂无公开牌桌", "No Public Tables")
+	if _i18n_refs.get("empty_sub") is Label:
+		(_i18n_refs["empty_sub"] as Label).text = L10n.pick("点击上方「开设牌桌」开局，或输入好友 6 位房码直接入座", "Click CREATE TABLE above, or enter a friend's 6-character room code.")
+	if _lan_link_btn != null:
+		_lan_link_btn.text = L10n.pick("局域网直连 ▸", "LAN Direct ▸")
+	set_rooms(_rooms, _last_stats)

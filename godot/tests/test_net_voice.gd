@@ -132,15 +132,20 @@ func _test_mulaw_and_rms() -> void:
 
 func _test_user_settings_and_log_db() -> void:
 	var defs: Dictionary = UserSettings.get_defaults()
-	_expect(defs.size() == 11, "UserSettings.DEFAULTS must have 11 keys, found %d" % defs.size())
+	_expect(defs.size() == 12, "UserSettings.DEFAULTS must have 12 keys, found %d" % defs.size())
 	_expect(str(defs.get("voice_mode", "")) == "vad", "UserSettings default voice_mode must be 'vad'")
+	_expect(str(defs.get("language", "x")) == "", "UserSettings default language must be '' (auto)")
 	var clean: Dictionary = UserSettings.sanitize({
 		"master_vol": 9.0,
 		"sfx_vol": -2.0,
 		"mouse_sensitivity": 5.0,
 		"voice_mode": "open",
 		"window_mode": "invalid",
+		"language": "fr",
 	})
+	_expect(str(clean.get("language", "x")) == "", "invalid language must fall back to '' (auto)")
+	_expect(str(UserSettings.sanitize({"language": "en"}).get("language", "")) == "en", "language 'en' must be preserved")
+	_expect(str(UserSettings.sanitize({"language": "zh"}).get("language", "")) == "zh", "language 'zh' must be preserved")
 	_expect(is_equal_approx(float(clean["master_vol"]), 1.0), "master_vol must clamp to 1.0")
 	_expect(is_equal_approx(float(clean["sfx_vol"]), 0.0), "sfx_vol must clamp to 0.0")
 	_expect(is_equal_approx(float(clean["mouse_sensitivity"]), 2.5), "mouse_sensitivity must clamp to 2.5")
@@ -413,7 +418,8 @@ func _test_enet_loopback() -> void:
 		return not str(bad_state["rejected"]).is_empty() and not bad_net.is_online()
 	, 3000)
 	_expect(bad_rejected, "Host must reject and disconnect client with mismatched protocol version (online=%s, reason='%s')" % [str(bad_net.is_online()), str(bad_state["rejected"])])
-	_expect(str(bad_state["rejected"]).contains("版本"), "Protocol rejection reason should mention version mismatch, got: %s" % str(bad_state["rejected"]))
+	var rej_str: String = str(bad_state["rejected"])
+	_expect(rej_str.contains("版本") or rej_str.to_lower().contains("version"), "Protocol rejection reason should mention version mismatch, got: %s" % rej_str)
 	bad_net.leave_room()
 	await _pump(4)
 

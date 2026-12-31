@@ -4823,9 +4823,9 @@ func get_spectator_target_seat() -> int:
 
 func get_spectator_label() -> String:
 	if spectator_target_pid == "":
-		return "全局赌桌"
+		return L10n.pick("全局赌桌", "Full Table")
 	var cname: String = str(_spectator_seat_names.get(spectator_target_pid, spectator_target_pid))
-	return "%s 视角" % cname
+	return L10n.pick("%s 视角", "%s POV", [cname])
 
 func _compute_spectator_camera_goal() -> Dictionary:
 	if spectator_target_pid == "":
@@ -4966,10 +4966,11 @@ func sync_from_core(core: GameCore, draft_use_swap: bool) -> void:
 	_spectator_alive_pids.clear()
 	for p in core.players:
 		var cid_p := str(p.get("character_id", ""))
-		if GameCore.CHARACTERS.has(cid_p):
-			_spectator_seat_names[str(p["id"])] = str(GameCore.CHARACTERS[cid_p]["name"])
+		var disp_p := L10n.player_name(p)
+		if GameCore.CHARACTERS.has(cid_p) and not bool(p.get("is_human", false)):
+			_spectator_seat_names[str(p["id"])] = L10n.char_name(cid_p)
 		else:
-			_spectator_seat_names[str(p["id"])] = str(p.get("name", p["id"]))
+			_spectator_seat_names[str(p["id"])] = disp_p
 		if bool(p.get("alive", false)):
 			_spectator_alive_pids.append(str(p["id"]))
 		if chip_stacks.has(p["id"]):
@@ -4977,12 +4978,12 @@ func sync_from_core(core: GameCore, draft_use_swap: bool) -> void:
 		if nameplates_3d.has(p["id"]):
 			var tag: Label3D = nameplates_3d[p["id"]]
 			if not p["alive"]:
-				tag.text = "%s · 出局" % p["name"]
+				tag.text = L10n.pick("%s · 出局", "%s · OUT", [disp_p])
 				tag.modulate = Color(0.62, 0.52, 0.48, 0.80)
 			else:
 				var odds := GameCore.get_odds_text(p)
 				var prefix := "· " if p["id"] == core.merchant_id else ""
-				tag.text = "%s%s   $%d   %s" % [prefix, p["name"], int(p["chips"]), odds]
+				tag.text = "%s%s   $%d   %s" % [prefix, disp_p, int(p["chips"]), odds]
 				if p["id"] == snipe_highlight_id:
 					tag.modulate = Color(1.0, 0.36, 0.32)
 				elif p["id"] == _active_actor_id:
@@ -5016,10 +5017,10 @@ func sync_from_core(core: GameCore, draft_use_swap: bool) -> void:
 				var st: Label3D = status_stamps_3d[oid]
 				st.visible = true
 				if bool(o["paid"]):
-					st.text = "✔  结清 $%d" % int(o["amount"])
+					st.text = L10n.pick("✔  结清 $%d", "✔  PAID $%d", [int(o["amount"])])
 					st.modulate = Color(0.55, 0.96, 0.66)
 				else:
-					st.text = "✕  欠租 · 扣扳机"
+					st.text = L10n.pick("✕  欠租 · 扣扳机", "✕  SHORT · TRIGGER")
 					st.modulate = Color(1.0, 0.34, 0.28)
 
 	_sync_table_cards(core, draft_use_swap)
@@ -5044,38 +5045,46 @@ func sync_from_core(core: GameCore, draft_use_swap: bool) -> void:
 	match core.phase:
 		"MERCHANT_PEEK_AND_PRICE":
 			var mp := core.get_player(core.merchant_id)
-			var mname := str(mp.get("name", ""))
-			set_table_projection("%s 坐庄" % mname, "设定报价" if _human_is_merchant else "秘窥定价中…", Color(0.988, 0.886, 0.608), m_seat)
+			var mname := L10n.player_name(mp)
+			set_table_projection(
+				L10n.pick("%s 坐庄", "%s DEALS", [mname]),
+				L10n.pick("设定报价", "SET PRICE") if _human_is_merchant else L10n.pick("秘窥定价中…", "PEEKING & PRICING…"),
+				Color(0.988, 0.886, 0.608), m_seat
+			)
 		"BUYER_DECISION":
 			var bp := core.get_player(core.current_buyer_id)
-			var bname := str(bp.get("name", ""))
+			var bname := L10n.player_name(bp)
 			var b_seat_i := int(bp.get("seat", -1))
-			set_table_projection("%s 抉择" % bname, "报价 $%d" % int(core.asking_price), Color(0.988, 0.886, 0.608), b_seat_i)
+			set_table_projection(
+				L10n.pick("%s 抉择", "%s'S CALL", [bname]),
+				L10n.pick("报价 $%d", "ASK $%d", [int(core.asking_price)]),
+				Color(0.988, 0.886, 0.608), b_seat_i
+			)
 		"BOX_REVEAL":
 			var it := str(core.box.get("actual_item", "GOLD"))
 			match it:
 				"GOLD":
-					set_table_projection("纯金筹码", "+$%d" % int(core.box.get("gold_value", 1000)), Color(0.988, 0.886, 0.608), -1)
+					set_table_projection(L10n.pick("纯金筹码", "SOLID GOLD"), "+$%d" % int(core.box.get("gold_value", 1000)), Color(0.988, 0.886, 0.608), -1)
 				"BOMB":
-					set_table_projection("定时炸弹！", "触发命运轮盘", Color(0.95, 0.28, 0.24), -1)
+					set_table_projection(L10n.pick("定时炸弹！", "TIME BOMB!"), L10n.pick("触发命运轮盘", "ROULETTE TIME"), Color(0.95, 0.28, 0.24), -1)
 				"SNIPE":
-					set_table_projection("借刀杀人！", "指定开枪目标", Color(0.95, 0.28, 0.24), -1)
+					set_table_projection(L10n.pick("借刀杀人！", "HIRED GUN!"), L10n.pick("指定开枪目标", "PICK A TARGET"), Color(0.95, 0.28, 0.24), -1)
 				_:
-					set_table_projection("劫富济贫", "筹码大洗牌", Color(0.28, 0.90, 0.56), -1)
+					set_table_projection(L10n.pick("劫富济贫", "ROBIN HOOD"), L10n.pick("筹码大洗牌", "CHIPS SWAPPED"), Color(0.28, 0.90, 0.56), -1)
 		"SNIPE_TARGET":
 			var tgt_seat := -1
 			if snipe_highlight_id != "" and char_rigs.has(snipe_highlight_id):
 				tgt_seat = int(char_rigs[snipe_highlight_id]["seat"])
-			set_table_projection("借刀杀人", "锁定目标", Color(0.96, 0.26, 0.22), tgt_seat)
+			set_table_projection(L10n.pick("借刀杀人", "HIRED GUN"), L10n.pick("锁定目标", "LOCK TARGET"), Color(0.96, 0.26, 0.22), tgt_seat)
 		"ROULETTE":
 			var tp := core.get_player(core.roulette_target_id)
-			set_table_projection("命运轮盘", "%s 举枪" % str(tp.get("name", "")), Color(0.96, 0.26, 0.22), int(tp.get("seat", -1)))
+			set_table_projection(L10n.pick("命运轮盘", "ROULETTE"), L10n.pick("%s 举枪", "%s AIMS", [L10n.player_name(tp)]), Color(0.96, 0.26, 0.22), int(tp.get("seat", -1)))
 		"RENT_COLLECTION":
-			set_table_projection("房东收租", "第 %d 夜 · $%d" % [int(core.night), int(core.rent_amount)], Color(0.988, 0.886, 0.608), -1)
+			set_table_projection(L10n.pick("房东收租", "RENT NIGHT"), L10n.pick("第 %d 夜 · $%d", "NIGHT %d · $%d", [int(core.night), int(core.rent_amount)]), Color(0.988, 0.886, 0.608), -1)
 			_proj_custom_yaw = atan2(0.58, -3.12)
 		"GAME_OVER":
 			var wp := core.get_player(core.winner_id)
-			set_table_projection("牌局终结", "%s 胜出" % str(wp.get("name", "")), Color(0.988, 0.886, 0.608), int(wp.get("seat", -1)))
+			set_table_projection(L10n.pick("牌局终结", "GAME OVER"), L10n.pick("%s 胜出", "%s WINS", [L10n.player_name(wp)]), Color(0.988, 0.886, 0.608), int(wp.get("seat", -1)))
 		_:
 			set_table_projection("", "", Color(0.988, 0.886, 0.608), -1)
 

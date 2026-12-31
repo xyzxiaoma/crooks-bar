@@ -24,7 +24,12 @@ var _wait_diamond: CrooksTheme.ArtDecoDiamond
 var _wait_lbl: Label
 
 var _can_advance := true
-var _wait_hint := "等待房主推进下一夜…"
+var _wait_hint := ""
+var _last_night := 1
+var _last_rent := 600
+var _last_human_paid := true
+var _last_has_defaulters := false
+var _last_outcomes: Array = []
 
 var _row_tweens: Array[Tween] = []
 var _fade_tw: Tween = null
@@ -36,6 +41,7 @@ func _ready() -> void:
 	visible = false
 	theme = CrooksTheme.get_theme()
 	_build_ui()
+	L10n.on_change(Callable(self, "refresh_locale"))
 
 func _build_ui() -> void:
 	# Soft bottom noir curtain so the 3D Landlord Owl stays 100% visible above
@@ -116,7 +122,7 @@ func _build_ui() -> void:
 	_dock.add_child(cta_row)
 
 	# Sleek minimalist noir CTA with inline SPACE keycap hint (host / solo only)
-	_cta_btn = CrooksTheme.make_noir_button("进入下一夜", 16, Vector2(228, 42), CrooksTheme.BRASS_GOLD, "SPACE")
+	_cta_btn = CrooksTheme.make_noir_button(L10n.pick("进入下一夜", "Next Night"), 16, Vector2(246, 42), CrooksTheme.BRASS_GOLD, "SPACE")
 	_cta_btn.pressed.connect(func() -> void:
 		if _can_advance:
 			advance_requested.emit()
@@ -165,7 +171,7 @@ func _apply_advance_permission() -> void:
 	_cta_btn.visible = _can_advance
 	_cta_btn.disabled = not _can_advance
 	_wait_pill.visible = not _can_advance
-	_wait_lbl.text = _wait_hint if not _wait_hint.strip_edges().is_empty() else "等待房主推进下一夜…"
+	_wait_lbl.text = _wait_hint if not _wait_hint.strip_edges().is_empty() else L10n.pick("等待房主推进下一夜…", "Waiting for host to advance…")
 	if not _can_advance and visible and is_inside_tree():
 		_wait_diamond.modulate.a = 1.0
 		_wait_tw = create_tween().set_loops()
@@ -174,9 +180,9 @@ func _apply_advance_permission() -> void:
 	elif _wait_diamond != null:
 		_wait_diamond.modulate.a = 1.0
 
-func set_advance_permission(can_advance: bool, wait_hint: String = "等待房主推进下一夜…") -> void:
+func set_advance_permission(can_advance: bool, wait_hint: String = "") -> void:
 	_can_advance = can_advance
-	_wait_hint = wait_hint if not wait_hint.strip_edges().is_empty() else "等待房主推进下一夜…"
+	_wait_hint = wait_hint.strip_edges()
 	_apply_advance_permission()
 	if visible and _can_advance and _cta_btn != null and is_inside_tree():
 		_cta_btn.grab_focus()
@@ -207,8 +213,8 @@ func _build_showdown_rows(outcomes: Array, animate: bool) -> void:
 		var chips_left: int = int(o.get("chips_left", 0))
 		var odds: String = str(o.get("odds", "1/6"))
 
-		if is_human and not pname.contains("你"):
-			pname = "%s (你)" % pname
+		if is_human and not pname.contains("你") and not pname.contains("You"):
+			pname = L10n.pick("%s (你)", "%s (You)", [pname])
 
 		var slot := Control.new()
 		slot.custom_minimum_size = Vector2(row_w, 36.0)
@@ -247,14 +253,14 @@ func _build_showdown_rows(outcomes: Array, animate: bool) -> void:
 		mid_row.add_theme_constant_override("separation", 6)
 		mid_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		if paid:
-			var bal_cap := CrooksTheme.make_label("余额", 13, CrooksTheme.ASH_MUTED, false, false)
+			var bal_cap := CrooksTheme.make_label(L10n.pick("余额", "Left"), 13, CrooksTheme.ASH_MUTED, false, false)
 			bal_cap.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			var bal_val := CrooksTheme.make_label(CrooksTheme.format_dollars(chips_left), 15, CrooksTheme.PARCHMENT, true, true)
 			bal_val.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			mid_row.add_child(bal_cap)
 			mid_row.add_child(bal_val)
 		else:
-			var zero_cap := CrooksTheme.make_label("清零 · 轮盘", 13, CrooksTheme.ASH_MUTED, false, false)
+			var zero_cap := CrooksTheme.make_label(L10n.pick("清零 · 轮盘", "Wiped · Odds"), 13, CrooksTheme.ASH_MUTED, false, false)
 			zero_cap.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			var odds_val := CrooksTheme.make_label(odds, 15, CrooksTheme.BLOOD_DANGER, true, true)
 			odds_val.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -279,14 +285,14 @@ func _build_showdown_rows(outcomes: Array, animate: bool) -> void:
 		seal_row.add_theme_constant_override("separation", 6)
 		seal_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		if paid:
-			var p_cap := CrooksTheme.make_label("结清", 13, CrooksTheme.FELT_SAFE, false, true)
+			var p_cap := CrooksTheme.make_label(L10n.pick("结清", "Paid"), 13, CrooksTheme.FELT_SAFE, false, true)
 			p_cap.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			var p_num := CrooksTheme.make_label(CrooksTheme.format_dollars(amount), 14, CrooksTheme.PARCHMENT, true, true)
 			p_num.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			seal_row.add_child(p_cap)
 			seal_row.add_child(p_num)
 		else:
-			var d_cap := CrooksTheme.make_label("欠租 · 扣扳机", 13, CrooksTheme.PARCHMENT, false, true)
+			var d_cap := CrooksTheme.make_label(L10n.pick("欠租 · 扣扳机", "Short · Trigger"), 13, CrooksTheme.PARCHMENT, false, true)
 			d_cap.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			seal_row.add_child(d_cap)
 		seal_pill.add_child(seal_row)
@@ -310,22 +316,27 @@ func _build_showdown_rows(outcomes: Array, animate: bool) -> void:
 			_row_tweens.append(tw)
 
 func show_rent(night: int, rent_amount: int, human_paid: bool, has_defaulters: bool, animate := true, outcomes: Array = []) -> void:
+	_last_night = night
+	_last_rent = rent_amount
+	_last_human_paid = human_paid
+	_last_has_defaulters = has_defaulters
+	_last_outcomes = outcomes.duplicate(true)
 	_clear_fade_tween()
-	_title_lbl.text = "第 %s 夜  ·  房东收租" % CrooksTheme.to_roman(night)
+	_title_lbl.text = L10n.pick("第 %s 夜  ·  房东收租", "NIGHT %s  ·  RENT COLLECTION", [CrooksTheme.to_roman(night)])
 	_rent_num_lbl.text = CrooksTheme.format_dollars(rent_amount)
 
 	_build_showdown_rows(outcomes, animate)
 	_status_lbl.visible = outcomes.is_empty()
 	if outcomes.is_empty():
 		if human_paid:
-			_status_lbl.text = "你已结清房租 %s" % CrooksTheme.format_dollars(rent_amount)
+			_status_lbl.text = L10n.pick("你已结清房租 %s", "You paid %s rent", [CrooksTheme.format_dollars(rent_amount)])
 			_status_lbl.add_theme_color_override("font_color", CrooksTheme.FELT_SAFE)
 		else:
-			_status_lbl.text = "筹码不足！余额清零并扣动扳机"
+			_status_lbl.text = L10n.pick("筹码不足！余额清零并扣动扳机", "Short on rent! Wiped clean & forced to pull the trigger")
 			_status_lbl.add_theme_color_override("font_color", CrooksTheme.BLOOD_DANGER)
 
 	var accent := CrooksTheme.BLOOD_DANGER if has_defaulters else CrooksTheme.BRASS_GOLD
-	var cta_txt := "接受审判" if has_defaulters else ("进入第 %s 夜" % CrooksTheme.to_roman(night + 1))
+	var cta_txt := L10n.pick("接受审判", "Face Judgment") if has_defaulters else L10n.pick("进入第 %s 夜", "Enter Night %s", [CrooksTheme.to_roman(night + 1)])
 	CrooksTheme.set_noir_button_text(_cta_btn, cta_txt)
 	_cta_btn.add_theme_stylebox_override("normal", CrooksTheme.make_noir_button_style("normal", accent))
 	_cta_btn.add_theme_stylebox_override("hover", CrooksTheme.make_noir_button_style("hover", accent))
@@ -354,3 +365,9 @@ func hide_overlay(animate := true) -> void:
 		_fade_tw.tween_callback(func() -> void: visible = false)
 	else:
 		visible = false
+
+func refresh_locale() -> void:
+	if visible:
+		show_rent(_last_night, _last_rent, _last_human_paid, _last_has_defaulters, false, _last_outcomes)
+	else:
+		_apply_advance_permission()

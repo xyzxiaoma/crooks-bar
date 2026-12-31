@@ -120,7 +120,7 @@ func _build_ui() -> void:
 	_crest = _ConfirmCrest.new()
 	col.add_child(_crest)
 
-	_title_lbl = _make_comic_title("请确认操作", 26, CrooksTheme.BRASS_HOT, 4)
+	_title_lbl = _make_comic_title(L10n.pick("请确认操作", "Confirm Action"), 26, CrooksTheme.BRASS_HOT, 4)
 	_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(_title_lbl)
 
@@ -146,13 +146,13 @@ func _build_ui() -> void:
 	col.add_child(btn_row)
 
 	# Chunky beveled charcoal/brass Cancel button
-	_cancel_btn = CrooksTheme.make_ghost_button("取消", 15, Vector2(178, 44), CrooksTheme.BRASS_GOLD)
+	_cancel_btn = CrooksTheme.make_ghost_button(L10n.t("common.cancel"), 15, Vector2(178, 44), CrooksTheme.BRASS_GOLD)
 	_cancel_btn.pressed.connect(_do_cancel)
 	_cancel_btn.mouse_entered.connect(func() -> void: _cancel_btn.grab_focus())
 	btn_row.add_child(_cancel_btn)
 
 	# Iconic crimson-gold 3D Confirm CTA (do NOT override styleboxes!)
-	_confirm_btn = CrooksTheme.make_primary_brass_cta("确认", Vector2(178, 44))
+	_confirm_btn = CrooksTheme.make_primary_brass_cta(L10n.t("common.ok"), Vector2(178, 44))
 	_confirm_btn.pressed.connect(_do_confirm)
 	_confirm_btn.mouse_entered.connect(func() -> void: _confirm_btn.grab_focus())
 	btn_row.add_child(_confirm_btn)
@@ -218,7 +218,7 @@ func _do_cancel() -> void:
 
 # --- Public API ---
 
-func ask(action_id: String, title: String, body: String, confirm_text: String = "确认", cancel_text: String = "取消", is_danger: bool = true) -> void:
+func ask(action_id: String, title: String, body: String, confirm_text: String = "", cancel_text: String = "", is_danger: bool = true) -> void:
 	if _panel == null:
 		_build_ui()
 	_action_id = action_id
@@ -231,8 +231,8 @@ func ask(action_id: String, title: String, body: String, confirm_text: String = 
 	_body_lbl.text = body
 	_panel.add_theme_stylebox_override("panel", CrooksTheme.make_poker_velvet_style(30.0, 24.0, is_danger))
 
-	_confirm_btn.text = confirm_text
-	_cancel_btn.text = cancel_text
+	_confirm_btn.text = confirm_text if not confirm_text.is_empty() else L10n.t("common.ok")
+	_cancel_btn.text = cancel_text if not cancel_text.is_empty() else L10n.t("common.cancel")
 
 	if is_inside_tree():
 		CrooksTheme.animate_overlay(self, true, _panel, 12.0)

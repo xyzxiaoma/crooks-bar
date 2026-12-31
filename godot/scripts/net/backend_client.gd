@@ -154,7 +154,7 @@ func join_room_by_code(code: String, password: String = "", char_id: String = ""
 			"status": 400,
 			"data": {},
 			"error": "INVALID_CODE",
-			"message": "请输入有效的房间码",
+			"message": L10n.pick("请输入有效的房间码", "Please enter a valid room code."),
 		}
 	var ver: String = protocol_version.strip_edges()
 	if ver.is_empty():
@@ -179,7 +179,7 @@ func delete_room(code: String) -> Dictionary:
 			"status": 400,
 			"data": {},
 			"error": "INVALID_CODE",
-			"message": "无效的房间码",
+			"message": L10n.pick("无效的房间码", "Invalid room code."),
 		}
 	var path: String = "/api/rooms/%s" % clean_code.uri_encode()
 	return await _request_json(HTTPClient.METHOD_DELETE, path, {}, false, true)
@@ -200,7 +200,7 @@ func _request_json(
 			"status": 0,
 			"data": {},
 			"error": "CLIENT_NOT_READY",
-			"message": "网络模块尚未初始化",
+			"message": L10n.pick("网络模块尚未初始化", "Network module is not ready yet."),
 		}
 
 	if auth_required and access_token.is_empty():
@@ -209,7 +209,7 @@ func _request_json(
 			"status": 401,
 			"data": {},
 			"error": "UNAUTHORIZED",
-			"message": "登录状态已失效，请重新登录",
+			"message": L10n.server_error("UNAUTHORIZED"),
 		}
 
 	var base: String = SessionStore.normalize_server_url(server_url)
@@ -219,6 +219,7 @@ func _request_json(
 
 	var headers: PackedStringArray = PackedStringArray()
 	headers.append("Accept: application/json")
+	headers.append("Accept-Language: %s" % ("en" if L10n.is_en() else "zh-CN"))
 	var payload_str: String = ""
 	if send_body:
 		headers.append("Content-Type: application/json")
@@ -238,7 +239,7 @@ func _request_json(
 			"status": 0,
 			"data": {},
 			"error": "NETWORK_UNREACHABLE",
-			"message": NETWORK_UNREACHABLE_MSG,
+			"message": L10n.server_error("NETWORK_UNREACHABLE"),
 		}
 
 	var completed_args: Array = await req.request_completed
@@ -251,12 +252,13 @@ func _request_json(
 
 	if result_code != HTTPRequest.RESULT_SUCCESS:
 		var is_timeout: bool = (result_code == HTTPRequest.RESULT_TIMEOUT)
+		var net_code := "NETWORK_TIMEOUT" if is_timeout else "NETWORK_UNREACHABLE"
 		return {
 			"ok": false,
 			"status": http_status,
 			"data": {},
-			"error": "NETWORK_TIMEOUT" if is_timeout else "NETWORK_UNREACHABLE",
-			"message": NETWORK_TIMEOUT_MSG if is_timeout else NETWORK_UNREACHABLE_MSG,
+			"error": net_code,
+			"message": L10n.server_error(net_code),
 		}
 
 	var parsed_data: Dictionary = {}
@@ -277,9 +279,7 @@ func _request_json(
 		}
 
 	var err_code: String = str(parsed_data.get("error", "HTTP_%d" % http_status))
-	var err_msg: String = str(parsed_data.get("message", "")).strip_edges()
-	if err_msg.is_empty():
-		err_msg = _default_http_error_message(http_status)
+	var err_msg: String = L10n.server_error(err_code, str(parsed_data.get("message", "")).strip_edges(), http_status)
 
 	return {
 		"ok": false,
@@ -311,20 +311,4 @@ static func _sanitize_room_code(raw_code: String) -> String:
 
 
 static func _default_http_error_message(status: int) -> String:
-	match status:
-		400:
-			return "请求参数有误，请检查输入内容"
-		401:
-			return "登录状态已失效，请重新登录"
-		403:
-			return "无权执行此操作或密码错误"
-		404:
-			return "未找到对应房间或资源"
-		409:
-			return "操作冲突，请刷新状态后重试"
-		429:
-			return "操作过于频繁，请稍后再试"
-		_:
-			if status >= 500:
-				return "酒馆服务器暂时开小差，请稍后重试"
-			return "请求失败 (HTTP %d)" % status
+	return L10n.server_error("", "", status)

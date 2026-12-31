@@ -1,162 +1,171 @@
 <div align="center">
 
-<img src="./assets/branding/logo-bilingual-sign.jpg" alt="奸商酒馆 · Crook's Bar" width="760" />
+<img src="./assets/branding/logo-bilingual-sign.jpg" alt="Crook's Bar · 奸商酒馆" width="760" />
 
-# 奸商酒馆 · Crook's Bar
+# Crook's Bar · 奸商酒馆
 
-**4 人第一人称 3D 复古酒馆心理博弈 × 俄罗斯轮盘 × 实时 3D 语音派对游戏**
+**4-Player First-Person 3D Tavern Bluffing × Russian Roulette × Real-Time 3D Spatial Voice Chat**
 
-[![Release v0.2.4](https://img.shields.io/badge/Release-v0.2.4-E0B45A?style=for-the-badge)](https://github.com/xyzxiaoma/crooks-bar/releases/latest)
+**English** · [简体中文](./README.zh-CN.md)
+
+[![Release v0.3.0](https://img.shields.io/badge/Release-v0.3.0-E0B45A?style=for-the-badge)](https://github.com/xyzxiaoma/crooks-bar/releases/latest)
 [![Windows](https://img.shields.io/badge/Windows-x86__64-46B87A?style=for-the-badge&logo=windows)](https://github.com/xyzxiaoma/crooks-bar/releases/latest/download/CrooksBar-Windows.zip)
 [![macOS](https://img.shields.io/badge/macOS-Universal-E0B45A?style=for-the-badge&logo=apple)](https://github.com/xyzxiaoma/crooks-bar/releases/latest/download/CrooksBar-macOS.zip)
 [![Godot 4](https://img.shields.io/badge/Godot-4.x_Forward+-478CBF?style=for-the-badge&logo=godotengine&logoColor=white)](https://godotengine.org/)
+[![Languages](https://img.shields.io/badge/UI-English_%7C_%E4%B8%AD%E6%96%87-C23024?style=for-the-badge)](#bilingual-support-english--%E4%B8%AD%E6%96%87)
 
-[**立即免费下载 Windows 版**](https://github.com/xyzxiaoma/crooks-bar/releases/latest/download/CrooksBar-Windows.zip) · [**立即免费下载 macOS 版**](https://github.com/xyzxiaoma/crooks-bar/releases/latest/download/CrooksBar-macOS.zip) · [**全部版本 / Releases**](https://github.com/xyzxiaoma/crooks-bar/releases)
+[**Free Download (Windows)**](https://github.com/xyzxiaoma/crooks-bar/releases/latest/download/CrooksBar-Windows.zip) · [**Free Download (macOS)**](https://github.com/xyzxiaoma/crooks-bar/releases/latest/download/CrooksBar-macOS.zip) · [**All Releases**](https://github.com/xyzxiaoma/crooks-bar/releases)
 
 </div>
 
 ---
 
-## 游戏简介
+## What is Crook's Bar?
 
-欢迎来到午夜复古黑市酒馆——**《奸商酒馆 · Crook's Bar》**。
+Step into a candlelit midnight black-market speakeasy—**Crook's Bar**.
 
-四个穿西装的怪诞动物佬围坐在暖黄吊灯下的实木圆桌旁，每人都攥着一把装有 **1 发实弹的 6 发左轮手枪**。你们将轮流坐庄当**黑心掌柜**，偷看神秘黑匣子里的真相，然后面不改色地报出一个“良心价”把盒子推给下家——盒子里可能是帮你交清房租的**巨额金币**，也可能是让人当场吃枪子的**定时炸弹**。
+Four suited animal crooks sit around a mahogany table under a swaying brass lamp. Everyone holds a **6-chamber revolver loaded with 1 live round**. Each round, one crook becomes the **Dealer**, secretly peeks inside a mysterious black box, names a "totally fair" asking price, and slides it clockwise—inside could be **solid gold** to help you survive rent night, or a **time bomb** that forces the buyer to pull the trigger.
 
-嘴上全是生意，桌下全是老千。开麦互演、压价逼宫、借刀杀人，撑过房东猫头鹰步步紧逼的收租夜，活到最后的人就是酒馆唯一赢家。
+All smiles on the mic, pure betrayal under the table. Bluff your friends, lowball the table, swap the box behind their backs, and outlast the Landlord Owl's escalating rent nights. **Last crook breathing takes the bar.**
 
-### 核心亮点
+### Key Highlights
 
-- **30 秒上手的高密度心理博弈**：轮流坐庄偷看黑匣 → 定价推盒 → 顺时针逼宫买断或跳过降价 → 流拍退回掌柜兜底，每一拍都牵动全桌神经。
-- **开麦互喷 · 3D 空间语音 + 实时口型同步**：支持自由麦（VAD）与按键发言（PTT），队友声音随 3D 座位方位立体定位，说话时角色下巴实时开合、头部跟随视线转动。
-- **1~4 人无缝开黑（在线房号 + 局域网兜底 + AI 自动补位）**：支持 6 位房间码一键组局、公开大厅浏览、密码房、主播防窥模式、断线重连，缺人时 AI 角色自动按性格补位。
-- **花式桌边整活社交动作（`[1]`–`[5]`）**：喝酒、猛吸雪茄吐烟圈、拍桌指人、魔性大笑、抛金币挑衅，配合全套喜剧动物配音与物理微表情。
-- **内置一键热更新**：游戏内自动检查最新版本，支持轻量 `.pck` 补丁一键更新与 SHA256 校验，无需每次重下完整安装包。
+- **30-Second Rules, High-Stakes Mind Games**: Peek inside the box → name your price → buyers either buy & open or pass (dropping the price by `$50` each time) → if everyone passes, the Dealer eats the box (and any bomb inside!).
+- **Real-Time 3D Spatial Voice Chat + Live Lip-Sync**: Built-in Open Mic (VAD) and Push-to-Talk (`[V]`). Voices pan in 3D around the table while characters' jaws animate and heads track where players are looking in real time.
+- **1–4 Players Seamless Multiplayer**: 6-character room codes, public tables browser, password rooms, Streamer Mode (masks codes & IPs), LAN direct fallback, reconnect handling, and personality-driven AI bots that auto-fill empty seats.
+- **Bilingual English & Chinese Support**: Automatically matches your OS language on launch and supports instant 1-click hot-switching (`EN / 中文`) on Login, Home, or Settings—even in cross-language multiplayer matches.
+- **Tabletop Emotes & Chaos (`[1]`–`[5]`)**: Down whiskey, blow cigar smoke rings, slam the table & point, cackle, and flip chips—with full animal voice barks and reactive facial expressions.
+- **Built-In One-Click Hot-Patcher**: Automatically checks for new versions and downloads lightweight `.pck` updates with SHA256 verification.
 
 ---
 
-## 首发角色一览
+## Meet the Crooks
 
-> 真人玩家选角完全公平（纯外观 + 专属喜剧动作 + 专属语音/台词）；AI 操控时各具鲜明的奸商博弈性格。
+> For human players, all characters are 100% fair (cosmetic + unique animations, voice barks, and quips). When controlled by AI, each crook has a distinct bluffing personality.
 
 | <img src="./assets/characters/don-porky.jpg" width="130" /> | <img src="./assets/characters/clucky.jpg" width="130" /> | <img src="./assets/characters/madame-foxy.jpg" width="130" /> | <img src="./assets/characters/deadpan-shiba.jpg" width="130" /> | <img src="./assets/characters/landlord-owl.jpg" width="130" /> |
 | :---: | :---: | :---: | :---: | :---: |
-| **“金牙”猪老大**<br>`Don Porky` | **“神算”歪嘴鸡**<br>`Clucky` | **“红桃”狐老板**<br>`Madame Foxy` | **“冷面”柴探长**<br>`Deadpan Shiba` | **“铁面”猫头鹰**<br>`Landlord Owl` |
-| 暴发户黑猪<br>贪财豪赌 · 重金施压 | 焦虑尖叫公鸡<br>神经质诈唬 · 混沌变数 | 黑心古董红狐<br>老谋深算 · 笑里藏刀 | 破产侦探柴犬<br>冷面演技 · 精准算计 | 酒馆收租房东（NPC）<br>每 3 轮准点催命收租 |
-| *“哥还能坑你？这价我都亏哭了！”* | *“信我信我！绝对不是雷咯咯哒！”* | *“亲爱的，这盒真是亏本让给你的~”* | *“货真价实。爱买不买。”* | *“交不出房租？那就拿命抵。”* |
+| **"Goldtooth" Don Porky**<br>`猪老大` | **"Oracle" Clucky**<br>`歪嘴鸡` | **"Queen of Hearts" Foxy**<br>`狐老板` | **"Poker-Face" Shiba**<br>`柴探长` | **"Iron-Beak" Owl**<br>`房东猫头鹰` |
+| Nouveau-Riche Boar<br>Greedy High-Roller · Heavy Pressure | Panicky Rooster<br>Jittery Bluffer · Chaos Wildcard | Shady Antiques Fox<br>Master Schemer · Velvet Dagger | Broke Detective Shiba<br>Stone-Cold Bluff · Sharp Odds | Tavern Landlord (NPC)<br>Collects rent every 3 rounds |
+| *"Would I ever scam you? I'm bleeding money at this price!"* | *"Trust me, trust me! Definitely NOT a bomb—bawk!"* | *"Darling, I'm practically giving this box away at a loss~"* | *"Genuine goods. Buy it or walk."* | *"Short on rent? Pay with your life."* |
 
 ---
 
-## 30 秒看懂核心规则
+## Learn the Rules in 30 Seconds
 
-### 1. 一轮 4 步循环
-1. **掌柜偷看与定价**：每轮顺时针轮流当掌柜，只有掌柜能秘密掀开黑匣子看真相，随后报出一口价推给下家。
-2. **顺时针逼宫**：当前买家二选一——**【买下开盒】** 立刻结算，或 **【跳过传下家】** 并自动降价 `$50`，诱惑步步升级。
-3. **流拍兜底**：若全场无人接盘、盒子退回掌柜——好货被酒馆没收（掌柜血亏），炸弹则由**掌柜当场自爆开一枪**！
-4. **收租夜结算**：每过 3 轮进入收租夜，房租逐夜递增。筹码不够交租的玩家将被房东猫头鹰逼着扣动左轮扳机（弹巢 1/6 → 1/5 → … → 1/1 步进）。
+### 1. The 4-Beat Loop
+1. **Peek & Price**: The Dealer rotates clockwise each round. Only the Dealer peeks inside the black box, then sets an asking price and slides it to the next seat.
+2. **Buy or Pass**: The active buyer chooses **Buy & Open** (instant reveal) or **Pass**—dropping the asking price by `$50` and passing the temptation along.
+3. **Unsold Backfire**: If nobody buys and the box bounces back to the Dealer, good items are confiscated by the house—and a **Time Bomb forces the Dealer to pull their own trigger!**
+4. **Rent Night**: Every 3 rounds, Landlord Owl collects escalating rent. Anyone short on chips is wiped clean and forced to play Russian Roulette (`1/6 → 1/5 → … → 1/1`).
 
-### 2. 四种黑匣拍品 & 两张黑市老千牌
+### 2. Four Box Items & Two Black-Market Cheat Cards
 
-| 类型 | 名称 | 效果与博弈看点 |
+| Type | Name | Effect & Mind-Game Hook |
 | :--- | :--- | :--- |
-| **拍品** | **巨额金币** | 买家直接获得高额筹码收益，掌柜赚取标价实现双赢（但标太高流拍会被没收）。 |
-| **拍品** | **定时炸弹** | 买家白交买价并立刻对自己扣动一次左轮，掌柜必须演到有人接盘。 |
-| **拍品** | **借刀杀人** | 买家可当场指定任意一名对手（含掌柜）吃一发左轮！掌柜往往故意标天价劝退。 |
-| **拍品** | **劫富济贫** | 买家与全场首富直接互换全部筹码，穷人翻盘神器、首富噩梦。 |
-| **老千牌** | **偷窥镜 (`PEEK`)** | 轮到自己决策时秘密偷看黑匣内真相，再决定买断还是跳过。 |
-| **老千牌** | **掉包计 (`SWAP`)** | 悄悄将黑匣内的物品偷换成定时炸弹，极致友尽背刺。 |
+| **Box Item** | **Solid Gold** | Buyer scores big chips and Dealer pockets the asking price—win-win, unless greed makes everyone pass. |
+| **Box Item** | **Time Bomb** | Buyer loses the asking price and immediately pulls their own trigger. Dealer has to sell the lie. |
+| **Box Item** | **Hired Gun** | Buyer forces **any living rival (including the Dealer!)** to pull the trigger. Dealers price high to scare buyers off. |
+| **Box Item** | **Robin Hood** | Buyer swaps their entire chip stack with the richest player at the table. Instant comeback or nightmare. |
+| **Cheat Card** | **Peek Glass (`PEEK`)** | Secretly look inside the box on your buyer turn before deciding to buy or pass. |
+| **Cheat Card** | **Sleight Swap (`SWAP`)** | Silently replace whatever is inside the box with a Time Bomb—ultimate backstab. |
 
 ---
 
-## 免费下载与安装说明
+## Free Download & Installation
 
-前往 [GitHub Releases](https://github.com/xyzxiaoma/crooks-bar/releases/latest) 下载对应系统的免费压缩包，解压即可游玩（内置官方联机服直连，无需自建服务器）：
+Grab the latest free archive from [GitHub Releases](https://github.com/xyzxiaoma/crooks-bar/releases/latest), extract, and play right away (official multiplayer relay is built in—no server setup required):
 
-| 平台 | 下载包 | 系统要求 |
+| Platform | Download | System Requirements |
 | :--- | :--- | :--- |
 | **Windows** | [CrooksBar-Windows.zip](https://github.com/xyzxiaoma/crooks-bar/releases/latest/download/CrooksBar-Windows.zip) | Windows 10 / 11 (64-bit x86_64) |
 | **macOS** | [CrooksBar-macOS.zip](https://github.com/xyzxiaoma/crooks-bar/releases/latest/download/CrooksBar-macOS.zip) | macOS 11+ (Apple Silicon M1–M4) / macOS 10.15+ (Intel) |
 
 <details>
-<summary><b>Windows / macOS 首次打开提示（必看）</b></summary>
+<summary><b>Windows / macOS First-Launch Tips (Read Me)</b></summary>
 
-- **Windows**：请务必**先完整解压**后再双击 `CrooksBar.exe`（保持与 `CrooksBar.pck` 同目录）。若弹出 Windows Defender SmartScreen 提示，点击「更多信息」→「仍要运行」即可。
-- **macOS**：由于独立免费版暂未做 Apple 公证，首次双击若提示“无法验证开发者”，请打开「系统设置」→「隐私与安全性」→ 点击「仍要打开」；或在终端执行一次：
+- **Windows**: Extract the **entire zip** before launching `CrooksBar.exe` (keep `CrooksBar.pck` in the same folder). If Windows Defender SmartScreen pops up, click **More info → Run anyway**.
+- **macOS**: Because this free indie build isn't Apple-notarized yet, if macOS blocks the first launch, go to **System Settings → Privacy & Security → Open Anyway**, or run once in Terminal:
   ```bash
   xattr -cr "奸商酒馆 · Crook's Bar.app"
   ```
-  首次联机开麦时请允许麦克风权限。
+  Grant Microphone permission when prompted to use 3D spatial voice chat.
 
 </details>
 
-### 常用快捷键
+### Bilingual Support (English | 中文)
+- On first launch, Crook's Bar automatically selects **English** on non-Chinese systems and **Simplified Chinese** on Chinese systems.
+- Click the **`EN / 中文`** button on the **Login** screen, **Home** screen (bottom-left), or **Settings → Display & Lang** to switch languages instantaneously without restarting.
 
-| 按键 | 功能 |
+### Controls
+
+| Key | Action |
 | :--- | :--- |
-| `鼠标移动 / 左键` | 环顾酒馆圆桌，直接点击 3D 黑匣子、老千牌与左轮手枪 |
-| `A` / `D` | 调整报价 / 切换狙击目标 |
-| `E` / `Q` / `F` | 确认购买 / 跳过降价 / 使用老千牌 |
-| `M` / `V` | 一键开关麦克风 / 按键发言（PTT，可在设置中切换自由麦） |
-| `1` – `5` | 社交整活动作（喝酒 / 雪茄 / 拍桌指人 / 大笑 / 抛金币） |
-| `TAB` / `F1` / `ESC` | 战况面板 / 规则图鉴 / 暂停与系统设置 |
+| `Mouse / Left Click` | Look around the tavern; click the 3D Black Box, cheat cards, or revolver directly |
+| `A` / `D` | Adjust asking price / cycle Hired Gun target |
+| `E` / `Q` / `F` / `G` | Confirm or Buy / Pass (`-$50`) / Play Cheat Card (`Peek` / `Swap`) |
+| `M` / `V` | Toggle Microphone Mute / Push-to-Talk (`V`, configurable in Settings) |
+| `1` – `5` | Tabletop Emotes (Drink / Cigar / Slam & Point / Laugh / Flip Coin) |
+| `TAB` / `F1` / `ESC` | Live Ledger / House Rules / Pause & Settings |
 
 ---
 
-## 技术架构与仓库结构
+## Architecture & Repository Layout
 
 ```text
 crooks-bar/
-├── godot/                 # Godot 4 (Forward+) 原生 3D 客户端
-│   ├── scenes/            # 主场景 (Main.tscn)
+├── godot/                 # Native 3D Client in Godot 4 (Forward+)
+│   ├── scenes/            # Main scene (Main.tscn)
 │   ├── scripts/
-│   │   ├── game_core.gd   # 确定性核心规则引擎与多性格 AI
-│   │   ├── tavern_world.gd# 3D 复古酒馆、角色动画、头动 IK 与镜头编排
-│   │   ├── net/           # 联机管理、WS 中继传输、3D 空间语音、热更新模块
-│   │   └── ui/            # 完整 HUD、大厅、房间舞台、设置与更新弹窗
-│   └── tests/             # 无头自动化测试套件（规则、联机语音、UI 布局、更新器）
-├── apps/server/           # Node 22 + Fastify + WebSocket + SQLite 联机与更新服务端
-│   ├── src/               # 异步 scrypt 鉴权、房间管理、限流保护、二进制语音/视角转发、并发压测
-│   ├── Dockerfile         # 生产容器镜像
-│   ├── docker-compose.yml # 一键 Docker + Caddy 自动 HTTPS/WSS 编排
-│   └── Caddyfile          # 反向代理与 /updates/* 零 CDN 静态补丁分发配置
-├── scripts/               # Windows / macOS 双端自动化打包与 manifest 生成脚本
-└── docs/                  # 游戏设计文档与联机审计文档
+│   │   ├── i18n.gd        # Live bilingual localization engine (EN / ZH)
+│   │   ├── game_core.gd   # Deterministic rules engine & personality AI
+│   │   ├── tavern_world.gd# 3D tavern, rigged animal animations, head-look IK & camera
+│   │   ├── net/           # Multiplayer manager, WS relay, 3D spatial voice, auto-updater
+│   │   └── ui/            # Modular HUD, Online Lounge, 3D Room Stage, Settings & overlays
+│   └── tests/             # Headless test suite (rules, i18n, UI layout, voice, updater)
+├── apps/server/           # Node 22 + Fastify + WebSocket + SQLite multiplayer & update server
+│   ├── src/               # Async scrypt auth, room manager, rate limits, binary voice/look relay
+│   ├── Dockerfile         # Production container image
+│   ├── docker-compose.yml # One-command Docker + Caddy automatic HTTPS/WSS stack
+│   └── Caddyfile          # Reverse proxy & zero-CDN /updates/* patch hosting
+├── scripts/               # Automated Windows / macOS release builder & manifest generator
+└── docs/                  # Game design & multiplayer audit docs
 ```
 
 ---
 
-## 开发者本地运行与自建联机服
+## Running from Source & Self-Hosting
 
-### 1. 运行 Godot 客户端
-1. 安装 [Godot 4.x](https://godotengine.org/download)（当前导出使用 Godot 4.7.2）。
-2. 打开并导入 `godot/project.godot`，按 `F5` 运行。
-3. 如需连接本地自建服，可通过环境变量启动：`CROOKS_SERVER_URL=http://127.0.0.1:8080`。
+### 1. Run the Godot Client
+1. Install [Godot 4.x](https://godotengine.org/download) (release exports currently use Godot 4.7.2).
+2. Import and open `godot/project.godot`, then press `F5`.
+3. To point the client at a local server: `CROOKS_SERVER_URL=http://127.0.0.1:8080`.
 
-### 2. 运行 / 自建多人联机服务端（Node >= 22）
+### 2. Run / Self-Host the Multiplayer Server (Node >= 22)
 ```bash
 cd apps/server
 npm install
-npm run dev      # 本地开发模式（默认监听 :8080）
-npm test         # 运行全部服务端单元与集成测试
-npm run stress   # 运行高并发压测（25 桌 100 WS 并发 + 语音/视角帧 + 突击登录）
+npm run dev      # Local dev server (default :8080)
+npm test         # Full unit & integration test suite
+npm run stress   # High-concurrency benchmark (25 tables / 100 WS peers + voice/look/auth storm)
 ```
 
-生产环境一键部署（自动申请 HTTPS / WSS 证书并开启 `/updates/*` 静态热更新分发）：
+One-command production deployment with automatic HTTPS/WSS via Caddy + `/updates/*` hot-patch hosting:
 ```bash
 cd apps/server
 DOMAIN=your-domain.com docker compose --profile tls up -d --build
 ```
-详见 [apps/server/README.md](./apps/server/README.md)。
+See [apps/server/README.md](./apps/server/README.md) for full environment variables and API endpoints.
 
-### 3. 打包 Windows / macOS 发行版
+### 3. Build Windows & macOS Releases
 ```bash
-GODOT_BIN=/path/to/godot VERSION=0.2.0 ./scripts/build_release.sh
+GODOT_BIN=/path/to/godot VERSION=0.2.4 ./scripts/build_release.sh
 ```
-产物与含 SHA256 的 `manifest.json` 将输出至 `release/` 目录。
+Archives and SHA256-verified `manifest.json` are written to `release/`.
 
 ---
 
-## 反馈与支持
+## Support & Feedback
 
-- 游戏完全免费开源！如果你和朋友在酒馆里玩得开心，欢迎点一颗 **Star ⭐** 支持项目。
-- 遇到 Bug、联机建议或新玩法脑洞，欢迎直接提交 [GitHub Issue](https://github.com/xyzxiaoma/crooks-bar/issues)。
+- Crook's Bar is **100% free & open-source**! If you and your friends had a blast lying to each other in the tavern, drop a **Star ⭐** on GitHub.
+- Found a bug, have a balance idea, or want a chaotic new cheat card? Open a [GitHub Issue](https://github.com/xyzxiaoma/crooks-bar/issues)!

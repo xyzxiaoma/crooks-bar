@@ -35,6 +35,7 @@ var _notes_expanded := false
 var _has_notes := false
 var _notes_tw: Tween = null
 var _state := "idle"  # "checking" | "up_to_date" | "available_patch" | "available_full" | "downloading" | "ready_restart" | "error"
+var _last_check_res: Dictionary = {}
 
 
 func _ready() -> void:
@@ -43,6 +44,7 @@ func _ready() -> void:
 	visible = false
 	theme = CrooksTheme.get_theme()
 	_build_ui()
+	L10n.on_change(Callable(self, "refresh_locale"))
 
 
 func _build_ui() -> void:
@@ -76,7 +78,7 @@ func _build_ui() -> void:
 	body.add_child(header)
 
 	_title_lbl = Label.new()
-	_title_lbl.text = "版本更新"
+	_title_lbl.text = L10n.pick("版本更新", "Updates")
 	_title_lbl.add_theme_font_override("font", CrooksTheme.zh_bold())
 	_title_lbl.add_theme_font_size_override("font_size", 22)
 	_title_lbl.add_theme_color_override("font_color", CrooksTheme.BRASS_HOT)
@@ -86,7 +88,7 @@ func _build_ui() -> void:
 	_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(_title_lbl)
 
-	_badge_lbl = CrooksTheme.make_label("核对中", 13, CrooksTheme.BRASS_GOLD, false, true)
+	_badge_lbl = CrooksTheme.make_label(L10n.pick("核对中", "Checking"), 13, CrooksTheme.BRASS_GOLD, false, true)
 	_badge_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	header.add_child(_badge_lbl)
 
@@ -101,13 +103,13 @@ func _build_ui() -> void:
 	summary_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	body.add_child(summary_row)
 
-	_summary_lbl = CrooksTheme.make_label("正在检查更新…", 14, CrooksTheme.PARCHMENT, false, true)
+	_summary_lbl = CrooksTheme.make_label(L10n.pick("正在检查更新…", "Checking for updates…"), 14, CrooksTheme.PARCHMENT, false, true)
 	_summary_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_summary_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_summary_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	summary_row.add_child(_summary_lbl)
 
-	_details_btn = _make_inline_link_button("查看日志")
+	_details_btn = _make_inline_link_button(L10n.pick("查看日志", "Changelog"))
 	_details_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
 	_details_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_details_btn.visible = false
@@ -183,15 +185,15 @@ func _build_ui() -> void:
 	btn_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	body.add_child(btn_row)
 
-	_secondary_btn = CrooksTheme.make_ghost_button("重新检查", 14, Vector2(120, 40), CrooksTheme.ASH_MUTED)
+	_secondary_btn = CrooksTheme.make_ghost_button(L10n.pick("重新检查", "Recheck"), 14, Vector2(120, 40), CrooksTheme.ASH_MUTED)
 	_secondary_btn.pressed.connect(_on_secondary_pressed)
 	btn_row.add_child(_secondary_btn)
 
-	_calm_primary_btn = CrooksTheme.make_ghost_button("知道了", 14, Vector2(124, 40), CrooksTheme.BRASS_GOLD)
+	_calm_primary_btn = CrooksTheme.make_ghost_button(L10n.pick("知道了", "Got It"), 14, Vector2(124, 40), CrooksTheme.BRASS_GOLD)
 	_calm_primary_btn.pressed.connect(_on_primary_pressed)
 	btn_row.add_child(_calm_primary_btn)
 
-	_hero_primary_btn = CrooksTheme.make_primary_brass_cta("立即更新", Vector2(168, 42))
+	_hero_primary_btn = CrooksTheme.make_primary_brass_cta(L10n.pick("立即更新", "Update Now"), Vector2(168, 42))
 	_hero_primary_btn.visible = false
 	_hero_primary_btn.pressed.connect(_on_primary_pressed)
 	btn_row.add_child(_hero_primary_btn)
@@ -255,7 +257,7 @@ func is_notes_expanded() -> bool:
 func set_notes_expanded(expanded: bool, animate := true) -> void:
 	var next := expanded and _has_notes
 	_notes_expanded = next
-	_details_btn.text = "收起日志" if next else "查看日志"
+	_details_btn.text = L10n.pick("收起日志", "Hide Log") if next else L10n.pick("查看日志", "Changelog")
 	if _notes_tw != null and _notes_tw.is_valid():
 		_notes_tw.kill()
 	if next:
@@ -296,15 +298,16 @@ func close_dialog(animate := true) -> void:
 func set_checking() -> void:
 	_state = "checking"
 	_mandatory = false
-	_set_badge("核对中", CrooksTheme.BRASS_GOLD)
-	_set_summary("正在检查更新 (v%s)…" % AutoUpdater.get_current_version(), CrooksTheme.PARCHMENT)
+	_set_badge(L10n.pick("核对中", "Checking"), CrooksTheme.BRASS_GOLD)
+	_set_summary(L10n.pick("正在检查更新 (v%s)…", "Checking for updates (v%s)…", [AutoUpdater.get_current_version()]), CrooksTheme.PARCHMENT)
 	_set_notes("")
 	_progress_wrap.visible = false
 	_secondary_btn.visible = false
-	_set_primary_button("关闭", false, false)
+	_set_primary_button(L10n.t("common.close"), false, false)
 
 
 func apply_check_result(res: Dictionary) -> void:
+	_last_check_res = res.duplicate(true)
 	var cur := str(res.get("current_version", AutoUpdater.get_current_version()))
 	var latest := str(res.get("latest_version", cur))
 	var ok := bool(res.get("ok", false))
@@ -315,69 +318,69 @@ func apply_check_result(res: Dictionary) -> void:
 
 	if not ok:
 		_state = "error"
-		_set_badge("连接失败", CrooksTheme.ASH_MUTED)
-		_set_summary("暂时无法检查更新，不影响正常游玩。", CrooksTheme.ASH_MUTED)
+		_set_badge(L10n.pick("连接失败", "Offline"), CrooksTheme.ASH_MUTED)
+		_set_summary(L10n.pick("暂时无法检查更新，不影响正常游玩。", "Could not check for updates right now. You can still play."), CrooksTheme.ASH_MUTED)
 		_set_notes("")
-		_secondary_btn.text = "关闭"
+		_secondary_btn.text = L10n.t("common.close")
 		_secondary_btn.visible = true
 		_secondary_btn.disabled = false
-		_set_primary_button("重新检查", false, false)
+		_set_primary_button(L10n.pick("重新检查", "Retry"), false, false)
 		return
 
 	var notes := str(res.get("notes", "")).strip_edges()
 	var release_date := str(res.get("release_date", "")).strip_edges()
 	var full_notes := ""
 	if not notes.is_empty():
-		full_notes = ("发布日期: %s\n\n%s" % [release_date, notes]) if not release_date.is_empty() else notes
+		full_notes = (L10n.pick("发布日期: %s\n\n%s", "Released: %s\n\n%s", [release_date, notes])) if not release_date.is_empty() else notes
 
 	if not has_update:
 		_state = "up_to_date"
-		_set_badge("已是最新", CrooksTheme.FELT_SAFE)
-		_set_summary("当前已是最新版本 v%s" % cur, CrooksTheme.PARCHMENT)
+		_set_badge(L10n.pick("已是最新", "Up to Date"), CrooksTheme.FELT_SAFE)
+		_set_summary(L10n.pick("当前已是最新版本 v%s", "You are on the latest version v%s", [cur]), CrooksTheme.PARCHMENT)
 		_set_notes(full_notes)
-		_secondary_btn.text = "重新检查"
+		_secondary_btn.text = L10n.pick("重新检查", "Recheck")
 		_secondary_btn.visible = true
 		_secondary_btn.disabled = false
-		_set_primary_button("知道了", false, false)
+		_set_primary_button(L10n.pick("知道了", "Got It"), false, false)
 		return
 
 	if _mandatory:
-		_set_badge("必需更新", CrooksTheme.BLOOD_DANGER)
+		_set_badge(L10n.pick("必需更新", "Required"), CrooksTheme.BLOOD_DANGER)
 	else:
-		_set_badge("发现新版", CrooksTheme.BRASS_HOT)
+		_set_badge(L10n.pick("发现新版", "New Version"), CrooksTheme.BRASS_HOT)
 
 	if mode == "patch":
 		_state = "available_patch"
 		var sz := int(res.get("patch_size_bytes", 0))
-		var sz_hint := ("（%s）" % _format_size(sz)) if sz > 0 else ""
-		_set_summary("发现新版本 v%s%s" % [latest, sz_hint], CrooksTheme.PARCHMENT)
-		_set_primary_button("立即更新", true, false)
+		var sz_hint := (L10n.pick("（%s）", " (%s)", [_format_size(sz)])) if sz > 0 else ""
+		_set_summary(L10n.pick("发现新版本 v%s%s", "New version v%s%s available", [latest, sz_hint]), CrooksTheme.PARCHMENT)
+		_set_primary_button(L10n.pick("立即更新", "Update Now"), true, false)
 	else:
 		_state = "available_full"
-		_set_summary("发现新版本 v%s，需下载新版安装包" % latest, CrooksTheme.PARCHMENT)
+		_set_summary(L10n.pick("发现新版本 v%s，需下载新版安装包", "New version v%s requires a full installer download", [latest]), CrooksTheme.PARCHMENT)
 		var no_url := str(res.get("download_url", "")).strip_edges().is_empty()
-		_set_primary_button("前往下载", true, no_url)
+		_set_primary_button(L10n.pick("前往下载", "Download"), true, no_url)
 
-	# Keep release notes collapsed by default; player clicks "查看日志" to expand!
+	# Keep release notes collapsed by default; player clicks Changelog to expand!
 	_set_notes(full_notes)
 
-	_secondary_btn.text = "稍后再说"
+	_secondary_btn.text = L10n.pick("稍后再说", "Later")
 	_secondary_btn.visible = not _mandatory
 	_secondary_btn.disabled = false
 
 
 func set_downloading(version: String, total_bytes: int) -> void:
 	_state = "downloading"
-	_set_badge("下载中", CrooksTheme.BRASS_HOT)
-	_set_summary("正在下载 v%s 更新…" % version, CrooksTheme.PARCHMENT)
+	_set_badge(L10n.pick("下载中", "Downloading"), CrooksTheme.BRASS_HOT)
+	_set_summary(L10n.pick("正在下载 v%s 更新…", "Downloading v%s update…", [version]), CrooksTheme.PARCHMENT)
 	_progress_wrap.visible = true
 	_progress_bar.value = 0.0
-	var total_txt := _format_size(total_bytes) if total_bytes > 0 else "计算中…"
+	var total_txt := _format_size(total_bytes) if total_bytes > 0 else L10n.pick("计算中…", "Calculating…")
 	_progress_lbl.text = "0%%  (0 MB / %s)" % total_txt
-	_secondary_btn.text = "取消"
+	_secondary_btn.text = L10n.t("common.cancel")
 	_secondary_btn.visible = true
 	_secondary_btn.disabled = false
-	_set_primary_button("下载中…", true, true)
+	_set_primary_button(L10n.pick("下载中…", "Downloading…"), true, true)
 
 
 func set_download_progress(downloaded: int, total: int, ratio: float) -> void:
@@ -388,30 +391,30 @@ func set_download_progress(downloaded: int, total: int, ratio: float) -> void:
 	if total > 0:
 		_progress_lbl.text = "%d%%  (%s / %s)" % [int(roundf(pct)), _format_size(downloaded), _format_size(total)]
 	else:
-		_progress_lbl.text = "已下载 %s" % _format_size(downloaded)
+		_progress_lbl.text = L10n.pick("已下载 %s", "Downloaded %s", [_format_size(downloaded)])
 
 
 func set_download_finished(ok: bool, message: String) -> void:
 	if ok:
 		_state = "ready_restart"
-		_set_badge("更新就绪", CrooksTheme.FELT_SAFE)
-		_set_summary("更新已就绪，重启游戏即可生效", CrooksTheme.FELT_SAFE)
+		_set_badge(L10n.pick("更新就绪", "Ready"), CrooksTheme.FELT_SAFE)
+		_set_summary(L10n.pick("更新已就绪，重启游戏即可生效", "Update ready! Restart to apply."), CrooksTheme.FELT_SAFE)
 		_progress_wrap.visible = true
 		_progress_bar.value = 100.0
 		_progress_lbl.text = "100%"
-		_secondary_btn.text = "稍后重启"
+		_secondary_btn.text = L10n.pick("稍后重启", "Restart Later")
 		_secondary_btn.visible = not _mandatory
 		_secondary_btn.disabled = false
-		_set_primary_button("立即重启", true, false)
+		_set_primary_button(L10n.pick("立即重启", "Restart Now"), true, false)
 	else:
 		_state = "available_patch"
-		_set_badge("下载中断", CrooksTheme.BLOOD_DANGER)
-		_set_summary(message if not message.is_empty() else "下载中断，请重试", CrooksTheme.BLOOD_DANGER)
+		_set_badge(L10n.pick("下载中断", "Failed"), CrooksTheme.BLOOD_DANGER)
+		_set_summary(message if not message.is_empty() else L10n.pick("下载中断，请重试", "Download interrupted. Please retry."), CrooksTheme.BLOOD_DANGER)
 		_progress_wrap.visible = false
-		_secondary_btn.text = "关闭"
+		_secondary_btn.text = L10n.t("common.close")
 		_secondary_btn.visible = not _mandatory
 		_secondary_btn.disabled = false
-		_set_primary_button("重试更新", true, false)
+		_set_primary_button(L10n.pick("重试更新", "Retry Update"), true, false)
 
 
 func _set_badge(text: String, color: Color) -> void:
@@ -471,3 +474,14 @@ static func _format_size(bytes: int) -> String:
 	if bytes < 1024 * 1024:
 		return "%.0f KB" % maxf(1.0, float(bytes) / 1024.0)
 	return "%.2f MB" % (float(bytes) / (1024.0 * 1024.0))
+
+
+func refresh_locale() -> void:
+	if _title_lbl != null:
+		_title_lbl.text = L10n.pick("版本更新", "Updates")
+	if _details_btn != null:
+		_details_btn.text = L10n.pick("收起日志", "Hide Log") if _notes_expanded else L10n.pick("查看日志", "Changelog")
+	if _state == "checking":
+		set_checking()
+	elif not _last_check_res.is_empty() and (_state == "up_to_date" or _state == "available_patch" or _state == "available_full" or _state == "error"):
+		apply_check_result(_last_check_res)

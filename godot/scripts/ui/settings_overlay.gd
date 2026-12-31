@@ -26,6 +26,7 @@ const DEFAULT_CFG := {
 	"window_mode": "windowed",
 	"vsync": true,
 	"streamer_mode": false,
+	"language": "",
 }
 
 const VAD_MIN := 0.005
@@ -107,10 +108,13 @@ var _vad_val_lbl: Label
 var _mic_meter: _SettingsMicMeter
 var _mic_state_lbl: Label
 
-# Display widgets
+# Display & Language widgets
+var _title_lbl: Label
+var _lang_btns: Dictionary = {}        # "zh"|"en" -> Button
 var _window_mode_btns: Dictionary = {} # "windowed"|"borderless"|"fullscreen" -> Button
 var _vsync_on_btn: Button
 var _vsync_off_btn: Button
+var _i18n_refs: Dictionary = {}        # key -> Label / Control for live locale refresh
 
 # Controls & Social widgets
 var _sens_slider: HSlider
@@ -137,6 +141,7 @@ func _ready() -> void:
 	visible = false
 	theme = CrooksTheme.get_theme()
 	_build_ui()
+	L10n.on_change(Callable(self, "refresh_locale"))
 
 func _make_comic_title(text: String, font_size: int, col: Color = CrooksTheme.BRASS_HOT, outline_px := 4) -> Label:
 	var l := Label.new()
@@ -362,9 +367,9 @@ func _build_ui() -> void:
 	tab_pad.add_child(tab_row)
 
 	var tab_defs := [
-		["audio", "音频与语音"],
-		["display", "显示与画面"],
-		["controls", "操作与社交"],
+		["audio", L10n.pick("音频与语音", "Audio & Voice")],
+		["display", L10n.pick("显示与语言", "Display & Lang")],
+		["controls", L10n.pick("操作与社交", "Controls & Social")],
 	]
 	for td in tab_defs:
 		var key: String = td[0]
@@ -406,7 +411,8 @@ func _build_ui() -> void:
 		seal.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		head.add_child(seal)
 
-	head.add_child(_make_comic_title("酒馆设置", 24, Color(0.988, 0.878, 0.545), 4))
+	_title_lbl = _make_comic_title(L10n.pick("酒馆设置", "TAVERN SETTINGS"), 24, Color(0.988, 0.878, 0.545), 4)
+	head.add_child(_title_lbl)
 
 	var head_sp := Control.new()
 	head_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -450,7 +456,7 @@ func _build_ui() -> void:
 	foot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root_v.add_child(foot)
 
-	_reset_btn = CrooksTheme.make_ghost_button("恢复默认", 14, Vector2(120, 42), CrooksTheme.BRASS_GOLD)
+	_reset_btn = CrooksTheme.make_ghost_button(L10n.pick("恢复默认", "Reset"), 14, Vector2(120, 42), CrooksTheme.BRASS_GOLD)
 	_reset_btn.pressed.connect(_on_reset_defaults)
 	foot.add_child(_reset_btn)
 
@@ -459,7 +465,7 @@ func _build_ui() -> void:
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	foot.add_child(spacer)
 
-	_close_btn = CrooksTheme.make_primary_brass_cta("保存并关闭", Vector2(176, 44))
+	_close_btn = CrooksTheme.make_primary_brass_cta(L10n.pick("保存并关闭", "Save & Close"), Vector2(176, 44))
 	_close_btn.pressed.connect(func() -> void:
 		ui_sfx.emit("click")
 		close_settings()
@@ -476,7 +482,9 @@ func _build_audio_page() -> VBoxContainer:
 	# Master Volume
 	var r_master := HBoxContainer.new()
 	r_master.add_theme_constant_override("separation", 12)
-	r_master.add_child(_make_row_label("总音量"))
+	var lbl_master := _make_row_label(L10n.pick("总音量", "Master Volume"))
+	_i18n_refs["master"] = lbl_master
+	r_master.add_child(lbl_master)
 	_master_slider = _make_slider(0.0, 1.0, 0.01)
 	_master_slider.value_changed.connect(func(val: float) -> void:
 		_master_val_lbl.text = "%d%%" % int(round(val * 100.0))
@@ -493,7 +501,9 @@ func _build_audio_page() -> VBoxContainer:
 	# SFX Volume + quick enable toggle
 	var r_sfx := HBoxContainer.new()
 	r_sfx.add_theme_constant_override("separation", 12)
-	r_sfx.add_child(_make_row_label("音效音量"))
+	var lbl_sfx := _make_row_label(L10n.pick("音效音量", "SFX Volume"))
+	_i18n_refs["sfx"] = lbl_sfx
+	r_sfx.add_child(lbl_sfx)
 	_sfx_slider = _make_slider(0.0, 1.0, 0.01)
 	_sfx_slider.value_changed.connect(func(val: float) -> void:
 		_sfx_val_lbl.text = "%d%%" % int(round(val * 100.0))
@@ -505,7 +515,7 @@ func _build_audio_page() -> VBoxContainer:
 	_sfx_val_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_sfx_val_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	r_sfx.add_child(_sfx_val_lbl)
-	_sfx_toggle_btn = _make_seg_button("开启", 12, Vector2(68, 30))
+	_sfx_toggle_btn = _make_seg_button(L10n.t("common.on"), 12, Vector2(68, 30))
 	_sfx_toggle_btn.pressed.connect(func() -> void:
 		ui_sfx.emit("click")
 		var next_en := not bool(_cfg.get("sfx_enabled", true))
@@ -519,7 +529,9 @@ func _build_audio_page() -> VBoxContainer:
 	# Voice Volume
 	var r_voice := HBoxContainer.new()
 	r_voice.add_theme_constant_override("separation", 12)
-	r_voice.add_child(_make_row_label("语聊音量"))
+	var lbl_voice := _make_row_label(L10n.pick("语聊音量", "Voice Volume"))
+	_i18n_refs["voice"] = lbl_voice
+	r_voice.add_child(lbl_voice)
 	_voice_slider = _make_slider(0.0, 1.0, 0.01)
 	_voice_slider.value_changed.connect(func(val: float) -> void:
 		_voice_val_lbl.text = "%d%%" % int(round(val * 100.0))
@@ -542,7 +554,9 @@ func _build_audio_page() -> VBoxContainer:
 	# Mic Input Device
 	var r_dev := HBoxContainer.new()
 	r_dev.add_theme_constant_override("separation", 12)
-	r_dev.add_child(_make_row_label("麦克风设备"))
+	var lbl_dev := _make_row_label(L10n.pick("麦克风设备", "Microphone"))
+	_i18n_refs["mic_dev"] = lbl_dev
+	r_dev.add_child(lbl_dev)
 	_mic_device_opt = _make_option_button()
 	_mic_device_opt.item_selected.connect(func(idx: int) -> void:
 		ui_sfx.emit("click")
@@ -555,7 +569,9 @@ func _build_audio_page() -> VBoxContainer:
 	# Voice Mode Segmented Control (continuous open mic primary default, PTT optional)
 	var r_mode := HBoxContainer.new()
 	r_mode.add_theme_constant_override("separation", 12)
-	r_mode.add_child(_make_row_label("语音模式"))
+	var lbl_mode := _make_row_label(L10n.pick("语音模式", "Voice Mode"))
+	_i18n_refs["voice_mode"] = lbl_mode
+	r_mode.add_child(lbl_mode)
 	var mode_col := VBoxContainer.new()
 	mode_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	mode_col.add_theme_constant_override("separation", 4)
@@ -568,9 +584,9 @@ func _build_audio_page() -> VBoxContainer:
 	mode_col.add_child(mode_seg)
 
 	var vm_defs := [
-		["vad", "持续开麦（自由麦，按 M 开关）", 2.15, Vector2(204, 34)],
-		["ptt", "按键说话 [V]", 1.05, Vector2(106, 34)],
-		["muted", "静音", 0.65, Vector2(64, 34)],
+		["vad", L10n.pick("持续开麦（自由麦，按 M 开关）", "Open Mic (Toggle [M])"), 2.15, Vector2(204, 34)],
+		["ptt", L10n.pick("按键说话 [V]", "Push-to-Talk [V]"), 1.05, Vector2(106, 34)],
+		["muted", L10n.t("common.muted"), 0.65, Vector2(64, 34)],
 	]
 	for d in vm_defs:
 		var m_key: String = d[0]
@@ -590,15 +606,18 @@ func _build_audio_page() -> VBoxContainer:
 		mode_seg.add_child(b)
 		_voice_mode_btns[m_key] = b
 
-	var mode_hint := CrooksTheme.make_label("默认持续开麦，对局与候场中按 [M] 一键开/关麦克风", 11, CrooksTheme.ASH_MUTED, false, false)
+	var mode_hint := CrooksTheme.make_label(L10n.pick("默认持续开麦，对局与候场中按 [M] 一键开/关麦克风", "Open mic by default. Press [M] anytime in lobby or match to mute/unmute."), 11, CrooksTheme.ASH_MUTED, false, false)
 	mode_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_i18n_refs["mode_hint"] = mode_hint
 	mode_col.add_child(mode_hint)
 	v.add_child(r_mode)
 
 	# VAD Sensitivity Slider
 	_vad_row = HBoxContainer.new()
 	(_vad_row as HBoxContainer).add_theme_constant_override("separation", 12)
-	_vad_row.add_child(_make_row_label("持续开麦灵敏度", "越低越易触发拾音"))
+	var lbl_vad := _make_row_label(L10n.pick("持续开麦灵敏度", "Mic Sensitivity"), L10n.pick("越低越易触发拾音", "Lower = picks up softer speech"))
+	_i18n_refs["vad"] = lbl_vad
+	_vad_row.add_child(lbl_vad)
 	_vad_slider = _make_slider(VAD_MIN, VAD_MAX, 0.002)
 	_vad_slider.value_changed.connect(func(val: float) -> void:
 		_vad_val_lbl.text = "%.3f" % val
@@ -622,15 +641,16 @@ func _build_audio_page() -> VBoxContainer:
 	meter_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	meter_panel.add_child(meter_row)
 
-	var m_cap := CrooksTheme.make_label("实时试麦电平", 13, CrooksTheme.BRASS_HOT, false, true)
+	var m_cap := CrooksTheme.make_label(L10n.pick("实时试麦电平", "Live Mic Test"), 13, CrooksTheme.BRASS_HOT, false, true)
 	m_cap.custom_minimum_size = Vector2(96, 20)
 	m_cap.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_i18n_refs["mic_test"] = m_cap
 	meter_row.add_child(m_cap)
 
 	_mic_meter = _SettingsMicMeter.new()
 	meter_row.add_child(_mic_meter)
 
-	_mic_state_lbl = CrooksTheme.make_label("持续开麦 [M]", 12, CrooksTheme.FELT_SAFE, false, true)
+	_mic_state_lbl = CrooksTheme.make_label(L10n.pick("持续开麦 [M]", "Open Mic [M]"), 12, CrooksTheme.FELT_SAFE, false, true)
 	_mic_state_lbl.custom_minimum_size = Vector2(96, 20)
 	_mic_state_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_mic_state_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -641,31 +661,67 @@ func _build_audio_page() -> VBoxContainer:
 
 func _build_display_page() -> VBoxContainer:
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 18)
+	v.add_theme_constant_override("separation", 14)
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	var top_pad := Control.new()
-	top_pad.custom_minimum_size = Vector2(0, 6)
+	top_pad.custom_minimum_size = Vector2(0, 2)
 	v.add_child(top_pad)
+
+	# Language Switcher (Instant Hot-Switch)
+	var r_lang := HBoxContainer.new()
+	r_lang.add_theme_constant_override("separation", 14)
+	var lbl_lang := _make_row_label(L10n.pick("界面语言 / Language", "Language / 语言"), L10n.pick("实时生效，无需重启", "Applies immediately, no restart"))
+	_i18n_refs["lang"] = lbl_lang
+	r_lang.add_child(lbl_lang)
+	var lang_seg := HBoxContainer.new()
+	lang_seg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lang_seg.add_theme_constant_override("separation", 10)
+	r_lang.add_child(lang_seg)
+
+	for ld in [["zh", "简体中文"], ["en", "English"]]:
+		var l_key: String = ld[0]
+		var l_txt: String = ld[1]
+		var lb := _make_seg_button(l_txt, 14, Vector2(140, 36))
+		lb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var this_l: String = l_key
+		lb.pressed.connect(func() -> void:
+			ui_sfx.emit("click")
+			_cfg["language"] = this_l
+			L10n.set_lang(this_l, true)
+			_refresh_lang_visuals()
+			_emit_changed()
+		)
+		lang_seg.add_child(lb)
+		_lang_btns[l_key] = lb
+	v.add_child(r_lang)
+
+	var lang_rule := ColorRect.new()
+	lang_rule.color = Color(CrooksTheme.BRASS_GOLD.r, CrooksTheme.BRASS_GOLD.g, CrooksTheme.BRASS_GOLD.b, 0.22)
+	lang_rule.custom_minimum_size = Vector2(0, 1)
+	lang_rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(lang_rule)
 
 	# Window Mode
 	var r_win := HBoxContainer.new()
 	r_win.add_theme_constant_override("separation", 14)
-	r_win.add_child(_make_row_label("窗口模式", "切换后立即生效"))
+	var lbl_win := _make_row_label(L10n.pick("窗口模式", "Window Mode"), L10n.pick("切换后立即生效", "Applies immediately"))
+	_i18n_refs["win"] = lbl_win
+	r_win.add_child(lbl_win)
 	var win_seg := HBoxContainer.new()
 	win_seg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	win_seg.add_theme_constant_override("separation", 10)
 	r_win.add_child(win_seg)
 
 	var win_defs := [
-		["windowed", "窗口"],
-		["borderless", "无边框"],
-		["fullscreen", "全屏"],
+		["windowed", L10n.pick("窗口", "Windowed")],
+		["borderless", L10n.pick("无边框", "Borderless")],
+		["fullscreen", L10n.pick("全屏", "Fullscreen")],
 	]
 	for d in win_defs:
 		var w_key: String = d[0]
 		var w_lbl: String = d[1]
-		var b := _make_seg_button(w_lbl, 14, Vector2(118, 38))
+		var b := _make_seg_button(w_lbl, 14, Vector2(118, 36))
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var this_w: String = w_key
 		b.pressed.connect(func() -> void:
@@ -687,13 +743,15 @@ func _build_display_page() -> VBoxContainer:
 	# V-Sync
 	var r_vsync := HBoxContainer.new()
 	r_vsync.add_theme_constant_override("separation", 14)
-	r_vsync.add_child(_make_row_label("垂直同步 (V-Sync)", "减少画面撕裂，稳定帧率"))
+	var lbl_vs := _make_row_label(L10n.pick("垂直同步 (V-Sync)", "V-Sync"), L10n.pick("减少画面撕裂，稳定帧率", "Reduces tearing & stabilizes FPS"))
+	_i18n_refs["vsync"] = lbl_vs
+	r_vsync.add_child(lbl_vs)
 	var vs_seg := HBoxContainer.new()
 	vs_seg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	vs_seg.add_theme_constant_override("separation", 10)
 	r_vsync.add_child(vs_seg)
 
-	_vsync_on_btn = _make_seg_button("开启", 14, Vector2(140, 38))
+	_vsync_on_btn = _make_seg_button(L10n.t("common.on"), 14, Vector2(140, 36))
 	_vsync_on_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_vsync_on_btn.pressed.connect(func() -> void:
 		ui_sfx.emit("click")
@@ -703,7 +761,7 @@ func _build_display_page() -> VBoxContainer:
 	)
 	vs_seg.add_child(_vsync_on_btn)
 
-	_vsync_off_btn = _make_seg_button("关闭", 14, Vector2(140, 38))
+	_vsync_off_btn = _make_seg_button(L10n.t("common.off"), 14, Vector2(140, 36))
 	_vsync_off_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_vsync_off_btn.pressed.connect(func() -> void:
 		ui_sfx.emit("click")
@@ -715,9 +773,10 @@ func _build_display_page() -> VBoxContainer:
 	v.add_child(r_vsync)
 
 	var note_panel := PanelContainer.new()
-	note_panel.add_theme_stylebox_override("panel", _make_subtle_strip_style(14.0, 10.0))
-	var note_lbl := CrooksTheme.make_label("酒馆画面自动适配 16:9 与宽屏视野，无边框模式支持多屏快速切出。", 13, CrooksTheme.PARCHMENT, false, false)
+	note_panel.add_theme_stylebox_override("panel", _make_subtle_strip_style(14.0, 9.0))
+	var note_lbl := CrooksTheme.make_label(L10n.pick("酒馆画面自动适配 16:9 与宽屏视野，无边框模式支持多屏快速切出。", "Adapts automatically to 16:9 and ultrawide screens. Borderless lets you alt-tab smoothly."), 13, CrooksTheme.PARCHMENT, false, false)
 	note_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_i18n_refs["disp_note"] = note_lbl
 	note_panel.add_child(note_lbl)
 	v.add_child(note_panel)
 
@@ -735,7 +794,9 @@ func _build_controls_page() -> VBoxContainer:
 	# Mouse Look Sensitivity (0.3x - 2.5x)
 	var r_sens := HBoxContainer.new()
 	r_sens.add_theme_constant_override("separation", 14)
-	r_sens.add_child(_make_row_label("鼠标转头灵敏度", "牌桌第一人称环视倍率"))
+	var lbl_sens := _make_row_label(L10n.pick("鼠标转头灵敏度", "Mouse Sensitivity"), L10n.pick("牌桌第一人称环视倍率", "First-person look-around multiplier"))
+	_i18n_refs["sens"] = lbl_sens
+	r_sens.add_child(lbl_sens)
 	_sens_slider = _make_slider(SENS_MIN, SENS_MAX, 0.05)
 	_sens_slider.value_changed.connect(func(val: float) -> void:
 		_sens_val_lbl.text = "%.2fx" % val
@@ -758,13 +819,15 @@ func _build_controls_page() -> VBoxContainer:
 	# Streamer Mode
 	var r_stream := HBoxContainer.new()
 	r_stream.add_theme_constant_override("separation", 14)
-	r_stream.add_child(_make_row_label("主播模式", "默认隐藏房间码与本机 IP"))
+	var lbl_stream := _make_row_label(L10n.pick("主播模式", "Streamer Mode"), L10n.pick("默认隐藏房间码与本机 IP", "Masks room code & local IP"))
+	_i18n_refs["streamer"] = lbl_stream
+	r_stream.add_child(lbl_stream)
 	var st_seg := HBoxContainer.new()
 	st_seg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	st_seg.add_theme_constant_override("separation", 10)
 	r_stream.add_child(st_seg)
 
-	_streamer_on_btn = _make_seg_button("开启遮罩", 14, Vector2(140, 38))
+	_streamer_on_btn = _make_seg_button(L10n.pick("开启遮罩", "Mask On"), 14, Vector2(140, 38))
 	_streamer_on_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_streamer_on_btn.pressed.connect(func() -> void:
 		ui_sfx.emit("click")
@@ -774,7 +837,7 @@ func _build_controls_page() -> VBoxContainer:
 	)
 	st_seg.add_child(_streamer_on_btn)
 
-	_streamer_off_btn = _make_seg_button("关闭", 14, Vector2(140, 38))
+	_streamer_off_btn = _make_seg_button(L10n.t("common.off"), 14, Vector2(140, 38))
 	_streamer_off_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_streamer_off_btn.pressed.connect(func() -> void:
 		ui_sfx.emit("click")
@@ -787,8 +850,9 @@ func _build_controls_page() -> VBoxContainer:
 
 	var hint_panel := PanelContainer.new()
 	hint_panel.add_theme_stylebox_override("panel", _make_subtle_strip_style(14.0, 10.0))
-	var hint_lbl := CrooksTheme.make_label("开启主播模式后，联机大厅与局内菜单中的房间码及 IP 将自动隐藏为遮罩，仍可一键复制给好友。", 13, CrooksTheme.PARCHMENT, false, false)
+	var hint_lbl := CrooksTheme.make_label(L10n.pick("开启主播模式后，联机大厅与局内菜单中的房间码及 IP 将自动隐藏为遮罩，仍可一键复制给好友。", "Masks room codes and IP addresses on screen while still letting you copy them in one click."), 13, CrooksTheme.PARCHMENT, false, false)
 	hint_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_i18n_refs["stream_hint"] = hint_lbl
 	hint_panel.add_child(hint_lbl)
 	v.add_child(hint_panel)
 
@@ -827,7 +891,7 @@ func _emit_changed() -> void:
 
 func _refresh_sfx_toggle_visual() -> void:
 	var en := bool(_cfg.get("sfx_enabled", true))
-	_sfx_toggle_btn.text = "开启" if en else "静音"
+	_sfx_toggle_btn.text = L10n.t("common.on") if en else L10n.t("common.muted")
 	_style_seg_button(_sfx_toggle_btn, en, CrooksTheme.FELT_SAFE if en else CrooksTheme.BLOOD_DANGER)
 	_sfx_slider.modulate.a = 1.0 if en else 0.48
 
@@ -856,14 +920,19 @@ func _refresh_voice_mode_visuals() -> void:
 	_mic_meter.muted = is_muted
 	_mic_meter.show_threshold = is_vad
 	if is_muted:
-		_mic_state_lbl.text = "麦克风：关"
+		_mic_state_lbl.text = L10n.pick("麦克风：关", "Mic: Off")
 		_mic_state_lbl.add_theme_color_override("font_color", CrooksTheme.BLOOD_DANGER)
 	elif is_vad:
-		_mic_state_lbl.text = "持续开麦 [M]"
+		_mic_state_lbl.text = L10n.pick("持续开麦 [M]", "Open Mic [M]")
 		_mic_state_lbl.add_theme_color_override("font_color", CrooksTheme.FELT_SAFE)
 	else:
-		_mic_state_lbl.text = "按键说话 [V]"
+		_mic_state_lbl.text = L10n.pick("按键说话 [V]", "PTT [V]")
 		_mic_state_lbl.add_theme_color_override("font_color", CrooksTheme.BRASS_HOT)
+
+func _refresh_lang_visuals() -> void:
+	var cur := L10n.get_lang()
+	for k in _lang_btns.keys():
+		_style_seg_button(_lang_btns[k], str(k) == cur, CrooksTheme.BRASS_GOLD)
 
 func _refresh_window_mode_visuals() -> void:
 	var wm := str(_cfg.get("window_mode", "windowed")).strip_edges().to_lower()
@@ -886,7 +955,7 @@ func _refresh_streamer_visuals() -> void:
 func _populate_input_devices(input_devices: PackedStringArray, selected_dev: String) -> void:
 	_mic_device_opt.clear()
 	_device_values.clear()
-	_mic_device_opt.add_item("系统默认麦克风")
+	_mic_device_opt.add_item(L10n.pick("系统默认麦克风", "System Default Mic"))
 	_device_values.append("")
 
 	var sel_idx := 0
@@ -902,7 +971,7 @@ func _populate_input_devices(input_devices: PackedStringArray, selected_dev: Str
 			sel_idx = _device_values.size() - 1
 
 	if not selected_dev.is_empty() and sel_idx == 0:
-		_mic_device_opt.add_item("%s (当前)" % selected_dev)
+		_mic_device_opt.add_item(L10n.pick("%s (当前)", "%s (Current)", [selected_dev]))
 		_device_values.append(selected_dev)
 		sel_idx = _device_values.size() - 1
 
@@ -937,6 +1006,7 @@ func _apply_cfg_to_widgets(input_devices: PackedStringArray, refresh_devices: bo
 	_mic_meter.threshold = vad_v
 	_refresh_voice_mode_visuals()
 
+	_refresh_lang_visuals()
 	_refresh_window_mode_visuals()
 	_refresh_vsync_visuals()
 
@@ -971,6 +1041,7 @@ func _shortcut_input(event: InputEvent) -> void:
 func open_settings(cfg: Dictionary, input_devices: PackedStringArray = PackedStringArray(), current_mic_rms: float = 0.0) -> void:
 	if _panel == null:
 		_build_ui()
+	L10n.on_change(Callable(self, "refresh_locale"))
 	_cfg = DEFAULT_CFG.duplicate(true)
 	for k in DEFAULT_CFG.keys():
 		if cfg.has(k):
@@ -1005,3 +1076,72 @@ func set_mic_rms(rms: float) -> void:
 
 func is_open() -> bool:
 	return _open
+
+func _update_row_label_box(key: String, title: String, sub := "") -> void:
+	if not _i18n_refs.has(key):
+		return
+	var box: Control = _i18n_refs[key]
+	if box == null:
+		return
+	if box.get_child_count() >= 1 and box.get_child(0) is Label:
+		(box.get_child(0) as Label).text = title
+	if box.get_child_count() >= 2 and box.get_child(1) is Label and not sub.is_empty():
+		(box.get_child(1) as Label).text = sub
+
+func refresh_locale() -> void:
+	if _tab_btns.has("audio"):
+		(_tab_btns["audio"] as Button).text = L10n.pick("音频与语音", "Audio & Voice")
+	if _tab_btns.has("display"):
+		(_tab_btns["display"] as Button).text = L10n.pick("显示与语言", "Display & Lang")
+	if _tab_btns.has("controls"):
+		(_tab_btns["controls"] as Button).text = L10n.pick("操作与社交", "Controls & Social")
+	if _title_lbl != null:
+		_title_lbl.text = L10n.pick("酒馆设置", "TAVERN SETTINGS")
+	if _reset_btn != null:
+		_reset_btn.text = L10n.pick("恢复默认", "Reset")
+	if _close_btn != null:
+		_close_btn.text = L10n.pick("保存并关闭", "Save & Close")
+	_update_row_label_box("master", L10n.pick("总音量", "Master Volume"))
+	_update_row_label_box("sfx", L10n.pick("音效音量", "SFX Volume"))
+	_update_row_label_box("voice", L10n.pick("语聊音量", "Voice Volume"))
+	_update_row_label_box("mic_dev", L10n.pick("麦克风设备", "Microphone"))
+	_update_row_label_box("voice_mode", L10n.pick("语音模式", "Voice Mode"))
+	_update_row_label_box("vad", L10n.pick("持续开麦灵敏度", "Mic Sensitivity"), L10n.pick("越低越易触发拾音", "Lower = picks up softer speech"))
+	_update_row_label_box("lang", L10n.pick("界面语言 / Language", "Language / 语言"), L10n.pick("实时生效，无需重启", "Applies immediately, no restart"))
+	_update_row_label_box("win", L10n.pick("窗口模式", "Window Mode"), L10n.pick("切换后立即生效", "Applies immediately"))
+	_update_row_label_box("vsync", L10n.pick("垂直同步 (V-Sync)", "V-Sync"), L10n.pick("减少画面撕裂，稳定帧率", "Reduces tearing & stabilizes FPS"))
+	_update_row_label_box("sens", L10n.pick("鼠标转头灵敏度", "Mouse Sensitivity"), L10n.pick("牌桌第一人称环视倍率", "First-person look-around multiplier"))
+	_update_row_label_box("streamer", L10n.pick("主播模式", "Streamer Mode"), L10n.pick("默认隐藏房间码与本机 IP", "Masks room code & local IP"))
+	if _i18n_refs.has("mode_hint"):
+		(_i18n_refs["mode_hint"] as Label).text = L10n.pick("默认持续开麦，对局与候场中按 [M] 一键开/关麦克风", "Open mic by default. Press [M] anytime in lobby or match to mute/unmute.")
+	if _i18n_refs.has("mic_test"):
+		(_i18n_refs["mic_test"] as Label).text = L10n.pick("实时试麦电平", "Live Mic Test")
+	if _i18n_refs.has("disp_note"):
+		(_i18n_refs["disp_note"] as Label).text = L10n.pick("酒馆画面自动适配 16:9 与宽屏视野，无边框模式支持多屏快速切出。", "Adapts automatically to 16:9 and ultrawide screens. Borderless lets you alt-tab smoothly.")
+	if _i18n_refs.has("stream_hint"):
+		(_i18n_refs["stream_hint"] as Label).text = L10n.pick("开启主播模式后，联机大厅与局内菜单中的房间码及 IP 将自动隐藏为遮罩，仍可一键复制给好友。", "Masks room codes and IP addresses on screen while still letting you copy them in one click.")
+	if _voice_mode_btns.has("vad"):
+		(_voice_mode_btns["vad"] as Button).text = L10n.pick("持续开麦（自由麦，按 M 开关）", "Open Mic (Toggle [M])")
+	if _voice_mode_btns.has("ptt"):
+		(_voice_mode_btns["ptt"] as Button).text = L10n.pick("按键说话 [V]", "Push-to-Talk [V]")
+	if _voice_mode_btns.has("muted"):
+		(_voice_mode_btns["muted"] as Button).text = L10n.t("common.muted")
+	if _window_mode_btns.has("windowed"):
+		(_window_mode_btns["windowed"] as Button).text = L10n.pick("窗口", "Windowed")
+	if _window_mode_btns.has("borderless"):
+		(_window_mode_btns["borderless"] as Button).text = L10n.pick("无边框", "Borderless")
+	if _window_mode_btns.has("fullscreen"):
+		(_window_mode_btns["fullscreen"] as Button).text = L10n.pick("全屏", "Fullscreen")
+	if _vsync_on_btn != null:
+		_vsync_on_btn.text = L10n.t("common.on")
+	if _vsync_off_btn != null:
+		_vsync_off_btn.text = L10n.t("common.off")
+	if _streamer_on_btn != null:
+		_streamer_on_btn.text = L10n.pick("开启遮罩", "Mask On")
+	if _streamer_off_btn != null:
+		_streamer_off_btn.text = L10n.t("common.off")
+	if _mic_device_opt != null and _mic_device_opt.item_count > 0:
+		_mic_device_opt.set_item_text(0, L10n.pick("系统默认麦克风", "System Default Mic"))
+	_refresh_sfx_toggle_visual()
+	_refresh_voice_mode_visuals()
+	_refresh_lang_visuals()

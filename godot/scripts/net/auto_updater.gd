@@ -11,7 +11,7 @@ extends Node
 ## Works identically with zero-CDN self-hosted `/updates/manifest.json` on your game server,
 ## Cloudflare R2 custom domains, or GitHub Releases raw URLs (with multi-source fallback).
 
-const APP_VERSION := "0.2.4"
+const APP_VERSION := "0.3.0"
 const ENGINE_COMPAT := "4.7"
 const UPDATES_DIR := "user://updates"
 const ACTIVE_PATCH_META := "user://updates/active_patch.json"
@@ -181,7 +181,7 @@ static func evaluate_manifest(
 			"patch_size_bytes": 0,
 			"download_url": "",
 			"error": "INVALID_MANIFEST",
-			"message": "更新清单缺少版本号",
+			"message": L10n.pick("更新清单缺少版本号", "Update manifest is missing a version."),
 		}
 
 	var has_update := compare_versions(latest, current_version) > 0
@@ -297,7 +297,7 @@ func check_for_updates(server_url: String, extra_fallbacks: Array[String] = []) 
 			"current_version": _active_version,
 			"latest_version": _active_version,
 			"error": "NOT_READY",
-			"message": "更新模块尚未初始化",
+			"message": L10n.pick("更新模块尚未初始化", "Updater is not initialized yet."),
 		}
 
 	_checking = true
@@ -317,7 +317,7 @@ func check_for_updates(server_url: String, extra_fallbacks: Array[String] = []) 
 		"patch_size_bytes": 0,
 		"download_url": "",
 		"error": "NO_MANIFEST",
-		"message": "暂未检测到可用的更新清单",
+		"message": L10n.pick("暂未检测到可用的更新清单", "No update manifest available right now."),
 	}
 
 	for url in urls:
@@ -330,7 +330,7 @@ func check_for_updates(server_url: String, extra_fallbacks: Array[String] = []) 
 				break
 		else:
 			final_res["error"] = str(fetched.get("error", "NETWORK_ERROR"))
-			final_res["message"] = str(fetched.get("message", "检查更新失败"))
+			final_res["message"] = str(fetched.get("message", L10n.pick("检查更新失败", "Failed to check for updates.")))
 
 	_checking = false
 	_last_check_result = final_res.duplicate(true)
@@ -353,7 +353,7 @@ func start_patch_download(check_result: Dictionary = {}) -> bool:
 			if not su.is_empty():
 				urls.append(su)
 	if urls.is_empty():
-		download_finished.emit(false, "更新清单中未包含有效的补丁下载地址")
+		download_finished.emit(false, L10n.pick("更新清单中未包含有效的补丁下载地址", "Update manifest has no valid patch download URL."))
 		return false
 
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(UPDATES_DIR))
@@ -377,7 +377,7 @@ func cancel_download() -> void:
 		_download_req.queue_free()
 	_download_req = null
 	_remove_file_if_exists(TEMP_DOWNLOAD_PATH)
-	download_finished.emit(false, "已取消更新下载")
+	download_finished.emit(false, L10n.pick("已取消更新下载", "Update download canceled."))
 
 
 func open_full_download(check_result: Dictionary = {}) -> bool:
@@ -397,7 +397,7 @@ func restart_to_apply_update() -> void:
 func _begin_download_attempt() -> void:
 	if not _downloading or _download_url_idx >= _download_urls.size():
 		_downloading = false
-		download_finished.emit(false, "所有更新源均下载失败，请稍后重试或前往发布页手动下载")
+		download_finished.emit(false, L10n.pick("所有更新源均下载失败，请稍后重试或前往发布页手动下载", "All update mirrors failed. Retry later or download manually from Releases."))
 		return
 
 	_remove_file_if_exists(TEMP_DOWNLOAD_PATH)
@@ -464,7 +464,7 @@ func _on_patch_download_completed(
 	if rename_err != OK:
 		_downloading = false
 		_remove_file_if_exists(TEMP_DOWNLOAD_PATH)
-		download_finished.emit(false, "写入补丁文件失败 (err=%d)" % rename_err)
+		download_finished.emit(false, L10n.pick("写入补丁文件失败 (err=%d)", "Failed to write patch file (err=%d)", [rename_err]))
 		return
 
 	var meta := {
@@ -477,14 +477,14 @@ func _on_patch_download_completed(
 	var f := FileAccess.open(ACTIVE_PATCH_META, FileAccess.WRITE)
 	if f == null:
 		_downloading = false
-		download_finished.emit(false, "写入更新记录失败")
+		download_finished.emit(false, L10n.pick("写入更新记录失败", "Failed to save update metadata."))
 		return
 	f.store_string(JSON.stringify(meta, "\t"))
 	f.close()
 
 	_downloading = false
 	download_progress.emit(1, 1, 1.0)
-	download_finished.emit(true, "v%s 补丁已下载并校验通过，重启后立即生效" % _download_target_version)
+	download_finished.emit(true, L10n.pick("v%s 补丁已下载并校验通过，重启后立即生效", "Patch v%s verified! Restart to apply.", [_download_target_version]))
 
 
 func _fetch_json(url: String) -> Dictionary:
@@ -494,7 +494,7 @@ func _fetch_json(url: String) -> Dictionary:
 	var err := req.request(url, PackedStringArray(["Accept: application/json", "Cache-Control: no-cache"]))
 	if err != OK:
 		req.queue_free()
-		return {"ok": false, "error": "NETWORK_UNREACHABLE", "message": "无法连接更新服务器"}
+		return {"ok": false, "error": "NETWORK_UNREACHABLE", "message": L10n.pick("无法连接更新服务器", "Cannot reach the update server.")}
 
 	var args: Array = await req.request_completed
 	if is_instance_valid(req):
@@ -508,12 +508,12 @@ func _fetch_json(url: String) -> Dictionary:
 		return {
 			"ok": false,
 			"error": "HTTP_%d" % status if status > 0 else "NETWORK_UNREACHABLE",
-			"message": "暂未获取到更新清单",
+			"message": L10n.pick("暂未获取到更新清单", "Could not fetch update manifest."),
 		}
 
 	var json := JSON.new()
 	if json.parse(raw_body.get_string_from_utf8()) != OK or not (json.data is Dictionary):
-		return {"ok": false, "error": "INVALID_JSON", "message": "更新清单格式无效"}
+		return {"ok": false, "error": "INVALID_JSON", "message": L10n.pick("更新清单格式无效", "Invalid update manifest format.")}
 
 	return {"ok": true, "data": json.data as Dictionary}
 

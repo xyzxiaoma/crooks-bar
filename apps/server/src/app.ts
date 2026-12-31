@@ -71,13 +71,57 @@ interface AuthContext {
   user: PublicUser;
 }
 
+const SERVER_EN_MESSAGES: Record<string, string> = {
+  "操作过于频繁，请稍后再试": "Too many requests. Please try again in a moment.",
+  "请求体格式无效": "Invalid request body.",
+  "服务器内部错误": "Internal server error.",
+  "登录状态已失效，请重新登录": "Session expired. Please sign in again.",
+  "当前服务器未启用更新分发目录": "Update distribution is not enabled on this server.",
+  "无效的更新文件名": "Invalid update filename.",
+  "未找到对应的更新文件": "Update file not found.",
+  "请输入账号": "Please enter a username.",
+  "账号长度需为 3~24 个字符": "Username must be 3–24 characters.",
+  "账号仅支持英文字母、数字和下划线": "Username can only use letters, numbers, and underscores.",
+  "密码长度至少为 6 位": "Password must be at least 6 characters.",
+  "密码长度不能超过 128 位": "Password cannot exceed 128 characters.",
+  "昵称格式无效": "Invalid nickname format.",
+  "昵称长度需为 1~16 个字符": "Nickname must be 1–16 characters.",
+  "该账号已被注册": "That username is already taken.",
+  "账号或密码错误": "Incorrect username or password.",
+  "角色 ID 格式无效": "Invalid character ID.",
+  "房间名称格式无效": "Invalid room name.",
+  "公开选项格式无效": "Invalid visibility setting.",
+  "房间密码格式无效": "Invalid room password.",
+  "房间密码不能超过 32 位": "Room password cannot exceed 32 characters.",
+  "不支持的玩法模式预设": "Unsupported game mode preset.",
+  "未找到该房间，请检查房间码": "Room not found. Double-check the room code.",
+  "只有房主可以解散房间": "Only the host can disband this room.",
+  "当前酒馆已满座，请稍后再试": "The tavern is at full capacity. Try again shortly.",
+  "你创建的房间已达上限，请先关闭旧房间": "You reached the active room limit. Close an old room first.",
+  "客户端版本与房主不一致，请更新客户端": "Client version doesn't match the host. Please update.",
+  "房间密码错误": "Incorrect room password.",
+  "该牌局已经开始，无法中途加入": "This match has already started.",
+  "该牌桌已满员 (4/4)": "This table is already full (4/4).",
+};
+
+function prefersEnglish(req?: FastifyRequest): boolean {
+  const al = req?.headers["accept-language"];
+  if (typeof al !== "string") return false;
+  const first = al.split(",")[0]?.trim().toLowerCase() ?? "";
+  return first.startsWith("en");
+}
+
 function sendError(
   reply: FastifyReply,
   statusCode: number,
   error: string,
   message: string,
 ) {
-  return reply.code(statusCode).send({ error, message });
+  const localized =
+    prefersEnglish(reply.request) && SERVER_EN_MESSAGES[message]
+      ? SERVER_EN_MESSAGES[message]
+      : message;
+  return reply.code(statusCode).send({ error, message: localized });
 }
 
 function extractBearerToken(req: FastifyRequest): string | null {
@@ -110,7 +154,7 @@ export async function buildApp(
   await app.register(cors, {
     origin: true,
     methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization"],
+    allowedHeaders: ["Content-Type", "Authorization", "Accept-Language"],
   });
 
   const storage = createStorage(options.storage);

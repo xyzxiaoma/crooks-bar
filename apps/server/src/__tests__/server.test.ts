@@ -1132,4 +1132,35 @@ describe("Crook's Bar Multiplayer Server", () => {
       fs.rmSync(tmpUpdates, { recursive: true, force: true });
     }
   });
+
+  it("translates API error messages to English when Accept-Language: en is sent", async () => {
+    await startServer();
+    await registerUser("en_user", "secret123", "EnTester");
+
+    const dupEn = await fetch(`${baseUrl}/api/auth/register`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Accept-Language": "en-US,en;q=0.9",
+      },
+      body: JSON.stringify({ username: "en_user", password: "secret123" }),
+    });
+    expect(dupEn.status).toBe(409);
+    const dupBody = await readJson<ApiErrorBody>(dupEn);
+    expect(dupBody.error).toBe("USERNAME_TAKEN");
+    expect(dupBody.message.toLowerCase()).toContain("taken");
+
+    const badLoginEn = await fetch(`${baseUrl}/api/auth/login`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Accept-Language": "en",
+      },
+      body: JSON.stringify({ username: "en_user", password: "wrong" }),
+    });
+    expect(badLoginEn.status).toBe(401);
+    const badLoginBody = await readJson<ApiErrorBody>(badLoginEn);
+    expect(badLoginBody.error).toBe("INVALID_CREDENTIALS");
+    expect(badLoginBody.message.toLowerCase()).toContain("incorrect");
+  });
 });

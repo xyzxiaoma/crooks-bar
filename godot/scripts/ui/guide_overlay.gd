@@ -100,6 +100,20 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	visible = false
 	_build_ui()
+	L10n.on_change(Callable(self, "refresh_locale"))
+
+
+func refresh_locale() -> void:
+	if _fade_tw != null and _fade_tw.is_valid():
+		_fade_tw.kill()
+		_fade_tw = null
+	for ch in get_children():
+		remove_child(ch)
+		ch.queue_free()
+	_page_cards.clear()
+	_story_cards.clear()
+	_flow_arrows.clear()
+	_build_ui()
 
 
 func _build_ui() -> void:
@@ -116,7 +130,7 @@ func _build_ui() -> void:
 	add_child(scrim)
 
 	# Top-right unobtrusive close pill
-	_close_top_btn = _make_ghost_close_button("关闭  [ESC]")
+	_close_top_btn = _make_ghost_close_button(L10n.pick("关闭  [ESC]", "Close  [ESC]"))
 	_close_top_btn.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	_close_top_btn.offset_left = -148
 	_close_top_btn.offset_right = -20
@@ -167,15 +181,15 @@ func _build_ui() -> void:
 
 	var c1 := _build_story_card(
 		"01",
-		"坐庄叫价",
+		L10n.pick("坐庄叫价", "Peek & Price"),
 		[
-			["掌柜", IVORY_BRIGHT, false, false],
-			["暗看盒内", CrooksTheme.BRASS_HOT, true, false],
-			["后定价", IVORY_BRIGHT, false, false],
+			[L10n.pick("掌柜", "Dealer "), IVORY_BRIGHT, false, false],
+			[L10n.pick("暗看盒内", "peeks inside"), CrooksTheme.BRASS_HOT, true, false],
+			[L10n.pick("后定价", " & sets price"), IVORY_BRIGHT, false, false],
 		],
 		[
-			["高价坑人，或", IVORY_BRIGHT, false, false],
-			["低价诱敌", CrooksTheme.BRASS_HOT, true, false],
+			[L10n.pick("高价坑人，或", "Bluff high, or "), IVORY_BRIGHT, false, false],
+			[L10n.pick("低价诱敌", "bait low"), CrooksTheme.BRASS_HOT, true, false],
 		],
 		TEX_STEP_1,
 		CrooksTheme.BRASS_GOLD,
@@ -184,15 +198,15 @@ func _build_ui() -> void:
 	var arrow_1 := _FlowArrowControl.new(CrooksTheme.BRASS_GOLD)
 	var c2 := _build_story_card(
 		"02",
-		"买盒或过牌",
+		L10n.pick("买盒或过牌", "Buy or Pass"),
 		[
-			["买下开盒，或", IVORY_BRIGHT, false, false],
-			["过牌降 ", EMERALD_BRIGHT, true, false],
+			[L10n.pick("买下开盒，或", "Buy it, or "), IVORY_BRIGHT, false, false],
+			[L10n.pick("过牌降 ", "Pass -"), EMERALD_BRIGHT, true, false],
 			["$50", EMERALD_BRIGHT, true, true],
 		],
 		[
-			["全过退掌柜", CrooksTheme.BRASS_HOT, true, false],
-			["，自掏腰包开盒", IVORY_BRIGHT, false, false],
+			[L10n.pick("全过退掌柜", "All pass"), CrooksTheme.BRASS_HOT, true, false],
+			[L10n.pick("，自掏腰包开盒", " → dealer eats the box"), IVORY_BRIGHT, false, false],
 		],
 		TEX_STEP_2,
 		CrooksTheme.FELT_SAFE,
@@ -201,16 +215,16 @@ func _build_ui() -> void:
 	var arrow_2 := _FlowArrowControl.new(CrooksTheme.BRASS_GOLD)
 	var c3 := _build_story_card(
 		"03",
-		"开盒与交租",
+		L10n.pick("开盒与交租", "Open & Pay Rent"),
 		[
-			["每夜 ", IVORY_BRIGHT, false, false],
+			[L10n.pick("每夜 ", "Every "), IVORY_BRIGHT, false, false],
 			["3", CrooksTheme.BRASS_HOT, true, true],
-			[" 轮结算，须交足房租", IVORY_BRIGHT, false, false],
+			[L10n.pick(" 轮结算，须交足房租", " rounds, pay the Owl"), IVORY_BRIGHT, false, false],
 		],
 		[
-			["踩雷或欠租", CRIMSON_BRIGHT, true, false],
+			[L10n.pick("踩雷或欠租", "Bomb or broke"), CRIMSON_BRIGHT, true, false],
 			[" → ", CrooksTheme.BRASS_GOLD, true, false],
-			["扣扳机", CRIMSON_BRIGHT, true, false],
+			[L10n.pick("扣扳机", "Pull Trigger"), CRIMSON_BRIGHT, true, false],
 		],
 		TEX_STEP_3,
 		CrooksTheme.BLOOD_DANGER,
@@ -233,7 +247,7 @@ func _build_ui() -> void:
 	cta_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root_col.add_child(cta_row)
 
-	_cta_btn = _make_cta_button("知道了  [SPACE]")
+	_cta_btn = _make_cta_button(L10n.pick("知道了  [SPACE]", "Got It  [SPACE]"))
 	_cta_btn.pressed.connect(func() -> void:
 		ui_sfx.emit("confirm")
 		close_requested.emit()
@@ -257,7 +271,7 @@ func _build_header() -> HBoxContainer:
 	title_row.add_child(l_dia)
 
 	var title := Label.new()
-	title.text = "酒馆法则"
+	title.text = L10n.pick("酒馆法则", "HOUSE RULES")
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	title.add_theme_font_override("font", CrooksTheme.zh_black())
@@ -295,12 +309,12 @@ func _build_header() -> HBoxContainer:
 	pill_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hero_pill.add_child(pill_row)
 
-	var sub_main := CrooksTheme.make_label("每夜 3 轮 · 赚够房租活下来，", 15, IVORY_BRIGHT, false, true)
+	var sub_main := CrooksTheme.make_label(L10n.pick("每夜 3 轮 · 赚够房租活下来，", "3 rounds/night · Pay rent to live, "), 15, IVORY_BRIGHT, false, true)
 	sub_main.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	pill_row.add_child(sub_main)
 
 	var sub_win := Label.new()
-	sub_win.text = "活到最后即胜"
+	sub_win.text = L10n.pick("活到最后即胜", "last crook standing wins")
 	sub_win.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	sub_win.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	sub_win.add_theme_font_override("font", CrooksTheme.zh_black())
@@ -468,8 +482,9 @@ func _build_story_card(
 	copy_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pv.add_child(copy_box)
 
-	copy_box.add_child(_make_keyword_line(line1_segments, 15))
-	copy_box.add_child(_make_keyword_line(line2_segments, 15))
+	var copy_fs := 13 if L10n.is_en() else 15
+	copy_box.add_child(_make_keyword_line(line1_segments, copy_fs))
+	copy_box.add_child(_make_keyword_line(line2_segments, copy_fs))
 
 	# Subtle tactile hover lift + brass rim glow (cleanly kills prior card tween)
 	card.mouse_entered.connect(func() -> void:
@@ -561,11 +576,11 @@ func _build_quick_strip() -> PanelContainer:
 	row_items.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(row_items)
 
-	row_items.add_child(_make_row_heading("盒内 4 种货", CrooksTheme.BRASS_GOLD))
-	row_items.add_child(_make_item_pill("GOLD", "纯金", "赚差价", CrooksTheme.BRASS_GOLD, CrooksTheme.BRASS_HOT))
-	row_items.add_child(_make_item_pill("BOMB", "炸弹", "扣扳机", CrooksTheme.BLOOD_DANGER, CRIMSON_BRIGHT))
-	row_items.add_child(_make_item_pill("SNIPE", "借刀", "指人开枪", AMBER_SNIPE, AMBER_SNIPE))
-	row_items.add_child(_make_item_pill("ROBIN_HOOD", "劫富", "换首富钱", CrooksTheme.FELT_SAFE, EMERALD_BRIGHT))
+	row_items.add_child(_make_row_heading(L10n.pick("盒内 4 种货", "4 Box Items"), CrooksTheme.BRASS_GOLD))
+	row_items.add_child(_make_item_pill("GOLD", L10n.pick("纯金", "Gold"), L10n.pick("赚差价", "Profit"), CrooksTheme.BRASS_GOLD, CrooksTheme.BRASS_HOT))
+	row_items.add_child(_make_item_pill("BOMB", L10n.pick("炸弹", "Bomb"), L10n.pick("扣扳机", "Trigger"), CrooksTheme.BLOOD_DANGER, CRIMSON_BRIGHT))
+	row_items.add_child(_make_item_pill("SNIPE", L10n.pick("借刀", "Snipe"), L10n.pick("指人开枪", "Pick Target"), AMBER_SNIPE, AMBER_SNIPE))
+	row_items.add_child(_make_item_pill("ROBIN_HOOD", L10n.pick("劫富", "Robin"), L10n.pick("换首富钱", "Swap Wealth"), CrooksTheme.FELT_SAFE, EMERALD_BRIGHT))
 
 	# Subtle brass center hairline between Row 1 and Row 2
 	var mid_div := ColorRect.new()
@@ -581,13 +596,13 @@ func _build_quick_strip() -> PanelContainer:
 	row_keys.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(row_keys)
 
-	row_keys.add_child(_make_row_heading("老千与操作", CrooksTheme.BRASS_GOLD))
+	row_keys.add_child(_make_row_heading(L10n.pick("老千与操作", "Cheats & Keys"), CrooksTheme.BRASS_GOLD))
 	row_keys.add_child(_make_cheat_pill())
-	row_keys.add_child(_make_key_badge("A/D", "调价", CrooksTheme.BRASS_GOLD))
-	row_keys.add_child(_make_key_badge("E", "确认/买盒", CrooksTheme.FELT_SAFE))
-	row_keys.add_child(_make_key_badge("Q", "过牌", CrooksTheme.BRASS_GOLD))
-	row_keys.add_child(_make_key_badge("1-5", "表情", CrooksTheme.BRASS_GOLD))
-	row_keys.add_child(_make_key_badge("M", "麦克风", CrooksTheme.FELT_SAFE))
+	row_keys.add_child(_make_key_badge("A/D", L10n.pick("调价", "Price"), CrooksTheme.BRASS_GOLD))
+	row_keys.add_child(_make_key_badge("E", L10n.pick("确认/买盒", "Confirm/Buy"), CrooksTheme.FELT_SAFE))
+	row_keys.add_child(_make_key_badge("Q", L10n.pick("过牌", "Pass"), CrooksTheme.BRASS_GOLD))
+	row_keys.add_child(_make_key_badge("1-5", L10n.pick("表情", "Emotes"), CrooksTheme.BRASS_GOLD))
+	row_keys.add_child(_make_key_badge("M", L10n.pick("麦克风", "Mic"), CrooksTheme.FELT_SAFE))
 
 	return strip
 
@@ -708,7 +723,7 @@ func _make_cheat_pill() -> PanelContainer:
 	h.add_child(_make_keycap("F", CrooksTheme.BRASS_HOT))
 
 	var lbl := Label.new()
-	lbl.text = "偷窥/掉包"
+	lbl.text = L10n.pick("偷窥/掉包", "Peek/Swap")
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	lbl.add_theme_font_override("font", CrooksTheme.zh_black())

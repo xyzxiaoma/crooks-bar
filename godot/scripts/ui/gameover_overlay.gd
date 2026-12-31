@@ -50,6 +50,10 @@ var _title_btn: Button
 
 var _is_network := false
 var _is_host := false
+var _last_won := false
+var _last_winner_name := ""
+var _last_night := 1
+var _last_human: Dictionary = {}
 
 var _glow_tw: Tween = null
 var _wait_tw: Tween = null
@@ -60,6 +64,7 @@ func _ready() -> void:
 	visible = false
 	theme = CrooksTheme.get_theme()
 	_build_ui()
+	L10n.on_change(Callable(self, "refresh_locale"))
 
 func _make_comic_title(text: String, font_size: int, col: Color = CrooksTheme.BRASS_HOT, outline_px := 5) -> Label:
 	var l := Label.new()
@@ -142,7 +147,7 @@ func _build_ui() -> void:
 	rp_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	rp_row.add_theme_constant_override("separation", 8)
 	rp_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_rank_title_lbl = CrooksTheme.make_label("酒馆之王", 14, CrooksTheme.BRASS_HOT, false, true)
+	_rank_title_lbl = CrooksTheme.make_label(L10n.pick("酒馆之王", "Tavern King"), 14, CrooksTheme.BRASS_HOT, false, true)
 	var dot := CrooksTheme.ArtDecoDiamond.new(CrooksTheme.BRASS_HOT, Vector2(8, 8))
 	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_rank_roman_lbl = CrooksTheme.make_label("VII", 14, CrooksTheme.BRASS_HOT, true, true)
@@ -156,7 +161,7 @@ func _build_ui() -> void:
 	right_wing.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	rank_row.add_child(right_wing)
 
-	_headline_lbl = _make_comic_title("牌局终结", 40, CrooksTheme.BRASS_HOT, 5)
+	_headline_lbl = _make_comic_title(L10n.pick("牌局终结", "GAME OVER"), 40, CrooksTheme.BRASS_HOT, 5)
 	_headline_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(_headline_lbl)
 
@@ -184,7 +189,7 @@ func _build_ui() -> void:
 	_voice_hint_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_voice_hint_row.visible = false
 	_voice_hint_row.add_child(_VoiceActiveDot.new())
-	_voice_hint_lbl = CrooksTheme.make_label("语聊保持连通 · 可留桌复盘或返回房间换人", 13, CrooksTheme.PARCHMENT, false, false)
+	_voice_hint_lbl = CrooksTheme.make_label(L10n.pick("语聊保持连通 · 可留桌复盘或返回房间换人", "Voice stays live · Recap here or return to room"), 13, CrooksTheme.PARCHMENT, false, false)
 	_voice_hint_row.add_child(_voice_hint_lbl)
 	col.add_child(_voice_hint_row)
 
@@ -200,7 +205,7 @@ func _build_ui() -> void:
 	cw_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_client_wait_diamond = CrooksTheme.ArtDecoDiamond.new(CrooksTheme.BRASS_HOT, Vector2(9, 9))
 	_client_wait_diamond.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_client_wait_lbl = CrooksTheme.make_label("等待房主开启下一局或返回房间…", 14, CrooksTheme.BRASS_HOT, false, true)
+	_client_wait_lbl = CrooksTheme.make_label(L10n.pick("等待房主开启下一局或返回房间…", "Waiting for host to start rematch or return…"), 14, CrooksTheme.BRASS_HOT, false, true)
 	cw_row.add_child(_client_wait_diamond)
 	cw_row.add_child(_client_wait_lbl)
 	_client_wait_pill.add_child(cw_row)
@@ -213,16 +218,16 @@ func _build_ui() -> void:
 	col.add_child(btn_row)
 
 	# Primary Rematch CTA (do NOT override styleboxes!)
-	_rematch_btn = CrooksTheme.make_primary_brass_cta("再来一局", Vector2(204, 46))
+	_rematch_btn = CrooksTheme.make_primary_brass_cta(L10n.pick("再来一局", "Play Again"), Vector2(204, 46))
 	_rematch_btn.pressed.connect(func() -> void: rematch_requested.emit())
 	btn_row.add_child(_rematch_btn)
 
-	_lobby_btn = CrooksTheme.make_ghost_button("返回房间候场", 15, Vector2(198, 46), CrooksTheme.FELT_SAFE)
+	_lobby_btn = CrooksTheme.make_ghost_button(L10n.pick("返回房间候场", "Back to Lobby"), 15, Vector2(198, 46), CrooksTheme.FELT_SAFE)
 	_lobby_btn.visible = false
 	_lobby_btn.pressed.connect(func() -> void: return_to_lobby_requested.emit())
 	btn_row.add_child(_lobby_btn)
 
-	_title_btn = CrooksTheme.make_ghost_button("返回标题", 15, Vector2(196, 46), CrooksTheme.BRASS_GOLD)
+	_title_btn = CrooksTheme.make_ghost_button(L10n.pick("返回标题", "Main Menu"), 15, Vector2(196, 46), CrooksTheme.BRASS_GOLD)
 	_title_btn.pressed.connect(func() -> void: return_title_requested.emit())
 	btn_row.add_child(_title_btn)
 
@@ -295,32 +300,33 @@ func _apply_network_mode_ui() -> void:
 		_rematch_btn.visible = true
 		_lobby_btn.visible = false
 		_title_btn.visible = true
-		_rematch_btn.text = "再来一局"
-		_title_btn.text = "返回标题"
+		_rematch_btn.text = L10n.pick("再来一局", "Play Again")
+		_title_btn.text = L10n.pick("返回标题", "Main Menu")
 		_style_beveled_secondary(_title_btn, CrooksTheme.BRASS_GOLD)
 		_title_btn.custom_minimum_size = Vector2(196, 46)
 	elif _is_host:
 		_sheet.custom_minimum_size = Vector2(736, 452)
 		_voice_hint_row.visible = true
-		_voice_hint_lbl.text = "语聊保持连通 · 可留桌复盘或返回房间换人"
+		_voice_hint_lbl.text = L10n.pick("语聊保持连通 · 可留桌复盘或返回房间换人", "Voice stays live · Recap here or return to room")
 		_client_wait_pill.visible = false
 		_rematch_btn.visible = true
 		_lobby_btn.visible = true
 		_title_btn.visible = true
-		_rematch_btn.text = "原班再来一局"
-		_lobby_btn.text = "返回房间候场"
-		_title_btn.text = "解散并返回标题"
+		_rematch_btn.text = L10n.pick("原班再来一局", "Rematch")
+		_lobby_btn.text = L10n.pick("返回房间候场", "Back to Lobby")
+		_title_btn.text = L10n.pick("解散并返回标题", "Disband & Exit")
 		_style_beveled_secondary(_title_btn, CrooksTheme.BLOOD_DANGER)
 		_title_btn.custom_minimum_size = Vector2(214, 46)
 	else:
 		_sheet.custom_minimum_size = Vector2(628, 456)
 		_voice_hint_row.visible = true
-		_voice_hint_lbl.text = "语聊保持连通 · 可留桌复盘"
+		_voice_hint_lbl.text = L10n.pick("语聊保持连通 · 可留桌复盘", "Voice stays live · Recap at table")
+		_client_wait_lbl.text = L10n.pick("等待房主开启下一局或返回房间…", "Waiting for host to start rematch or return…")
 		_client_wait_pill.visible = true
 		_rematch_btn.visible = false
 		_lobby_btn.visible = false
 		_title_btn.visible = true
-		_title_btn.text = "离开房间"
+		_title_btn.text = L10n.pick("离开房间", "Leave Room")
 		_style_beveled_secondary(_title_btn, CrooksTheme.BRASS_GOLD)
 		_title_btn.custom_minimum_size = Vector2(204, 46)
 		if visible and is_inside_tree():
@@ -381,13 +387,13 @@ func _compute_rank(won: bool, night: int, human: Dictionary) -> Dictionary:
 	var survived := int(human.get("bombs_survived", 0))
 	if won:
 		if swindles >= 2 or night >= 3:
-			return {"title": "酒馆之王", "roman": "VII", "accent": CrooksTheme.BRASS_HOT}
-		return {"title": "幸存老千", "roman": "V", "accent": CrooksTheme.BRASS_GOLD}
+			return {"title": L10n.pick("酒馆之王", "Tavern King"), "roman": "VII", "accent": CrooksTheme.BRASS_HOT}
+		return {"title": L10n.pick("幸存老千", "Last Crook"), "roman": "V", "accent": CrooksTheme.BRASS_GOLD}
 	if survived >= 2:
-		return {"title": "命硬赌徒", "roman": "III", "accent": CrooksTheme.PARCHMENT}
+		return {"title": L10n.pick("命硬赌徒", "Lucky Gambler"), "roman": "III", "accent": CrooksTheme.PARCHMENT}
 	if swindles >= 1:
-		return {"title": "毒舌老千", "roman": "II", "accent": CrooksTheme.BRASS_GOLD}
-	return {"title": "伏桌亡魂", "roman": "I", "accent": CrooksTheme.BLOOD_DANGER}
+		return {"title": L10n.pick("毒舌老千", "Sly Swindler"), "roman": "II", "accent": CrooksTheme.BRASS_GOLD}
+	return {"title": L10n.pick("伏桌亡魂", "Table Ghost"), "roman": "I", "accent": CrooksTheme.BLOOD_DANGER}
 
 func _make_stat_cell(label_txt: String, val_txt: String) -> PanelContainer:
 	var card := PanelContainer.new()
@@ -425,11 +431,15 @@ func _stop_glow_tween() -> void:
 		_glow_tw.kill()
 
 func show_result(won: bool, winner_name: String, night: int, human: Dictionary, animate := true) -> void:
+	_last_won = won
+	_last_winner_name = winner_name
+	_last_night = night
+	_last_human = human.duplicate(true)
 	_stop_glow_tween()
 
-	_headline_lbl.text = "唯一幸存者" if won else "牌局终结"
+	_headline_lbl.text = L10n.pick("唯一幸存者", "SOLE SURVIVOR") if won else L10n.pick("牌局终结", "GAME OVER")
 	_headline_lbl.add_theme_color_override("font_color", Color(0.988, 0.878, 0.545) if won else CrooksTheme.BLOOD_DANGER)
-	_winner_lbl.text = "今晚赢家  ·  %s" % (winner_name if not winner_name.is_empty() else "无人生还")
+	_winner_lbl.text = L10n.pick("今晚赢家  ·  %s", "TONIGHT'S WINNER  ·  %s", [winner_name if not winner_name.is_empty() else L10n.pick("无人生还", "No Survivors")])
 	var accent := CrooksTheme.BRASS_GOLD if won else CrooksTheme.BLOOD_DANGER
 	_top_div.accent_color = accent
 	_sheet.add_theme_stylebox_override("panel", CrooksTheme.make_poker_velvet_style(36.0, 24.0, false))
@@ -449,10 +459,10 @@ func show_result(won: bool, winner_name: String, night: int, human: Dictionary, 
 		_stats_row.remove_child(ch)
 		ch.queue_free()
 	var stat_defs := [
-		["存活夜数", CrooksTheme.to_roman(night)],
-		["买入黑盒", str(int(human.get("boxes_bought", 0)))],
-		["成功坑人", str(int(human.get("swindles", 0)))],
-		["空枪逃生", str(int(human.get("bombs_survived", 0)))],
+		[L10n.pick("存活夜数", "Nights"), CrooksTheme.to_roman(night)],
+		[L10n.pick("买入黑盒", "Bought"), str(int(human.get("boxes_bought", 0)))],
+		[L10n.pick("成功坑人", "Swindles"), str(int(human.get("swindles", 0)))],
+		[L10n.pick("空枪逃生", "Clicks"), str(int(human.get("bombs_survived", 0)))],
 	]
 	for i in range(stat_defs.size()):
 		_stats_row.add_child(_make_stat_cell(stat_defs[i][0], stat_defs[i][1]))
@@ -490,3 +500,9 @@ func hide_overlay(animate := true) -> void:
 		CrooksTheme.animate_overlay(self, false, _sheet, 10.0)
 	else:
 		visible = false
+
+func refresh_locale() -> void:
+	if visible:
+		show_result(_last_won, _last_winner_name, _last_night, _last_human, false)
+	else:
+		_apply_network_mode_ui()

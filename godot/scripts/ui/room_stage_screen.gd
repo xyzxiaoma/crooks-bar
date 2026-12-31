@@ -31,6 +31,17 @@ const TURN_TIMEOUT_CHOICES := [30, 45, 60, 90]
 const INK_OUTLINE := Color(0.055, 0.028, 0.022, 0.98)
 const CRIMSON_BADGE := Color(0.68, 0.14, 0.18, 1.0)
 
+static func _preset_label(preset: String) -> String:
+	match preset:
+		"standard":
+			return L10n.pick("标准酒馆", "Standard")
+		"blitz":
+			return L10n.pick("极速收租", "Blitz Rent")
+		"chaos":
+			return L10n.pick("疯狂老千", "Chaos Cheats")
+		_:
+			return L10n.pick("自定义", "Custom")
+
 const PRESET_DEFINITIONS := {
 	"standard": {
 		"label": "标准酒馆",
@@ -269,7 +280,10 @@ var _primary_cta_btn: Button
 var _rules_drawer: PanelContainer
 var _rules_drawer_open := false
 var _rules_drawer_tw: Tween = null
+var _rules_title_lbl: Label
 var _rules_readonly_lbl: Label
+var _rules_close_btn: Button
+var _rule_row_lbls: Dictionary = {}
 var _preset_btns: Dictionary = {}
 var _rule_val_lbls: Dictionary = {}
 var _rule_step_btns: Array[Button] = []
@@ -280,7 +294,7 @@ var _is_host := false
 var _local_pid := "p0"
 var _local_ready := false
 var _selected_char_id := "deadpan-shiba"
-var _room_name := "私人牌桌"
+var _room_name := ""
 var _room_code := ""
 var _room_address := ""
 var _is_public := true
@@ -305,6 +319,7 @@ func _ready() -> void:
 	theme = CrooksTheme.get_theme()
 	_rules = _default_rules_copy()
 	_build_ui()
+	L10n.on_change(Callable(self, "refresh_locale"))
 	resized.connect(_on_viewport_resized)
 
 func _default_rules_copy() -> Dictionary:
@@ -474,7 +489,7 @@ func _build_floating_top_bar() -> void:
 	add_child(_top_bar)
 
 	# Left: Chunky beveled Leave Button + bold zh_black() Room Name + crimson/gold mode badge
-	_leave_btn = CrooksTheme.make_ghost_button("← 离开房间", 13, Vector2(106, 36), CrooksTheme.BLOOD_DANGER)
+	_leave_btn = CrooksTheme.make_ghost_button(L10n.pick("← 离开房间", "← Leave"), 13, Vector2(106, 36), CrooksTheme.BLOOD_DANGER)
 	_leave_btn.focus_mode = Control.FOCUS_ALL
 	_leave_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_leave_btn.pressed.connect(func() -> void:
@@ -496,7 +511,7 @@ func _build_floating_top_bar() -> void:
 	title_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_top_bar.add_child(title_row)
 
-	_room_name_lbl = _make_comic_title("私人牌桌", 21, Color(0.988, 0.878, 0.545), 3)
+	_room_name_lbl = _make_comic_title(L10n.pick("私人牌桌", "Private Table"), 21, Color(0.988, 0.878, 0.545), 3)
 	_room_name_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	title_row.add_child(_room_name_lbl)
 
@@ -517,7 +532,7 @@ func _build_floating_top_bar() -> void:
 	mb_sb.content_margin_top = 3.0
 	mb_sb.content_margin_bottom = 3.0
 	_room_meta_badge.add_theme_stylebox_override("panel", mb_sb)
-	_room_meta_lbl = CrooksTheme.make_label("公开 · 标准酒馆", 12, CrooksTheme.BRASS_HOT, false, true)
+	_room_meta_lbl = CrooksTheme.make_label(L10n.pick("公开 · 标准酒馆", "Public · Standard"), 12, CrooksTheme.BRASS_HOT, false, true)
 	_room_meta_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_room_meta_badge.add_child(_room_meta_lbl)
 	title_row.add_child(_room_meta_badge)
@@ -540,7 +555,7 @@ func _build_floating_top_bar() -> void:
 	crow.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	code_pill.add_child(crow)
 
-	_code_caption_lbl = CrooksTheme.make_label("房间码", 11, CrooksTheme.PARCHMENT, false, true)
+	_code_caption_lbl = CrooksTheme.make_label(L10n.pick("房间码", "Code"), 11, CrooksTheme.PARCHMENT, false, true)
 	_code_caption_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	crow.add_child(_code_caption_lbl)
 
@@ -548,15 +563,15 @@ func _build_floating_top_bar() -> void:
 	_code_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	crow.add_child(_code_lbl)
 
-	_streamer_btn = CrooksTheme.make_ghost_button("", 11, Vector2(58, 26), CrooksTheme.BRASS_GOLD)
-	_streamer_btn.tooltip_text = "主播模式：隐藏/显示房间码"
+	_streamer_btn = CrooksTheme.make_ghost_button("", 11, Vector2(64, 26), CrooksTheme.BRASS_GOLD)
+	_streamer_btn.tooltip_text = L10n.pick("主播模式：隐藏/显示房间码", "Streamer Mode: Hide/Show room code")
 	var sbtn_row := HBoxContainer.new()
 	sbtn_row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	sbtn_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	sbtn_row.add_theme_constant_override("separation", 3)
 	sbtn_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_streamer_eye = _EyeGlyph.new()
-	_streamer_lbl = CrooksTheme.make_label("隐藏", 11, CrooksTheme.PARCHMENT, false, true)
+	_streamer_lbl = CrooksTheme.make_label(L10n.pick("隐藏", "Hide"), 11, CrooksTheme.PARCHMENT, false, true)
 	_streamer_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	sbtn_row.add_child(_streamer_eye)
 	sbtn_row.add_child(_streamer_lbl)
@@ -564,11 +579,11 @@ func _build_floating_top_bar() -> void:
 	_streamer_btn.pressed.connect(_on_streamer_toggle_pressed)
 	crow.add_child(_streamer_btn)
 
-	_copy_code_btn = CrooksTheme.make_ghost_button("复制", 11, Vector2(54, 26), CrooksTheme.BRASS_GOLD)
+	_copy_code_btn = CrooksTheme.make_ghost_button(L10n.pick("复制", "Copy"), 11, Vector2(56, 26), CrooksTheme.BRASS_GOLD)
 	_copy_code_btn.pressed.connect(_on_copy_code_pressed)
 	crow.add_child(_copy_code_btn)
 
-	_rules_toggle_btn = CrooksTheme.make_ghost_button("赌桌规矩", 13, Vector2(96, 36), CrooksTheme.BRASS_GOLD)
+	_rules_toggle_btn = CrooksTheme.make_ghost_button(L10n.pick("赌桌规矩", "Rules"), 13, Vector2(96, 36), CrooksTheme.BRASS_GOLD)
 	_rules_toggle_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_rules_toggle_btn.pressed.connect(func() -> void: _set_rules_drawer_open(not _rules_drawer_open, true))
 	_top_bar.add_child(_rules_toggle_btn)
@@ -616,15 +631,15 @@ func _build_seat_plate(seat_idx: int) -> Dictionary:
 	crown.visible = false
 	top.add_child(crown)
 
-	var name_lbl := CrooksTheme.make_label("AI 补位", 14, CrooksTheme.ASH_MUTED, false, true)
+	var name_lbl := CrooksTheme.make_label(L10n.pick("AI 补位", "AI Bot"), 14, CrooksTheme.ASH_MUTED, false, true)
 	name_lbl.clip_text = true
 	name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(name_lbl)
 
 	var mute_btn := Button.new()
-	mute_btn.text = "静音"
+	mute_btn.text = L10n.pick("静音", "Mute")
 	mute_btn.focus_mode = Control.FOCUS_NONE
-	mute_btn.custom_minimum_size = Vector2(36, 20)
+	mute_btn.custom_minimum_size = Vector2(40, 20)
 	mute_btn.add_theme_font_override("font", CrooksTheme.zh_bold())
 	mute_btn.add_theme_font_size_override("font_size", 10)
 	_style_micro_ghost(mute_btn, CrooksTheme.BRASS_GOLD, false)
@@ -635,10 +650,10 @@ func _build_seat_plate(seat_idx: int) -> Dictionary:
 	top.add_child(mute_btn)
 
 	var kick_btn := Button.new()
-	kick_btn.text = "踢"
+	kick_btn.text = L10n.pick("踢", "Kick")
 	kick_btn.focus_mode = Control.FOCUS_NONE
-	kick_btn.custom_minimum_size = Vector2(24, 20)
-	kick_btn.tooltip_text = "请离牌桌"
+	kick_btn.custom_minimum_size = Vector2(30, 20)
+	kick_btn.tooltip_text = L10n.pick("请离牌桌", "Kick from table")
 	kick_btn.add_theme_font_override("font", CrooksTheme.zh_bold())
 	kick_btn.add_theme_font_size_override("font_size", 10)
 	_style_micro_ghost(kick_btn, CrooksTheme.BLOOD_DANGER, false)
@@ -649,7 +664,7 @@ func _build_seat_plate(seat_idx: int) -> Dictionary:
 
 	# Row 2: Role / Ready subtag
 	var default_cid: String = GameCore.CHARACTER_ORDER[seat_idx % GameCore.CHARACTER_ORDER.size()]
-	var sub_lbl := CrooksTheme.make_label("AI 补位 · %s" % str(GameCore.CHARACTERS[default_cid]["name"]), 11, CrooksTheme.ASH_MUTED, false, false)
+	var sub_lbl := CrooksTheme.make_label(L10n.pick("AI 补位 · %s", "AI Bot · %s", [L10n.char_name(default_cid)]), 11, CrooksTheme.ASH_MUTED, false, false)
 	sub_lbl.clip_text = true
 	root_v.add_child(sub_lbl)
 
@@ -788,10 +803,11 @@ func _build_bottom_action_dock() -> void:
 		name_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		btn.add_child(name_bar)
 
-		var name_lbl := CrooksTheme.make_label(str(prof["name"]), 9, CrooksTheme.PARCHMENT, false, true)
+		var name_lbl := CrooksTheme.make_label(L10n.char_name(cid), 9, CrooksTheme.PARCHMENT, false, true)
 		name_lbl.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 		name_lbl.offset_top = -15.0
 		name_lbl.offset_bottom = -2.0
+		name_lbl.clip_text = true
 		name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		name_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		btn.add_child(name_lbl)
@@ -801,7 +817,7 @@ func _build_bottom_action_dock() -> void:
 		chars_row.add_child(btn)
 		_char_btns.append({
 			"cid": cid,
-			"base_name": str(prof["name"]),
+			"base_name": L10n.char_name(cid),
 			"btn": btn,
 			"outer_box": outer_box,
 			"frame": frame,
@@ -834,14 +850,14 @@ func _build_bottom_action_dock() -> void:
 	mic_row.add_child(_mic_meter)
 
 	_mic_mute_btn = Button.new()
-	_mic_mute_btn.text = "麦克风：开 [M]"
+	_mic_mute_btn.text = L10n.pick("麦克风：开 [M]", "Mic: ON [M]")
 	_mic_mute_btn.focus_mode = Control.FOCUS_ALL
 	_mic_mute_btn.custom_minimum_size = Vector2(130, 30)
 	_mic_mute_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_mic_mute_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_mic_mute_btn.add_theme_font_override("font", CrooksTheme.zh_bold())
 	_mic_mute_btn.add_theme_font_size_override("font_size", 12)
-	_mic_mute_btn.tooltip_text = "点击关闭麦克风 [M]"
+	_mic_mute_btn.tooltip_text = L10n.pick("点击关闭麦克风 [M]", "Click to mute mic [M]")
 	_mic_mute_btn.pressed.connect(_on_toggle_mic_mute)
 	mic_row.add_child(_mic_mute_btn)
 
@@ -862,7 +878,7 @@ func _build_bottom_action_dock() -> void:
 	_start_reason_lbl.visible = false
 	cta_row.add_child(_start_reason_lbl)
 
-	_primary_cta_btn = CrooksTheme.make_primary_brass_cta("开始牌局", Vector2(210, 46))
+	_primary_cta_btn = CrooksTheme.make_primary_brass_cta(L10n.pick("开始牌局", "START MATCH"), Vector2(210, 46))
 	_primary_cta_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_primary_cta_btn.pressed.connect(_on_primary_cta_pressed)
 	cta_row.add_child(_primary_cta_btn)
@@ -901,17 +917,17 @@ func _build_rules_drawer() -> void:
 	hdr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(hdr)
 
-	var title := _make_comic_title("赌桌规矩", 18, CrooksTheme.BRASS_HOT, 3)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hdr.add_child(title)
+	_rules_title_lbl = _make_comic_title(L10n.pick("赌桌规矩", "TABLE RULES"), 18, CrooksTheme.BRASS_HOT, 3)
+	_rules_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hdr.add_child(_rules_title_lbl)
 
-	_rules_readonly_lbl = CrooksTheme.make_label("仅房主可改", 11, CrooksTheme.ASH_MUTED, false, true)
+	_rules_readonly_lbl = CrooksTheme.make_label(L10n.pick("仅房主可改", "Host only"), 11, CrooksTheme.ASH_MUTED, false, true)
 	_rules_readonly_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	hdr.add_child(_rules_readonly_lbl)
 
-	var close_btn := CrooksTheme.make_ghost_button("收起", 11, Vector2(52, 26), CrooksTheme.ASH_MUTED)
-	close_btn.pressed.connect(func() -> void: _set_rules_drawer_open(false, true))
-	hdr.add_child(close_btn)
+	_rules_close_btn = CrooksTheme.make_ghost_button(L10n.pick("收起", "Hide"), 11, Vector2(54, 26), CrooksTheme.ASH_MUTED)
+	_rules_close_btn.pressed.connect(func() -> void: _set_rules_drawer_open(false, true))
+	hdr.add_child(_rules_close_btn)
 
 	var rule_line := ColorRect.new()
 	rule_line.color = Color(CrooksTheme.BRASS_GOLD.r, CrooksTheme.BRASS_GOLD.g, CrooksTheme.BRASS_GOLD.b, 0.30)
@@ -926,9 +942,8 @@ func _build_rules_drawer() -> void:
 
 	_preset_btns.clear()
 	for pid_key in ["standard", "blitz", "chaos"]:
-		var pinfo: Dictionary = PRESET_DEFINITIONS[pid_key]
 		var pb := Button.new()
-		pb.text = str(pinfo["label"])
+		pb.text = _preset_label(pid_key)
 		pb.focus_mode = Control.FOCUS_ALL
 		pb.custom_minimum_size = Vector2(78, 30)
 		pb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -945,12 +960,12 @@ func _build_rules_drawer() -> void:
 	_rule_step_btns.clear()
 	_rule_toggle_btns.clear()
 
-	v.add_child(_build_stepper_row("初始筹码", "starting_chips", -100, 100))
-	v.add_child(_build_stepper_row("基础房租", "base_rent", -100, 100))
-	v.add_child(_build_stepper_row("每夜轮数", "rounds_per_night", -1, 1))
-	v.add_child(_build_stepper_row("回合限时", "turn_timeout_sec", -1, 1))
-	v.add_child(_build_toggle_row("老千牌开关", "cheat_cards_enabled"))
-	v.add_child(_build_toggle_row("死亡观众语音隔离", "spectator_voice_isolation"))
+	v.add_child(_build_stepper_row(L10n.pick("初始筹码", "Starting Chips"), "starting_chips", -100, 100))
+	v.add_child(_build_stepper_row(L10n.pick("基础房租", "Base Rent"), "base_rent", -100, 100))
+	v.add_child(_build_stepper_row(L10n.pick("每夜轮数", "Rounds / Night"), "rounds_per_night", -1, 1))
+	v.add_child(_build_stepper_row(L10n.pick("回合限时", "Turn Timer"), "turn_timeout_sec", -1, 1))
+	v.add_child(_build_toggle_row(L10n.pick("老千牌开关", "Cheat Cards"), "cheat_cards_enabled"))
+	v.add_child(_build_toggle_row(L10n.pick("死亡观众语音隔离", "Dead Voice Isolation"), "spectator_voice_isolation"))
 
 func _build_stepper_row(label_text: String, key: String, dec_step: int, inc_step: int) -> HBoxContainer:
 	var row := HBoxContainer.new()
@@ -960,6 +975,7 @@ func _build_stepper_row(label_text: String, key: String, dec_step: int, inc_step
 	var lbl := CrooksTheme.make_label(label_text, 13, CrooksTheme.PARCHMENT, false, true)
 	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_rule_row_lbls[key] = lbl
 	row.add_child(lbl)
 
 	var minus_btn := CrooksTheme.make_ghost_button("-", 13, Vector2(30, 28), CrooksTheme.BRASS_GOLD)
@@ -990,10 +1006,11 @@ func _build_toggle_row(label_text: String, key: String) -> HBoxContainer:
 	var lbl := CrooksTheme.make_label(label_text, 13, CrooksTheme.PARCHMENT, false, true)
 	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_rule_row_lbls[key] = lbl
 	row.add_child(lbl)
 
 	var tbtn := Button.new()
-	tbtn.text = "开启"
+	tbtn.text = L10n.t("common.on")
 	tbtn.focus_mode = Control.FOCUS_ALL
 	tbtn.custom_minimum_size = Vector2(74, 28)
 	tbtn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -1106,19 +1123,21 @@ func _get_occupied_chars_by_others() -> Dictionary:
 			continue
 		var cid := str(s.get("char_id", ""))
 		if not cid.is_empty():
-			occ[cid] = str(s.get("name", "牌友"))
+			occ[cid] = str(s.get("name", L10n.pick("牌友", "Player")))
 	return occ
 
 func _refresh_char_buttons() -> void:
 	var occ := _get_occupied_chars_by_others()
 	for entry in _char_btns:
 		var cid: String = str(entry["cid"])
-		var base_name: String = str(entry["base_name"])
+		var base_name: String = L10n.char_name(cid)
+		entry["base_name"] = base_name
 		var btn: Button = entry["btn"]
 		var outer_box: PanelContainer = entry["outer_box"]
 		var frame: Control = entry["frame"]
 		var taken_veil: ColorRect = entry["taken_veil"]
 		var name_lbl: Label = entry["name_lbl"]
+		name_lbl.text = base_name
 		var sel := (cid == _selected_char_id)
 		var taken := occ.has(cid)
 
@@ -1128,11 +1147,11 @@ func _refresh_char_buttons() -> void:
 		frame.modulate = Color(0.70, 0.66, 0.62, 0.78) if (taken and not sel) else Color.WHITE
 		name_lbl.add_theme_color_override("font_color", CrooksTheme.BRASS_HOT if sel else (CrooksTheme.ASH_MUTED if taken else CrooksTheme.PARCHMENT))
 		if sel:
-			btn.tooltip_text = "当前角色：%s" % base_name
+			btn.tooltip_text = L10n.pick("当前角色：%s", "Selected: %s", [base_name])
 		elif taken:
-			btn.tooltip_text = "%s 已被 %s 选用" % [base_name, str(occ[cid])]
+			btn.tooltip_text = L10n.pick("%s 已被 %s 选用", "%s is taken by %s", [base_name, str(occ[cid])])
 		else:
-			btn.tooltip_text = "切换角色：%s" % base_name
+			btn.tooltip_text = L10n.pick("切换角色：%s", "Pick %s", [base_name])
 
 func _mask_address(addr: String) -> String:
 	var parts := addr.split(":")
@@ -1145,10 +1164,10 @@ func _refresh_code_display() -> void:
 		return
 	var has_code := not _room_code.strip_edges().is_empty()
 	if has_code:
-		_code_caption_lbl.text = "房间码"
+		_code_caption_lbl.text = L10n.pick("房间码", "Code")
 		_code_lbl.text = "••••••" if _streamer_mode else CrooksTheme.format_room_code(_room_code)
 	else:
-		_code_caption_lbl.text = "局域网"
+		_code_caption_lbl.text = L10n.pick("局域网", "LAN")
 		var raw_addr := _room_address.strip_edges()
 		if raw_addr.is_empty():
 			_code_lbl.text = "---"
@@ -1156,17 +1175,15 @@ func _refresh_code_display() -> void:
 			_code_lbl.text = _mask_address(raw_addr) if _streamer_mode else raw_addr
 	_code_lbl.add_theme_color_override("font_color", CrooksTheme.ASH_MUTED if _streamer_mode else CrooksTheme.BRASS_HOT)
 	_streamer_eye.is_masked = _streamer_mode
-	_streamer_lbl.text = "显示" if _streamer_mode else "隐藏"
+	_streamer_lbl.text = L10n.pick("显示", "Show") if _streamer_mode else L10n.pick("隐藏", "Hide")
 	_streamer_lbl.add_theme_color_override("font_color", CrooksTheme.BRASS_HOT if _streamer_mode else CrooksTheme.PARCHMENT)
 
 func _refresh_room_header() -> void:
 	if _room_name_lbl == null:
 		return
-	_room_name_lbl.text = _room_name if not _room_name.strip_edges().is_empty() else "私人牌桌"
-	var vis_txt := "公开" if _is_public else "私密"
-	var preset_txt := "自定义"
-	if PRESET_DEFINITIONS.has(_active_preset):
-		preset_txt = str(PRESET_DEFINITIONS[_active_preset]["label"])
+	_room_name_lbl.text = _room_name if not _room_name.strip_edges().is_empty() else L10n.pick("私人牌桌", "Private Table")
+	var vis_txt := L10n.pick("公开", "Public") if _is_public else L10n.pick("私密", "Private")
+	var preset_txt := _preset_label(_active_preset)
 	_room_meta_lbl.text = "%s · %s" % [vis_txt, preset_txt]
 
 func _on_streamer_toggle_pressed() -> void:
@@ -1181,7 +1198,7 @@ func _on_copy_code_pressed() -> void:
 	if not to_copy.is_empty():
 		DisplayServer.clipboard_set(to_copy)
 	copy_code_requested.emit()
-	_copy_code_btn.text = "已复制"
+	_copy_code_btn.text = L10n.pick("已复制", "Copied")
 	if _copy_reset_tw != null and _copy_reset_tw.is_valid():
 		_copy_reset_tw.kill()
 	if is_inside_tree():
@@ -1189,7 +1206,7 @@ func _on_copy_code_pressed() -> void:
 		_copy_reset_tw.tween_interval(1.5)
 		_copy_reset_tw.tween_callback(func() -> void:
 			if is_instance_valid(_copy_code_btn):
-				_copy_code_btn.text = "复制"
+				_copy_code_btn.text = L10n.pick("复制", "Copy")
 		)
 
 func _on_char_btn_pressed(cid: String) -> void:
@@ -1256,8 +1273,8 @@ func _on_toggle_mic_mute() -> void:
 func _refresh_mic_ui() -> void:
 	if _mic_mute_btn == null:
 		return
-	_mic_mute_btn.text = "麦克风：关 [M]" if _mic_muted else "麦克风：开 [M]"
-	_mic_mute_btn.tooltip_text = "点击开启麦克风 [M]" if _mic_muted else "点击关闭麦克风 [M]"
+	_mic_mute_btn.text = L10n.pick("麦克风：关 [M]", "Mic: OFF [M]") if _mic_muted else L10n.pick("麦克风：开 [M]", "Mic: ON [M]")
+	_mic_mute_btn.tooltip_text = L10n.pick("点击开启麦克风 [M]", "Click to unmute mic [M]") if _mic_muted else L10n.pick("点击关闭麦克风 [M]", "Click to mute mic [M]")
 	_style_mic_toggle_btn(_mic_mute_btn, _mic_muted)
 	_mic_glyph.muted = _mic_muted
 	_mic_glyph.active = _mic_transmitting and not _mic_muted
@@ -1280,24 +1297,24 @@ func _refresh_primary_cta() -> void:
 	if _is_host:
 		if _countdown_sec > 0:
 			_primary_cta_btn.disabled = false
-			_primary_cta_btn.text = "取消倒计时 (%ds)" % _countdown_sec
-			_primary_cta_btn.tooltip_text = "点击取消开局倒计时"
+			_primary_cta_btn.text = L10n.pick("取消倒计时 (%ds)", "Cancel (%ds)", [_countdown_sec])
+			_primary_cta_btn.tooltip_text = L10n.pick("点击取消开局倒计时", "Cancel start countdown")
 			_start_reason_lbl.visible = false
 		else:
 			var can_ok := bool(_can_start.get("ok", true))
 			var reason := str(_can_start.get("reason", ""))
 			_primary_cta_btn.disabled = not can_ok
-			_primary_cta_btn.text = "开始牌局"
-			_primary_cta_btn.tooltip_text = reason if not can_ok else "开始本局牌桌"
+			_primary_cta_btn.text = L10n.pick("开始牌局", "START MATCH")
+			_primary_cta_btn.tooltip_text = reason if not can_ok else L10n.pick("开始本局牌桌", "Start this match")
 			_start_reason_lbl.visible = (not can_ok) and (not reason.is_empty())
 			_start_reason_lbl.text = reason
 	else:
 		_primary_cta_btn.disabled = false
 		_start_reason_lbl.visible = _countdown_sec > 0
 		if _countdown_sec > 0:
-			_start_reason_lbl.text = "即将发牌：%ds…" % _countdown_sec
-		_primary_cta_btn.text = "取消准备" if _local_ready else "准备就绪"
-		_primary_cta_btn.tooltip_text = "切换准备状态"
+			_start_reason_lbl.text = L10n.pick("即将发牌：%ds…", "Dealing in %ds…", [_countdown_sec])
+		_primary_cta_btn.text = L10n.pick("取消准备", "UNREADY") if _local_ready else L10n.pick("准备就绪", "READY UP")
+		_primary_cta_btn.tooltip_text = L10n.pick("切换准备状态", "Toggle ready status")
 
 func _on_preset_pressed(preset_id: String) -> void:
 	if not _is_host or not PRESET_DEFINITIONS.has(preset_id):
@@ -1364,13 +1381,14 @@ func _refresh_rules_ui() -> void:
 	var rounds := int(_rules.get("rounds_per_night", 3))
 	var timeout_s := int(_rules.get("turn_timeout_sec", 60))
 
-	_rules_toggle_btn.text = "赌桌规矩" if _is_host else "查看规矩"
+	_rules_toggle_btn.text = L10n.pick("赌桌规矩", "Rules") if _is_host else L10n.pick("查看规矩", "View Rules")
 	_rules_readonly_lbl.visible = not _is_host
 
 	for raw_key in _preset_btns.keys():
 		var k: String = str(raw_key)
 		var pb: Button = _preset_btns[k]
 		var sel: bool = (k == _active_preset)
+		pb.text = _preset_label(k)
 		pb.disabled = not _is_host
 		_style_drawer_pill(pb, sel, CrooksTheme.BRASS_GOLD)
 
@@ -1379,7 +1397,7 @@ func _refresh_rules_ui() -> void:
 	if _rule_val_lbls.has("base_rent"):
 		_rule_val_lbls["base_rent"].text = CrooksTheme.format_dollars(rent)
 	if _rule_val_lbls.has("rounds_per_night"):
-		_rule_val_lbls["rounds_per_night"].text = "%d 轮" % rounds
+		_rule_val_lbls["rounds_per_night"].text = L10n.pick("%d 轮", "%d rds", [rounds])
 	if _rule_val_lbls.has("turn_timeout_sec"):
 		_rule_val_lbls["turn_timeout_sec"].text = "%ds" % timeout_s
 
@@ -1391,7 +1409,7 @@ func _refresh_rules_ui() -> void:
 		var tb: Button = _rule_toggle_btns[k]
 		var on := bool(_rules.get(k, false))
 		tb.disabled = not _is_host
-		tb.text = "开启" if on else "关闭"
+		tb.text = L10n.t("common.on") if on else L10n.t("common.off")
 		_style_drawer_pill(tb, on, CrooksTheme.FELT_SAFE if on else CrooksTheme.ASH_MUTED)
 
 func _is_seat_muted(seat_idx: int, pid_str: String, peer_id: int) -> bool:
@@ -1432,7 +1450,7 @@ func _refresh_seat_audio_controls(seat_idx: int) -> void:
 	var mute_btn: Button = entry["mute_btn"]
 	var vbar: _SlimVoiceBar = entry["voice_bar"]
 	vbar.muted = muted
-	mute_btn.text = "已静" if muted else "静音"
+	mute_btn.text = L10n.pick("已静", "Muted") if muted else L10n.pick("静音", "Mute")
 	_style_micro_ghost(mute_btn, CrooksTheme.BLOOD_DANGER if muted else CrooksTheme.BRASS_GOLD, muted)
 
 func _update_seats(seats: Array) -> void:
@@ -1451,8 +1469,7 @@ func _update_seats(seats: Array) -> void:
 		var cid: String = str(s.get("char_id", GameCore.CHARACTER_ORDER[i % 4]))
 		if not GameCore.CHARACTERS.has(cid):
 			cid = GameCore.CHARACTER_ORDER[i % 4]
-		var prof: Dictionary = GameCore.CHARACTERS[cid]
-		var char_name: String = str(prof["name"])
+		var char_name: String = L10n.char_name(cid)
 
 		entry["pid"] = pid
 		entry["peer_id"] = peer_id
@@ -1477,8 +1494,8 @@ func _update_seats(seats: Array) -> void:
 
 		if is_human:
 			var disp := raw_name if not raw_name.is_empty() else char_name
-			if is_self and not disp.ends_with("(你)"):
-				disp += " (你)"
+			if is_self and not disp.ends_with("(你)") and not disp.ends_with("(You)"):
+				disp += L10n.pick(" (你)", " (You)")
 			name_lbl.text = disp
 			name_lbl.add_theme_color_override("font_color", CrooksTheme.BRASS_HOT if is_self else CrooksTheme.PARCHMENT)
 		else:
@@ -1487,19 +1504,19 @@ func _update_seats(seats: Array) -> void:
 
 		if seat_is_host:
 			status_glyph.state = "host"
-			sub_lbl.text = "房主 · %s" % char_name
+			sub_lbl.text = L10n.pick("房主 · %s", "Host · %s", [char_name])
 			sub_lbl.add_theme_color_override("font_color", CrooksTheme.BRASS_HOT)
 		elif is_human and is_ready:
 			status_glyph.state = "ready"
-			sub_lbl.text = "已准备 · %s" % char_name
+			sub_lbl.text = L10n.pick("已准备 · %s", "Ready · %s", [char_name])
 			sub_lbl.add_theme_color_override("font_color", CrooksTheme.FELT_SAFE)
 		elif is_human:
 			status_glyph.state = "unready"
-			sub_lbl.text = "未准备 · %s" % char_name
+			sub_lbl.text = L10n.pick("未准备 · %s", "Not Ready · %s", [char_name])
 			sub_lbl.add_theme_color_override("font_color", CrooksTheme.PARCHMENT)
 		else:
 			status_glyph.state = "ai"
-			sub_lbl.text = "AI 自动补位"
+			sub_lbl.text = L10n.pick("AI 自动补位", "AI Bot Fill")
 			sub_lbl.add_theme_color_override("font_color", Color(CrooksTheme.ASH_MUTED.r, CrooksTheme.ASH_MUTED.g, CrooksTheme.ASH_MUTED.b, 0.78))
 
 		var rms_val: float = float(_speaker_rms.get(i, 0.0)) if is_human else 0.0
@@ -1523,6 +1540,43 @@ func _update_seats(seats: Array) -> void:
 	_refresh_primary_cta()
 
 # --- Public API ---
+
+func refresh_locale() -> void:
+	if _leave_btn != null:
+		_leave_btn.text = L10n.pick("← 离开房间", "← Leave")
+	if _streamer_btn != null:
+		_streamer_btn.tooltip_text = L10n.pick("主播模式：隐藏/显示房间码", "Streamer Mode: Hide/Show room code")
+	if _copy_code_btn != null:
+		_copy_code_btn.text = L10n.pick("复制", "Copy")
+	if _rules_title_lbl != null:
+		_rules_title_lbl.text = L10n.pick("赌桌规矩", "TABLE RULES")
+	if _rules_readonly_lbl != null:
+		_rules_readonly_lbl.text = L10n.pick("仅房主可改", "Host only")
+	if _rules_close_btn != null:
+		_rules_close_btn.text = L10n.pick("收起", "Hide")
+	var row_map := {
+		"starting_chips": L10n.pick("初始筹码", "Starting Chips"),
+		"base_rent": L10n.pick("基础房租", "Base Rent"),
+		"rounds_per_night": L10n.pick("每夜轮数", "Rounds / Night"),
+		"turn_timeout_sec": L10n.pick("回合限时", "Turn Timer"),
+		"cheat_cards_enabled": L10n.pick("老千牌开关", "Cheat Cards"),
+		"spectator_voice_isolation": L10n.pick("死亡观众语音隔离", "Dead Voice Isolation"),
+	}
+	for k in row_map.keys():
+		if _rule_row_lbls.has(k) and _rule_row_lbls[k] is Label:
+			(_rule_row_lbls[k] as Label).text = str(row_map[k])
+	for entry in _seat_entries:
+		var kb: Button = entry["kick_btn"]
+		kb.text = L10n.pick("踢", "Kick")
+		kb.tooltip_text = L10n.pick("请离牌桌", "Kick from table")
+	_refresh_code_display()
+	_refresh_room_header()
+	_refresh_rules_ui()
+	_refresh_mic_ui()
+	_refresh_char_buttons()
+	_refresh_primary_cta()
+	if not _current_seats.is_empty():
+		_update_seats(_current_seats)
 
 func show_screen(animate := true) -> void:
 	if animate and is_inside_tree():

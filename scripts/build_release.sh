@@ -73,20 +73,23 @@ echo "[release] Re-importing project resources (if needed)..."
 echo "[release] Exporting Windows Desktop (x86_64)..."
 "$GODOT_BIN" --headless --path "$GODOT_DIR" --export-release "Windows Desktop" "$RELEASE_DIR/CrooksBar-Windows/CrooksBar.exe"
 
-cat > "$RELEASE_DIR/CrooksBar-Windows/游玩说明.txt" <<EOF
-《奸商酒馆 · Crook's Bar》Windows 版 (v${VERSION})
-支持 Windows 10 / 11 (64位 x86_64)
+cat > "$RELEASE_DIR/CrooksBar-Windows/README_PLAY.txt" <<EOF
+Crook's Bar · 奸商酒馆 — Windows (v${VERSION})
+Requires Windows 10 / 11 (64-bit x86_64)
 
-【首次打开提示】
-1. 请务必先将压缩包完整解压后再双击运行 CrooksBar.exe（请勿在压缩软件内直接双击）。
-2. 如 Windows Defender SmartScreen 提示“Windows 已保护你的电脑”，点击「更多信息」→「仍要运行」即可。
-3. 请保持 CrooksBar.exe 与 CrooksBar.pck 在同一文件夹内。
+[First-Launch Tips / 首次打开提示]
+1. Extract the ENTIRE zip archive first before running CrooksBar.exe (do not run directly inside the zip viewer).
+   请务必先将压缩包完整解压后再双击运行 CrooksBar.exe（请勿在压缩软件内直接双击）。
+2. If Windows Defender SmartScreen appears, click "More info" -> "Run anyway".
+   如弹出 Windows Defender SmartScreen 提示，点击「更多信息」→「仍要运行」即可。
+3. Keep CrooksBar.exe and CrooksBar.pck in the same folder.
+   请保持 CrooksBar.exe 与 CrooksBar.pck 在同一文件夹内。
 
-【操作小贴士】
-- 移动鼠标环顾酒馆圆桌，左键直接点击 3D 黑匣子、桌上老千牌与左轮手枪
-- [M] 开关麦克风，[V] 按键发言（可在设置中切换自由麦/按键麦）
-- [F1] 查看规则图鉴，[TAB] 战况，[ESC] 暂停 / 设置
-- 游戏内置自动更新检测，发现新版时可在主界面左下角一键更新
+[Controls & Language / 操作与语言]
+- Language auto-detects from your OS and can be switched anytime (EN / 中文) on Login, Home, or Settings.
+- Move mouse to look around; Left-click the 3D Black Box, cheat cards, or revolver directly.
+- [M] Mute/unmute mic, [V] Push-to-Talk, [F1] House Rules, [TAB] Live Stats, [ESC] Menu / Settings.
+- Built-in auto-updater: click the version badge at the bottom-left on the Home screen to hot-patch.
 EOF
 
 echo "[release] Packaging CrooksBar-Windows.zip..."
@@ -100,30 +103,31 @@ mkdir -p "$RELEASE_DIR/CrooksBar-macOS-staging/CrooksBar-macOS"
 unzip -q "$RELEASE_DIR/CrooksBar-macOS-raw.zip" -d "$RELEASE_DIR/CrooksBar-macOS-staging/CrooksBar-macOS"
 rm -f "$RELEASE_DIR/CrooksBar-macOS-raw.zip"
 
-cat > "$RELEASE_DIR/CrooksBar-macOS-staging/CrooksBar-macOS/首次打开说明.txt" <<EOF
-《奸商酒馆 · Crook's Bar》macOS 通用版 (v${VERSION})
-支持 Apple Silicon (M1/M2/M3/M4) 与 Intel Mac（Universal）
+cat > "$RELEASE_DIR/CrooksBar-macOS-staging/CrooksBar-macOS/README_FIRST_LAUNCH.txt" <<EOF
+Crook's Bar · 奸商酒馆 — macOS Universal (v${VERSION})
+Supports Apple Silicon (M1–M4) & Intel Mac
 
-【首次打开提示（重要）】
-由于本免费版本尚未经过 Apple 开发者公证，macOS 首次双击打开时可能会提示：
-  “Apple 无法验证「奸商酒馆 · Crook's Bar」是否包含恶意软件” 或 “无法打开，因为无法验证开发者”。
+[First-Launch Note (Important) / 首次打开提示（重要）]
+This free open-source build is not Apple-notarized yet. On first launch, macOS may show:
+"Apple could not verify Crook's Bar is free of malware" / "无法验证开发者".
 
-任选以下两种方式之一即可正常游玩（只需操作一次）：
+Choose either option below (only needed once):
 
-方式一（图形界面，推荐）：
-  1. 双击一次「奸商酒馆 · Crook's Bar.app」，弹出拦截提示后点击「完成 / 好」。
-  2. 打开「系统设置」→「隐私与安全性」，向下滚动找到「安全性」区域。
-  3. 点击「仍要打开」，输入开机密码确认即可启动。
+Option 1 (System Settings, Recommended / 图形界面推荐):
+  1. Double-click the .app once, then click "Done / OK" on the warning.
+  2. Open System Settings -> Privacy & Security, scroll down to Security.
+  3. Click "Open Anyway" and confirm with your password.
+  （系统设置 → 隐私与安全性 → 安全性 → 点击「仍要打开」）
 
-方式二（终端一行命令）：
-  打开「终端 (Terminal)」，输入以下内容后回车（可将 App 图标直接拖入终端代替路径）：
+Option 2 (One Terminal command / 终端一行命令):
+  Open Terminal and run:
     xattr -cr "奸商酒馆 · Crook's Bar.app"
-  之后直接双击 App 即可打开。
+  Then double-click the app to launch normally.
 
-【操作小贴士】
-- 首次进入联机语音时请允许系统麦克风权限
-- [M] 开关麦克风，[V] 按键发言，[F1] 查看规则图鉴，[ESC] 暂停 / 设置
-- 游戏内置自动更新检测，发现新版时可在主界面左下角一键更新
+[Controls & Language / 操作与语言]
+- Allow Microphone permission when prompted for 3D spatial voice chat.
+- Language auto-detects from macOS and can be switched anytime (EN / 中文) on Login, Home, or Settings.
+- [M] Toggle mic, [V] Push-to-Talk, [F1] House Rules, [ESC] Menu / Settings.
 EOF
 
 zip_dir "$RELEASE_DIR/CrooksBar-macOS-staging" "CrooksBar-macOS" "$RELEASE_DIR/CrooksBar-macOS.zip"

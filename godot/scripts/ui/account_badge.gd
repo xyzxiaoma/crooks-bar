@@ -44,6 +44,7 @@ func _ready() -> void:
 	add_theme_stylebox_override("panel", _make_pill_style())
 	CrooksTheme.attach_poker_frame(self, CrooksTheme.BRASS_GOLD)
 	_build_ui()
+	L10n.on_change(Callable(self, "refresh_locale"))
 	set_user(_user, _online)
 
 func _make_pill_style() -> StyleBoxFlat:
@@ -78,7 +79,7 @@ func _build_ui() -> void:
 	_online_dot = _OnlineDot.new()
 	name_row.add_child(_online_dot)
 
-	_nick_lbl = CrooksTheme.make_label("酒馆贵客", 14, Color(0.988, 0.910, 0.690), false, true)
+	_nick_lbl = CrooksTheme.make_label(L10n.t("common.guest"), 14, Color(0.988, 0.910, 0.690), false, true)
 	_nick_lbl.custom_minimum_size = Vector2(68, 0)
 	_nick_lbl.clip_text = true
 	_nick_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -95,7 +96,7 @@ func _build_ui() -> void:
 	vsep.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(vsep)
 
-	_switch_btn = CrooksTheme.make_ghost_button("换号", 12, Vector2(58, 30), CrooksTheme.BRASS_GOLD)
+	_switch_btn = CrooksTheme.make_ghost_button(L10n.pick("换号", "Switch"), 12, Vector2(64, 30), CrooksTheme.BRASS_GOLD)
 	_switch_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_switch_btn.pressed.connect(func() -> void:
 		ui_sfx.emit("click")
@@ -110,7 +111,7 @@ func set_user(user: Dictionary, online: bool = true) -> void:
 		return
 	var nick: String = str(_user.get("nickname", _user.get("username", ""))).strip_edges()
 	if nick.is_empty():
-		nick = "酒馆贵客"
+		nick = L10n.t("common.guest")
 	var tag: String = str(_user.get("tag", "0000")).strip_edges()
 	if tag.begins_with("#"):
 		tag = tag.substr(1)
@@ -125,3 +126,8 @@ func set_user(user: Dictionary, online: bool = true) -> void:
 	_tag_lbl.add_theme_color_override("font_color", CrooksTheme.BRASS_GOLD if online else CrooksTheme.BLOOD_DANGER)
 	_online_dot.online = online
 	CrooksTheme.update_portrait_frame(_portrait_frame, char_id, online)
+
+func refresh_locale() -> void:
+	if _switch_btn != null:
+		_switch_btn.text = L10n.pick("换号", "Switch")
+	set_user(_user, _online)
