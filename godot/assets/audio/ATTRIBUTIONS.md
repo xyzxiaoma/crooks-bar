@@ -18,10 +18,10 @@ All 5 character species use clean, pure-species real animal vocalization recordi
 
 ## Character & Tavern Laughter Emote Recordings
 
-All 4 playable characters' `[4] 狂笑` signature laughs (`bark_*_laugh.ogg`) and the tavern fallback (`emote_laugh.ogg`) are original bespoke Pixar/Zootopia-style animated character dry vocal tracks generated via Google Flow (Veo 3.1 Lite) and mastered at 44.1kHz stereo OGG (`-13.5 LUFS`):
+All 4 playable characters' `[4] 狂笑` signature laughs (`bark_*_laugh.ogg`) and the tavern fallback (`emote_laugh.ogg`) are original bespoke slapstick-comedy animated animal dry vocal tracks generated via Google Flow (Veo 3.1 Lite) and mastered at 44.1kHz stereo OGG (`-13.5 LUFS`):
 
-- **Don Porky (`bark_porky_laugh.ogg`)**: Bespoke animated mafia-boss pig snort + booming belly laugh
-- **Clucky (`bark_clucky_laugh.ogg`)**: Bespoke animated mischievous rooster cackle-laugh
-- **Madame Foxy (`bark_foxy_laugh.ogg`)**: Bespoke animated sly velvet fox lady teasing chuckle-laugh
-- **Deadpan Shiba (`bark_shiba_laugh.ogg`)**: Bespoke animated cheeky Shiba dog chuckle + canine snort
-- **Generic Tavern Laugh (`emote_laugh.ogg`)**: Bespoke animated hearty tavern laugh fallback
+- **Don Porky (`bark_porky_laugh.ogg`)**: Bespoke goofy slapstick cartoon pig snort-gasp laugh ending in uncontrollable piggy oink-snorts
+- **Clucky (`bark_clucky_laugh.ogg`)**: Bespoke Looney-Tunes-style bouncy rooster cluck-into-cackle comedy laugh
+- **Madame Foxy (`bark_foxy_laugh.ogg`)**: Bespoke cheeky, bright, bubbly mischievous cartoon fox prankster giggle-laugh with fox yip-snort
+- **Deadpan Shiba (`bark_shiba_laugh.ogg`)**: Bespoke goofy cartoon Shiba wheeze-chuckle burst punctuated by a cheeky canine bark
+- **Generic Tavern Laugh (`emote_laugh.ogg`)**: Bespoke Muttley-style suppressed cartoon wheeze-snicker fallback
