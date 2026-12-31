@@ -495,7 +495,7 @@ func _initialize() -> void:
 		hud.set_network_match(false)
 		vp2.free()
 
-		# 6. Paginated Single-Card Flip-Through GuideOverlay (pages 1..4)
+		# 6. Single-Page Tavern Cheat-Sheet GuideOverlay (1 compact card, zero overflow/clipping)
 		var vp3 := SubViewport.new()
 		vp3.size = size
 		root.add_child(vp3)
@@ -505,22 +505,36 @@ func _initialize() -> void:
 		guide.show_overlay(false)
 		await process_frame
 		await process_frame
-		if guide.get_page_count() != 4 or guide._page_cards.size() != 4:
-			_fail("GuideOverlay must have exactly 4 paginated rule cards, found %d" % guide._page_cards.size())
-		for page_idx in range(4):
-			guide.go_to_page(page_idx, false)
-			await process_frame
-			await process_frame
-			var vis_cards := 0
-			for ci in range(guide._page_cards.size()):
-				var card_ctrl: Control = guide._page_cards[ci]
-				if card_ctrl.visible:
-					vis_cards += 1
-					if card_ctrl.size.y > GuideOverlay.CARD_H + 4.0 or card_ctrl.size.x > GuideOverlay.CARD_W + 8.0:
-						_fail("GuideOverlay page %d exploded to %s at %s" % [ci, card_ctrl.size, size])
-			if vis_cards != 1:
-				_fail("GuideOverlay page %d must show exactly 1 active card, saw %d at %s" % [page_idx, vis_cards, size])
-			_check_bounds(vp3, guide, "GuideOverlay[page=%d]" % [page_idx + 1], size)
+		if guide.get_page_count() != 1 or guide.get_current_page() != 0 or guide._page_cards.size() != 1:
+			_fail("GuideOverlay must be a single-page cheat-sheet card (count=1, cur=0), got count=%d cur=%d cards=%d" % [
+				guide.get_page_count(), guide.get_current_page(), guide._page_cards.size()
+			])
+		# Compatibility no-ops must keep page locked at 0
+		guide.flip_page(1)
+		guide.go_to_page(2, false)
+		await process_frame
+		if guide.get_current_page() != 0:
+			_fail("GuideOverlay compatibility flip/go_to_page must keep current_page == 0, got %d" % guide.get_current_page())
+		var card_ctrl: Control = guide._page_cards[0]
+		if not card_ctrl.visible:
+			_fail("GuideOverlay single card must be visible at %s" % size)
+		if card_ctrl.size.y > GuideOverlay.CARD_H + 4.0 or card_ctrl.size.x > GuideOverlay.CARD_W + 8.0:
+			_fail("GuideOverlay single card exploded to %s (max %sx%s) at %s" % [
+				card_ctrl.size, GuideOverlay.CARD_W, GuideOverlay.CARD_H, size
+			])
+		var card_rect := card_ctrl.get_global_rect().grow(2.0)
+		for child_node in card_ctrl.find_children("*", "Control", true, false):
+			var cc := child_node as Control
+			if not cc.is_visible_in_tree():
+				continue
+			var cr := cc.get_global_rect()
+			if cr.size.x <= 0.0 or cr.size.y <= 0.0:
+				continue
+			if not card_rect.encloses(cr):
+				_fail("GuideOverlay child %s clipped/overflowed card bounds (%s vs %s) at %s" % [
+					card_ctrl.get_path_to(cc), cr, card_rect, size
+				])
+		_check_bounds(vp3, guide, "GuideOverlay[single_page]", size)
 		if vp3.gui_get_focus_owner() == null:
 			_fail("GuideOverlay has no focus owner at %s" % size)
 		vp3.free()
