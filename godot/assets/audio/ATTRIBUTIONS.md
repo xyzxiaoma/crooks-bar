@@ -18,10 +18,10 @@ All 5 character species use clean, pure-species real animal vocalization recordi
 
 ## Character & Tavern Laughter Emote Recordings
 
-All 4 playable characters' `[4] 狂笑` signature laughs (`bark_*_laugh.ogg`) and the tavern fallback (`emote_laugh.ogg`) are 100% authentic animal laughing / playful vocalization recordings (zero human voice actors):
+All 4 playable characters' `[4] 狂笑` signature laughs (`bark_*_laugh.ogg`) and the tavern fallback (`emote_laugh.ogg`) are original bespoke Pixar/Zootopia-style animated character dry vocal tracks generated via Google Flow (Veo 3.1 Lite) and mastered at 44.1kHz stereo OGG (`-13.5 LUFS`):
 
-- **Don Porky (`bark_porky_laugh.ogg`)**: Freesound CC0 `Pig.ogg` (#536746, joyful rhythmic pig oink-chuckle)
-- **Clucky (`bark_clucky_laugh.ogg`)**: Wikimedia Commons `File:Ayam ketawa v.ogg` (real Indonesian *Ayam Ketawa* laughing rooster)
-- **Madame Foxy (`bark_foxy_laugh.ogg`)**: Freesound CC0 `Cute Arctic White Fox Laughing Vine.mp3` (#527361, trimmed strictly to pure fox laugh vocalization `2.18s–4.35s`)
-- **Deadpan Shiba (`bark_shiba_laugh.ogg`)**: Freesound CC0 `Sassy_Husky.wav` (#570959, mocking rhythmic sassy dog vocal laugh — zero panting)
-- **Generic Animal Laugh (`emote_laugh.ogg`)**: Mixkit SFX #419 (*Hyena cartoon laugh*, Mixkit Sound Effects Free License)
+- **Don Porky (`bark_porky_laugh.ogg`)**: Bespoke animated mafia-boss pig snort + booming belly laugh
+- **Clucky (`bark_clucky_laugh.ogg`)**: Bespoke animated mischievous rooster cackle-laugh
+- **Madame Foxy (`bark_foxy_laugh.ogg`)**: Bespoke animated sly velvet fox lady teasing chuckle-laugh
+- **Deadpan Shiba (`bark_shiba_laugh.ogg`)**: Bespoke animated cheeky Shiba dog chuckle + canine snort
+- **Generic Tavern Laugh (`emote_laugh.ogg`)**: Bespoke animated hearty tavern laugh fallback
