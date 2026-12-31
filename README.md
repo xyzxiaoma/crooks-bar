@@ -6,7 +6,7 @@
 
 **4 人第一人称 3D 复古酒馆心理博弈 × 俄罗斯轮盘 × 实时 3D 语音派对游戏**
 
-[![Release v0.2.3](https://img.shields.io/badge/Release-v0.2.3-E0B45A?style=for-the-badge)](https://github.com/xyzxiaoma/crooks-bar/releases/latest)
+[![Release v0.2.4](https://img.shields.io/badge/Release-v0.2.4-E0B45A?style=for-the-badge)](https://github.com/xyzxiaoma/crooks-bar/releases/latest)
 [![Windows](https://img.shields.io/badge/Windows-x86__64-46B87A?style=for-the-badge&logo=windows)](https://github.com/xyzxiaoma/crooks-bar/releases/latest/download/CrooksBar-Windows.zip)
 [![macOS](https://img.shields.io/badge/macOS-Universal-E0B45A?style=for-the-badge&logo=apple)](https://github.com/xyzxiaoma/crooks-bar/releases/latest/download/CrooksBar-macOS.zip)
 [![Godot 4](https://img.shields.io/badge/Godot-4.x_Forward+-478CBF?style=for-the-badge&logo=godotengine&logoColor=white)](https://godotengine.org/)
