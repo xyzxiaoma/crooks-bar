@@ -41,6 +41,7 @@ var _ambient_gain_cur_db: float = -18.0
 var _ambient_pitch_cur: float = 1.0
 var _delayed_cues: Array[Dictionary] = []
 var _last_bark_ms: Dictionary = {}
+var _last_laugh_ms: Dictionary = {}
 var _rng := RandomNumberGenerator.new()
 
 func _ready() -> void:
@@ -257,8 +258,22 @@ func get_char_bark_key(char_id: String, kind: String) -> String:
 
 func play_char_bark(char_id: String, kind: String, vol_offset_db: float = -4.5) -> void:
 	var cid := char_id.strip_edges().to_lower()
+	var k := kind.strip_edges().to_lower()
 	var now_ms := Time.get_ticks_msec()
-	if not cid.is_empty() and kind != "pick":
+	if k == "laugh":
+		# Never let a preceding non-laugh card bark swallow [4] 狂笑; guard only against rapid double-trigger spam
+		if not cid.is_empty():
+			var prev_laugh_ms := int(_last_laugh_ms.get(cid, -99999))
+			if (now_ms - prev_laugh_ms) < 350:
+				return
+			_last_laugh_ms[cid] = now_ms
+			_last_bark_ms[cid] = now_ms
+		var laugh_key := get_char_bark_key(char_id, k)
+		# Give signature laughs clear front-and-center presence (local [4] plays near -1 dB, remote/AI stays spatial)
+		var laugh_db := clampf(vol_offset_db + 2.5, -24.0, 2.0)
+		play_varied(laugh_key, laugh_db, 0.02)
+		return
+	if not cid.is_empty() and k != "pick":
 		var prev_ms := int(_last_bark_ms.get(cid, -99999))
 		if (now_ms - prev_ms) < 950:
 			return
@@ -266,6 +281,23 @@ func play_char_bark(char_id: String, kind: String, vol_offset_db: float = -4.5) 
 		_last_bark_ms[cid] = now_ms
 	var key := get_char_bark_key(char_id, kind)
 	play_varied(key, vol_offset_db, 0.03)
+
+func play_emote(emote_id: String, char_id: String = "", vol_offset_db: float = 0.0) -> void:
+	var eid := emote_id.strip_edges().to_lower()
+	match eid:
+		"laugh":
+			if not char_id.strip_edges().is_empty():
+				play_char_bark(char_id, "laugh", vol_offset_db - 2.5)
+			else:
+				play_varied("emote_laugh", vol_offset_db, 0.03)
+		"drink":
+			play_varied("drink", vol_offset_db, 0.04)
+		"smoke":
+			play_varied("smoke", vol_offset_db, 0.04)
+		"slam_point":
+			play_varied("table_slam", vol_offset_db, 0.05)
+		"coin_flip":
+			play_varied("coin_flip", vol_offset_db, 0.04)
 
 func play_char_bark_delayed(char_id: String, kind: String, delay_sec: float, vol_offset_db: float = -3.0) -> void:
 	if char_id.strip_edges().is_empty():
