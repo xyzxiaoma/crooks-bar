@@ -18,10 +18,10 @@ All 5 character species use clean, pure-species real animal vocalization recordi
 
 ## Character & Tavern Laughter Emote Recordings
 
-All 4 playable characters' `[4] 狂笑` signature laughs (`bark_*_laugh.ogg`) and the tavern fallback (`emote_laugh.ogg`) are mastered from studio-recorded voice sound effects licensed under the **Mixkit Sound Effects Free License** (explicitly permits commercial & non-commercial video games):
+All 4 playable characters' `[4] 狂笑` signature laughs (`bark_*_laugh.ogg`) and the tavern fallback (`emote_laugh.ogg`) are 100% authentic animal laughing / playful vocalization recordings (zero human voice actors):
 
-- **Don Porky (`bark_porky_laugh.ogg`)**: Mixkit SFX #418 (*Santa Claus Ho Ho Ho laughing*, warm deep boss chuckle trim)
-- **Clucky (`bark_clucky_laugh.ogg`)**: Mixkit SFX #343 (*Cartoon voice laugh*, snappy mischievous chuckle)
-- **Madame Foxy (`bark_foxy_laugh.ogg`)**: Mixkit SFX #416 (*Female cheerful laughter*, smooth teasing chuckle opening)
-- **Deadpan Shiba (`bark_shiba_laugh.ogg`)**: Mixkit SFX #411 (*Human male casual laugh*, crisp dry trim)
-- **Generic Tavern Chuckle (`emote_laugh.ogg`)**: Mixkit SFX #411 (*Human male casual laugh*, single-voice warm chuckle)
+- **Don Porky (`bark_porky_laugh.ogg`)**: Freesound CC0 `Pig.ogg` (#536746, joyful rhythmic pig oink-chuckle)
+- **Clucky (`bark_clucky_laugh.ogg`)**: Wikimedia Commons `File:Ayam ketawa v.ogg` (real Indonesian *Ayam Ketawa* laughing rooster)
+- **Madame Foxy (`bark_foxy_laugh.ogg`)**: Freesound CC0 `Cute Arctic White Fox Laughing Vine.mp3` (#527361, trimmed strictly to pure fox laugh vocalization `2.18s–4.35s`)
+- **Deadpan Shiba (`bark_shiba_laugh.ogg`)**: Mixkit SFX #52 (*Big tired dog panting*, Mixkit Sound Effects Free License — real dog rhythmic laugh-pant)
+- **Generic Animal Laugh (`emote_laugh.ogg`)**: Mixkit SFX #419 (*Hyena cartoon laugh*, Mixkit Sound Effects Free License)
