@@ -88,6 +88,10 @@ func _initialize() -> void:
 		dlg.open_dialog(false)
 		await process_frame
 		await process_frame
+		# Release notes must start collapsed by default!
+		_assert(not dlg.is_notes_expanded(), "UpdateDialog notes must be collapsed by default")
+		_assert(not dlg._notes_panel.visible, "UpdateDialog _notes_panel must be hidden by default")
+		_assert(dlg._details_btn.visible, "UpdateDialog _details_btn must be visible when notes exist")
 		var screen := Rect2(Vector2.ZERO, Vector2(size)).grow(2.0)
 		for node in dlg.find_children("*", "Control", true, false):
 			var c := node as Control
@@ -95,7 +99,19 @@ func _initialize() -> void:
 				continue
 			var r := c.get_global_rect()
 			if r.size.x > 0.0 and r.size.y > 0.0 and not screen.encloses(r):
-				_fail("UpdateDialog: %s out of bounds at %s: %s" % [dlg.get_path_to(c), size, r])
+				_fail("UpdateDialog[collapsed]: %s out of bounds at %s: %s" % [dlg.get_path_to(c), size, r])
+		# Expanding notes must reveal panel cleanly within bounds
+		dlg.set_notes_expanded(true, false)
+		await process_frame
+		await process_frame
+		_assert(dlg.is_notes_expanded() and dlg._notes_panel.visible, "UpdateDialog notes must expand on demand")
+		for node in dlg.find_children("*", "Control", true, false):
+			var c := node as Control
+			if not c.is_visible_in_tree():
+				continue
+			var r := c.get_global_rect()
+			if r.size.x > 0.0 and r.size.y > 0.0 and not screen.encloses(r):
+				_fail("UpdateDialog[expanded]: %s out of bounds at %s: %s" % [dlg.get_path_to(c), size, r])
 		dlg.set_downloading("0.2.1", 1500000)
 		dlg.set_download_progress(750000, 1500000, 0.5)
 		await process_frame

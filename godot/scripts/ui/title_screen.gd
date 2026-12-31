@@ -269,15 +269,15 @@ func _build_ui() -> void:
 
 	# 5. Bottom-Left Subtle Version & Auto-Update Pill (never overlaps left menu or showcase card)
 	_version_btn = CrooksTheme.make_ghost_button(
-		"v%s · 检查更新" % AutoUpdater.get_current_version(),
+		"v%s" % AutoUpdater.get_current_version(),
 		12,
-		Vector2(168, 30),
+		Vector2(96, 30),
 		CrooksTheme.ASH_MUTED
 	)
 	_version_btn.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	_version_btn.offset_left = 52.0
 	_version_btn.offset_top = -48.0
-	_version_btn.offset_right = 286.0
+	_version_btn.offset_right = 240.0
 	_version_btn.offset_bottom = -18.0
 	_version_btn.focus_mode = Control.FOCUS_NONE
 	_version_btn.pressed.connect(func() -> void:
@@ -596,12 +596,12 @@ func set_update_badge(has_update: bool, latest_version: String = "", mandatory: 
 		return
 	var cur := AutoUpdater.get_current_version()
 	if has_update and not latest_version.is_empty():
-		_version_btn.text = "发现新版 v%s · 点击更新" % latest_version
+		_version_btn.text = "有新版本 v%s" % latest_version
 		var col := CrooksTheme.BLOOD_DANGER if mandatory else CrooksTheme.BRASS_HOT
 		_version_btn.add_theme_color_override("font_color", col)
 		_version_btn.add_theme_color_override("font_hover_color", CrooksTheme.BRASS_HOT)
 	else:
-		_version_btn.text = "v%s · 检查更新" % cur
+		_version_btn.text = "v%s" % cur
 		_version_btn.add_theme_color_override("font_color", CrooksTheme.ASH_MUTED)
 		_version_btn.add_theme_color_override("font_hover_color", CrooksTheme.BRASS_GOLD)
 
