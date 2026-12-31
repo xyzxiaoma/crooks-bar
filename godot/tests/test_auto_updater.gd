@@ -112,6 +112,21 @@ func _initialize() -> void:
 			var r := c.get_global_rect()
 			if r.size.x > 0.0 and r.size.y > 0.0 and not screen.encloses(r):
 				_fail("UpdateDialog[expanded]: %s out of bounds at %s: %s" % [dlg.get_path_to(c), size, r])
+		# Up-to-date state must NOT display glaring hero CTA; uses calm "知道了" + secondary "重新检查"
+		dlg.apply_check_result(res_same)
+		await process_frame
+		_assert(not dlg._hero_primary_btn.visible and dlg._calm_primary_btn.visible, "up_to_date must use calm primary button")
+		_assert(not dlg.is_notes_expanded(), "up_to_date notes start collapsed")
+		for node in dlg.find_children("*", "Control", true, false):
+			var c := node as Control
+			if not c.is_visible_in_tree():
+				continue
+			var r := c.get_global_rect()
+			if r.size.x > 0.0 and r.size.y > 0.0 and not screen.encloses(r):
+				_fail("UpdateDialog[up_to_date]: %s out of bounds at %s: %s" % [dlg.get_path_to(c), size, r])
+		dlg.apply_check_result(res_patch)
+		await process_frame
+		_assert(dlg._hero_primary_btn.visible and not dlg._calm_primary_btn.visible, "available_patch must display hero CTA")
 		dlg.set_downloading("0.2.1", 1500000)
 		dlg.set_download_progress(750000, 1500000, 0.5)
 		await process_frame

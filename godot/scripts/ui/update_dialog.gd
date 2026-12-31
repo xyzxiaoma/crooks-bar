@@ -2,9 +2,10 @@ class_name UpdateDialog
 extends Control
 
 ## Minimal Style C Speakeasy Update Prompt for Crook's Bar.
-## - By default shows ONLY whether an update is available + version & primary CTA.
-## - Release notes are collapsed by default behind a subtle "展开更新内容 / 收起更新内容" toggle.
-## - Zero emojis, strict Victorian Speakeasy × Noir Casino palette, smooth Tween transitions.
+## - Clean single-row summary with inline frameless "查看日志 / 收起日志" text link (collapsed by default).
+## - Balanced visual hierarchy: crimson-gold Hero CTA ONLY for active update actions
+##   ("立即更新" / "前往下载" / "立即重启"); calm brass-trimmed "知道了" when already up to date.
+## - Generous padding so button glow never touches corner rivets; zero emojis.
 
 signal check_again_requested
 signal start_patch_requested
@@ -24,8 +25,9 @@ var _notes_lbl: RichTextLabel
 var _progress_wrap: VBoxContainer
 var _progress_bar: ProgressBar
 var _progress_lbl: Label
-var _primary_btn: Button
 var _secondary_btn: Button
+var _calm_primary_btn: Button
+var _hero_primary_btn: Button
 
 var _open := false
 var _mandatory := false
@@ -56,17 +58,17 @@ func _build_ui() -> void:
 	add_child(center)
 
 	_panel = PanelContainer.new()
-	_panel.custom_minimum_size = Vector2(440, 0)
-	_panel.add_theme_stylebox_override("panel", CrooksTheme.make_poker_velvet_style(24.0, 20.0, true))
+	_panel.custom_minimum_size = Vector2(468, 0)
+	_panel.add_theme_stylebox_override("panel", CrooksTheme.make_poker_velvet_style(28.0, 24.0, true))
 	CrooksTheme.attach_poker_frame(_panel, CrooksTheme.BRASS_GOLD)
 	center.add_child(_panel)
 
 	var body := VBoxContainer.new()
-	body.add_theme_constant_override("separation", 12)
+	body.add_theme_constant_override("separation", 14)
 	body.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_panel.add_child(body)
 
-	# Compact Header Row
+	# 1. Header Row
 	var header := HBoxContainer.new()
 	header.alignment = BoxContainer.ALIGNMENT_BEGIN
 	header.add_theme_constant_override("separation", 10)
@@ -84,42 +86,54 @@ func _build_ui() -> void:
 	_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(_title_lbl)
 
-	_badge_lbl = CrooksTheme.make_label("核对中", 12, CrooksTheme.BRASS_GOLD, false, true)
+	_badge_lbl = CrooksTheme.make_label("核对中", 13, CrooksTheme.BRASS_GOLD, false, true)
 	_badge_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	header.add_child(_badge_lbl)
 
-	# Single-line Summary
+	# Subtle Art-Deco brass divider between title and body
+	var divider := CrooksTheme.ArtDecoDivider.new()
+	body.add_child(divider)
+
+	# 2. Inline Summary + Frameless Collapsible Log Link Row
+	var summary_row := HBoxContainer.new()
+	summary_row.alignment = BoxContainer.ALIGNMENT_BEGIN
+	summary_row.add_theme_constant_override("separation", 12)
+	summary_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	body.add_child(summary_row)
+
 	_summary_lbl = CrooksTheme.make_label("正在检查更新…", 14, CrooksTheme.PARCHMENT, false, true)
 	_summary_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	body.add_child(_summary_lbl)
+	_summary_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_summary_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	summary_row.add_child(_summary_lbl)
 
-	# Collapsible Changelog Toggle (hidden when no notes, collapsed by default!)
-	_details_btn = CrooksTheme.make_ghost_button("展开更新内容", 12, Vector2(124, 28), CrooksTheme.ASH_MUTED)
-	_details_btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_details_btn = _make_inline_link_button("查看日志")
+	_details_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_details_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_details_btn.visible = false
 	_details_btn.pressed.connect(func() -> void:
 		ui_sfx.emit("click")
 		set_notes_expanded(not _notes_expanded, true)
 	)
-	body.add_child(_details_btn)
+	summary_row.add_child(_details_btn)
 
-	# Collapsible Changelog Box (hidden by default)
+	# 3. Collapsible Changelog Box (hidden by default)
 	_notes_panel = PanelContainer.new()
 	_notes_panel.visible = false
 	var nsb := StyleBoxFlat.new()
 	nsb.bg_color = Color(0.075, 0.048, 0.052, 0.92)
-	nsb.border_color = Color(CrooksTheme.BRASS_DIM.r, CrooksTheme.BRASS_DIM.g, CrooksTheme.BRASS_DIM.b, 0.50)
+	nsb.border_color = Color(CrooksTheme.BRASS_DIM.r, CrooksTheme.BRASS_DIM.g, CrooksTheme.BRASS_DIM.b, 0.48)
 	nsb.set_border_width_all(1)
 	nsb.set_corner_radius_all(6)
-	nsb.content_margin_left = 12.0
-	nsb.content_margin_right = 12.0
+	nsb.content_margin_left = 14.0
+	nsb.content_margin_right = 14.0
 	nsb.content_margin_top = 10.0
 	nsb.content_margin_bottom = 10.0
 	_notes_panel.add_theme_stylebox_override("panel", nsb)
 	body.add_child(_notes_panel)
 
 	_notes_lbl = RichTextLabel.new()
-	_notes_lbl.custom_minimum_size = Vector2(368, 110)
+	_notes_lbl.custom_minimum_size = Vector2(380, 108)
 	_notes_lbl.fit_content = false
 	_notes_lbl.scroll_active = true
 	_notes_lbl.bbcode_enabled = false
@@ -128,9 +142,9 @@ func _build_ui() -> void:
 	_notes_lbl.add_theme_color_override("default_color", CrooksTheme.PARCHMENT)
 	_notes_panel.add_child(_notes_lbl)
 
-	# Progress Bar (visible only during/after download)
+	# 4. Progress Bar (visible only during/after download)
 	_progress_wrap = VBoxContainer.new()
-	_progress_wrap.add_theme_constant_override("separation", 4)
+	_progress_wrap.add_theme_constant_override("separation", 5)
 	_progress_wrap.visible = false
 	body.add_child(_progress_wrap)
 
@@ -156,19 +170,68 @@ func _build_ui() -> void:
 	_progress_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_progress_wrap.add_child(_progress_lbl)
 
-	# Action Row
+	# Breathing spacer above footer actions
+	var footer_gap := Control.new()
+	footer_gap.custom_minimum_size = Vector2(1, 6)
+	footer_gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	body.add_child(footer_gap)
+
+	# 5. Balanced Action Row
 	var btn_row := HBoxContainer.new()
 	btn_row.alignment = BoxContainer.ALIGNMENT_END
-	btn_row.add_theme_constant_override("separation", 10)
+	btn_row.add_theme_constant_override("separation", 12)
+	btn_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	body.add_child(btn_row)
 
-	_secondary_btn = CrooksTheme.make_ghost_button("关闭", 14, Vector2(108, 40), CrooksTheme.ASH_MUTED)
+	_secondary_btn = CrooksTheme.make_ghost_button("重新检查", 14, Vector2(120, 40), CrooksTheme.ASH_MUTED)
 	_secondary_btn.pressed.connect(_on_secondary_pressed)
 	btn_row.add_child(_secondary_btn)
 
-	_primary_btn = CrooksTheme.make_primary_brass_cta("检查更新", Vector2(168, 42))
-	_primary_btn.pressed.connect(_on_primary_pressed)
-	btn_row.add_child(_primary_btn)
+	_calm_primary_btn = CrooksTheme.make_ghost_button("知道了", 14, Vector2(124, 40), CrooksTheme.BRASS_GOLD)
+	_calm_primary_btn.pressed.connect(_on_primary_pressed)
+	btn_row.add_child(_calm_primary_btn)
+
+	_hero_primary_btn = CrooksTheme.make_primary_brass_cta("立即更新", Vector2(168, 42))
+	_hero_primary_btn.visible = false
+	_hero_primary_btn.pressed.connect(_on_primary_pressed)
+	btn_row.add_child(_hero_primary_btn)
+
+
+func _make_inline_link_button(label_text: String) -> Button:
+	var b := Button.new()
+	b.text = label_text
+	b.flat = true
+	b.focus_mode = Control.FOCUS_ALL
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	var empty := StyleBoxEmpty.new()
+	empty.content_margin_left = 4.0
+	empty.content_margin_right = 4.0
+	empty.content_margin_top = 2.0
+	empty.content_margin_bottom = 2.0
+	for st in ["normal", "hover", "focus", "pressed", "disabled"]:
+		b.add_theme_stylebox_override(st, empty)
+	b.add_theme_font_override("font", CrooksTheme.zh_regular())
+	b.add_theme_font_size_override("font_size", 13)
+	b.add_theme_color_override("font_color", CrooksTheme.BRASS_GOLD)
+	b.add_theme_color_override("font_hover_color", CrooksTheme.BRASS_HOT)
+	b.add_theme_color_override("font_pressed_color", CrooksTheme.BRASS_HOT)
+	b.add_theme_color_override("font_focus_color", CrooksTheme.BRASS_HOT)
+	return b
+
+
+func _set_primary_button(label_text: String, use_hero: bool, is_disabled := false) -> void:
+	_hero_primary_btn.visible = use_hero
+	_calm_primary_btn.visible = not use_hero
+	if use_hero:
+		_hero_primary_btn.text = label_text
+		_hero_primary_btn.disabled = is_disabled
+	else:
+		_calm_primary_btn.text = label_text
+		_calm_primary_btn.disabled = is_disabled
+
+
+func _active_primary_button() -> Button:
+	return _hero_primary_btn if _hero_primary_btn.visible else _calm_primary_btn
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -192,7 +255,7 @@ func is_notes_expanded() -> bool:
 func set_notes_expanded(expanded: bool, animate := true) -> void:
 	var next := expanded and _has_notes
 	_notes_expanded = next
-	_details_btn.text = "收起更新内容" if next else "展开更新内容"
+	_details_btn.text = "收起日志" if next else "查看日志"
 	if _notes_tw != null and _notes_tw.is_valid():
 		_notes_tw.kill()
 	if next:
@@ -216,7 +279,7 @@ func open_dialog(animate := true) -> void:
 		visible = true
 		modulate.a = 1.0
 	if is_inside_tree():
-		_primary_btn.grab_focus()
+		_active_primary_button().grab_focus()
 
 
 func close_dialog(animate := true) -> void:
@@ -237,11 +300,8 @@ func set_checking() -> void:
 	_set_summary("正在检查更新 (v%s)…" % AutoUpdater.get_current_version(), CrooksTheme.PARCHMENT)
 	_set_notes("")
 	_progress_wrap.visible = false
-	_primary_btn.text = "检查中…"
-	_primary_btn.disabled = true
-	_secondary_btn.text = "关闭"
-	_secondary_btn.visible = true
-	_secondary_btn.disabled = false
+	_secondary_btn.visible = false
+	_set_primary_button("关闭", false, false)
 
 
 func apply_check_result(res: Dictionary) -> void:
@@ -258,10 +318,10 @@ func apply_check_result(res: Dictionary) -> void:
 		_set_badge("连接失败", CrooksTheme.ASH_MUTED)
 		_set_summary("暂时无法检查更新，不影响正常游玩。", CrooksTheme.ASH_MUTED)
 		_set_notes("")
-		_primary_btn.text = "重新检查"
-		_primary_btn.disabled = false
 		_secondary_btn.text = "关闭"
 		_secondary_btn.visible = true
+		_secondary_btn.disabled = false
+		_set_primary_button("重新检查", false, false)
 		return
 
 	var notes := str(res.get("notes", "")).strip_edges()
@@ -273,12 +333,12 @@ func apply_check_result(res: Dictionary) -> void:
 	if not has_update:
 		_state = "up_to_date"
 		_set_badge("已是最新", CrooksTheme.FELT_SAFE)
-		_set_summary("当前已是最新版本 v%s。" % cur, CrooksTheme.PARCHMENT)
+		_set_summary("当前已是最新版本 v%s" % cur, CrooksTheme.PARCHMENT)
 		_set_notes(full_notes)
-		_primary_btn.text = "重新检查"
-		_primary_btn.disabled = false
-		_secondary_btn.text = "关闭"
+		_secondary_btn.text = "重新检查"
 		_secondary_btn.visible = true
+		_secondary_btn.disabled = false
+		_set_primary_button("知道了", false, false)
 		return
 
 	if _mandatory:
@@ -290,16 +350,15 @@ func apply_check_result(res: Dictionary) -> void:
 		_state = "available_patch"
 		var sz := int(res.get("patch_size_bytes", 0))
 		var sz_hint := ("（%s）" % _format_size(sz)) if sz > 0 else ""
-		_set_summary("发现新版本 v%s%s，是否立即更新？" % [latest, sz_hint], CrooksTheme.PARCHMENT)
-		_primary_btn.text = "立即更新"
-		_primary_btn.disabled = false
+		_set_summary("发现新版本 v%s%s" % [latest, sz_hint], CrooksTheme.PARCHMENT)
+		_set_primary_button("立即更新", true, false)
 	else:
 		_state = "available_full"
-		_set_summary("发现新版本 v%s，需前往下载新版安装包。" % latest, CrooksTheme.PARCHMENT)
-		_primary_btn.text = "前往下载"
-		_primary_btn.disabled = str(res.get("download_url", "")).strip_edges().is_empty()
+		_set_summary("发现新版本 v%s，需下载新版安装包" % latest, CrooksTheme.PARCHMENT)
+		var no_url := str(res.get("download_url", "")).strip_edges().is_empty()
+		_set_primary_button("前往下载", true, no_url)
 
-	# Keep release notes collapsed by default; player clicks to expand!
+	# Keep release notes collapsed by default; player clicks "查看日志" to expand!
 	_set_notes(full_notes)
 
 	_secondary_btn.text = "稍后再说"
@@ -315,11 +374,10 @@ func set_downloading(version: String, total_bytes: int) -> void:
 	_progress_bar.value = 0.0
 	var total_txt := _format_size(total_bytes) if total_bytes > 0 else "计算中…"
 	_progress_lbl.text = "0%%  (0 MB / %s)" % total_txt
-	_primary_btn.text = "下载中…"
-	_primary_btn.disabled = true
 	_secondary_btn.text = "取消"
 	_secondary_btn.visible = true
 	_secondary_btn.disabled = false
+	_set_primary_button("下载中…", true, true)
 
 
 func set_download_progress(downloaded: int, total: int, ratio: float) -> void:
@@ -337,25 +395,23 @@ func set_download_finished(ok: bool, message: String) -> void:
 	if ok:
 		_state = "ready_restart"
 		_set_badge("更新就绪", CrooksTheme.FELT_SAFE)
-		_set_summary("更新已完成，重启游戏即可生效。", CrooksTheme.FELT_SAFE)
+		_set_summary("更新已就绪，重启游戏即可生效", CrooksTheme.FELT_SAFE)
 		_progress_wrap.visible = true
 		_progress_bar.value = 100.0
 		_progress_lbl.text = "100%"
-		_primary_btn.text = "立即重启"
-		_primary_btn.disabled = false
 		_secondary_btn.text = "稍后重启"
 		_secondary_btn.visible = not _mandatory
 		_secondary_btn.disabled = false
+		_set_primary_button("立即重启", true, false)
 	else:
 		_state = "available_patch"
 		_set_badge("下载中断", CrooksTheme.BLOOD_DANGER)
-		_set_summary(message if not message.is_empty() else "下载中断，请重试。", CrooksTheme.BLOOD_DANGER)
+		_set_summary(message if not message.is_empty() else "下载中断，请重试", CrooksTheme.BLOOD_DANGER)
 		_progress_wrap.visible = false
-		_primary_btn.text = "重试更新"
-		_primary_btn.disabled = false
 		_secondary_btn.text = "关闭"
 		_secondary_btn.visible = not _mandatory
 		_secondary_btn.disabled = false
+		_set_primary_button("重试更新", true, false)
 
 
 func _set_badge(text: String, color: Color) -> void:
@@ -377,24 +433,36 @@ func _set_notes(text: String) -> void:
 
 
 func _on_primary_pressed() -> void:
-	ui_sfx.emit("confirm")
 	match _state:
 		"available_patch":
+			ui_sfx.emit("confirm")
 			start_patch_requested.emit()
 		"available_full":
+			ui_sfx.emit("confirm")
 			open_download_requested.emit()
 		"ready_restart":
+			ui_sfx.emit("confirm")
 			restart_requested.emit()
-		_:
+		"error":
+			ui_sfx.emit("click")
 			check_again_requested.emit()
+		_:
+			# "up_to_date" or "checking": primary calm button closes dialog cleanly
+			ui_sfx.emit("back")
+			close_dialog()
 
 
 func _on_secondary_pressed() -> void:
-	ui_sfx.emit("back")
-	if _state == "downloading":
-		cancel_download_requested.emit()
-	else:
-		close_dialog()
+	match _state:
+		"up_to_date":
+			ui_sfx.emit("click")
+			check_again_requested.emit()
+		"downloading":
+			ui_sfx.emit("back")
+			cancel_download_requested.emit()
+		_:
+			ui_sfx.emit("back")
+			close_dialog()
 
 
 static func _format_size(bytes: int) -> String:
