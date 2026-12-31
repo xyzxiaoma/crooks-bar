@@ -22,7 +22,7 @@ func _run() -> void:
 	root.add_child(sfx)
 	await process_frame
 
-	# 1. Verify all 53 studio-mastered OGG & fallback streams load with valid non-zero duration
+	# 1. Verify all 57 studio-mastered OGG & fallback streams load with valid non-zero duration
 	var required_keys := [
 		"slam", "slide", "box_slide", "box_latch", "box_open",
 		"gold", "bomb", "snipe", "robin", "cock", "spin", "click", "bang", "bell",
@@ -31,10 +31,10 @@ func _run() -> void:
 		"drink", "smoke", "table_slam", "emote_laugh", "coin_flip", "cigar_crackle",
 		"ui_hover", "ui_click", "ui_confirm", "ui_back", "ui_error",
 		"ready_stamp", "chip_clink", "owl_hoot", "tavern_ambience",
-		"bark_porky_laugh", "bark_porky_grunt", "bark_porky_shock",
-		"bark_clucky_laugh", "bark_clucky_cluck", "bark_clucky_shock",
-		"bark_foxy_laugh", "bark_foxy_purr", "bark_foxy_shock",
-		"bark_shiba_laugh", "bark_shiba_sigh", "bark_shiba_shock",
+		"bark_porky_laugh", "bark_porky_grunt", "bark_porky_shock", "bark_porky_sigh",
+		"bark_clucky_laugh", "bark_clucky_cluck", "bark_clucky_shock", "bark_clucky_sigh",
+		"bark_foxy_laugh", "bark_foxy_purr", "bark_foxy_shock", "bark_foxy_sigh",
+		"bark_shiba_laugh", "bark_shiba_sigh", "bark_shiba_shock", "bark_shiba_grunt",
 		"prop_lighter", "prop_card_hide", "prop_glass_clink", "prop_revolver_check",
 	]
 	for key in required_keys:
@@ -58,23 +58,34 @@ func _run() -> void:
 	sfx.set_sfx_volume(0.90)
 	sfx._process(0.1)
 
-	# 3. Verify all 4 characters map to DISTINCT laugh, pick, and shock bark keys
+	# 3. Verify all 4 characters map to DISTINCT laugh, pick, shock, sigh, and angry animal vocalizations
 	var laugh_keys := {}
 	var pick_keys := {}
 	var shock_keys := {}
+	var sigh_keys := {}
+	var angry_keys := {}
 	for cid in GameCore.CHARACTER_ORDER:
 		var lk := sfx.get_char_bark_key(cid, "laugh")
 		var pk := sfx.get_char_bark_key(cid, "pick")
 		var sk := sfx.get_char_bark_key(cid, "shock")
+		var rk := sfx.get_char_bark_key(cid, "sigh")
+		var ak := sfx.get_char_bark_key(cid, "angry")
 		laugh_keys[lk] = true
 		pick_keys[pk] = true
 		shock_keys[sk] = true
+		sigh_keys[rk] = true
+		angry_keys[ak] = true
 		sfx.play_char_bark(cid, "laugh", -6.0)
 		sfx.play_char_bark(cid, "pick", -6.0)
 		sfx.play_char_bark(cid, "shock", -6.0)
+		sfx.play_char_bark(cid, "sigh", -6.0)
+		sfx.play_char_bark_delayed(cid, "angry", 0.05, -6.0)
+	sfx._process(0.08)
 	_check(laugh_keys.size() == 4, "Expected 4 unique character laugh barks, got %d" % laugh_keys.size())
 	_check(pick_keys.size() == 4, "Expected 4 unique character pick barks, got %d" % pick_keys.size())
 	_check(shock_keys.size() == 4, "Expected 4 unique character shock barks, got %d" % shock_keys.size())
+	_check(sigh_keys.size() == 4, "Expected 4 unique character sigh barks, got %d" % sigh_keys.size())
+	_check(angry_keys.size() == 4, "Expected 4 unique character angry barks, got %d" % angry_keys.size())
 
 	# 4. Verify TavernWorld facial expressions (standing lineup + seated price reactions + emotes + anti-stacking)
 	var world := TavernWorld.new()

@@ -4,6 +4,7 @@ extends Node3D
 signal deal_card_launched(card_index: int)
 signal deal_card_landed(card_index: int)
 signal lineup_prop_sfx(char_id: String, sfx_key: String)
+signal lineup_vocal_cue(char_id: String, mood_key: String)
 
 ## Native Godot 4 Forward+ Speakeasy World for Crook's Bar:
 ## - Pure FPS mouse head-look (zero camera tug-of-war!)
@@ -2564,6 +2565,31 @@ func _tick_lineup_stage(dt: float) -> void:
 					elif sb_name == "shiba_scan" and sb_u >= 0.14:
 						lr["stand_beat_sfx_fired"] = true
 						lineup_prop_sfx.emit(cid, "prop_revolver_check")
+				if is_home_hero and not bool(lr.get("stand_beat_vocal_fired", false)):
+					if sb_name == "porky_swagger" and sb_u >= 0.54:
+						lr["stand_beat_vocal_fired"] = true
+						lineup_vocal_cue.emit(cid, "sigh")
+					elif sb_name == "porky_chuckle" and sb_u >= 0.18:
+						lr["stand_beat_vocal_fired"] = true
+						lineup_vocal_cue.emit(cid, "laugh")
+					elif sb_name == "clucky_paranoia" and sb_u >= 0.44:
+						lr["stand_beat_vocal_fired"] = true
+						lineup_vocal_cue.emit(cid, "shock")
+					elif sb_name == "clucky_ruffle" and sb_u >= 0.18:
+						lr["stand_beat_vocal_fired"] = true
+						lineup_vocal_cue.emit(cid, "cluck")
+					elif sb_name == "foxy_claw_admire" and sb_u >= 0.42:
+						lr["stand_beat_vocal_fired"] = true
+						lineup_vocal_cue.emit(cid, "smug")
+					elif sb_name == "foxy_shoulder_turn" and sb_u >= 0.22:
+						lr["stand_beat_vocal_fired"] = true
+						lineup_vocal_cue.emit(cid, "laugh")
+					elif sb_name == "shiba_scan" and sb_u >= 0.42:
+						lr["stand_beat_vocal_fired"] = true
+						lineup_vocal_cue.emit(cid, "angry")
+					elif sb_name == "shiba_sigh" and sb_u >= 0.34:
+						lr["stand_beat_vocal_fired"] = true
+						lineup_vocal_cue.emit(cid, "sigh")
 		else:
 			var sb_cd := float(lr.get("stand_beat_cd", 1.3)) - dt
 			if sb_cd <= 0.0 and (is_home_hero or lobby_is_human):
@@ -2586,6 +2612,7 @@ func _tick_lineup_stage(dt: float) -> void:
 				lr["stand_beat_t"] = 0.0
 				lr["stand_beat_dur"] = sb_dur
 				lr["stand_beat_sfx_fired"] = false
+				lr["stand_beat_vocal_fired"] = false
 			else:
 				lr["stand_beat_cd"] = sb_cd
 

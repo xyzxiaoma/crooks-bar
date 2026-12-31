@@ -3,9 +3,9 @@ extends Node
 
 ## High-presence 44.1kHz Stereo Audio Manager for Crook's Bar.
 ## Loads studio-mastered CC0 recorded Foley (cards, casino chips, whiskey glass,
-## brass lighter, wood slams, revolver mechanics) and multi-sampled Speakeasy Jazz
-## instrument stings + seamless 30s Noir Jazz lounge loop from res://assets/audio/*.ogg.
-## Zero robotic formant vocal buzzers; lightweight procedural fallback only for drone/exhale cues.
+## brass lighter, wood slams, revolver mechanics), authentic recorded animal vocalizations
+## for all 4 playable characters + Landlord Owl, and seamless 30s Noir Jazz lounge loop
+## from res://assets/audio/*.ogg. Zero robotic formant synth buzzers!
 
 const SAMPLE_RATE := 22050
 const AUDIO_DIR := "res://assets/audio"
@@ -18,10 +18,10 @@ const OGG_KEYS := [
 	"drink", "smoke", "table_slam", "emote_laugh", "coin_flip",
 	"ui_hover", "ui_click", "ui_confirm", "ui_back", "ui_error",
 	"ready_stamp", "chip_clink", "owl_hoot", "tavern_ambience",
-	"bark_porky_laugh", "bark_porky_grunt", "bark_porky_shock",
-	"bark_clucky_laugh", "bark_clucky_cluck", "bark_clucky_shock",
-	"bark_foxy_laugh", "bark_foxy_purr", "bark_foxy_shock",
-	"bark_shiba_laugh", "bark_shiba_sigh", "bark_shiba_shock",
+	"bark_porky_laugh", "bark_porky_grunt", "bark_porky_shock", "bark_porky_sigh",
+	"bark_clucky_laugh", "bark_clucky_cluck", "bark_clucky_shock", "bark_clucky_sigh",
+	"bark_foxy_laugh", "bark_foxy_purr", "bark_foxy_shock", "bark_foxy_sigh",
+	"bark_shiba_laugh", "bark_shiba_sigh", "bark_shiba_shock", "bark_shiba_grunt",
 	"prop_lighter", "prop_card_hide", "prop_glass_clink", "prop_revolver_check",
 ]
 
@@ -39,6 +39,7 @@ var _ambient_player: AudioStreamPlayer = null
 var _ambient_mode: String = "menu"
 var _ambient_gain_cur_db: float = -18.0
 var _ambient_pitch_cur: float = 1.0
+var _delayed_cues: Array[Dictionary] = []
 var _rng := RandomNumberGenerator.new()
 
 func _ready() -> void:
@@ -98,6 +99,15 @@ func _load_ogg_stream(res_path: String, looping: bool = false) -> AudioStream:
 	return stream
 
 func _process(dt: float) -> void:
+	if not _delayed_cues.is_empty():
+		var i := _delayed_cues.size() - 1
+		while i >= 0:
+			var cue: Dictionary = _delayed_cues[i]
+			cue["t"] = float(cue["t"]) - dt
+			if float(cue["t"]) <= 0.0:
+				_delayed_cues.remove_at(i)
+				play_char_bark(str(cue["cid"]), str(cue["kind"]), float(cue["vol"]))
+			i -= 1
 	if _ambient_player == null or _ambient_player.stream == null:
 		return
 	var audible := (not muted) and _master_volume > 0.001 and _sfx_volume > 0.001
@@ -205,37 +215,61 @@ func play_varied(key: String, vol_offset_db: float = 0.0, pitch_spread: float = 
 func get_char_bark_key(char_id: String, kind: String) -> String:
 	var cid := char_id.strip_edges().to_lower()
 	var k := kind.strip_edges().to_lower()
+	var is_sigh := k in ["sigh", "relief", "pass", "drink", "smoke"]
+	var is_angry := k in ["angry", "slam", "threat", "grunt"]
+	var is_shock := k in ["shock", "panic", "snipe", "bomb"]
 	match cid:
 		"don-porky":
 			if k == "laugh":
 				return "bark_porky_laugh"
-			if k == "shock" or k == "panic" or k == "snipe":
+			if is_shock:
 				return "bark_porky_shock"
+			if is_sigh:
+				return "bark_porky_sigh"
 			return "bark_porky_grunt"
 		"clucky":
 			if k == "laugh":
 				return "bark_clucky_laugh"
-			if k == "shock" or k == "panic" or k == "snipe":
+			if is_shock or is_angry:
 				return "bark_clucky_shock"
+			if is_sigh:
+				return "bark_clucky_sigh"
 			return "bark_clucky_cluck"
 		"madame-foxy":
 			if k == "laugh":
 				return "bark_foxy_laugh"
-			if k == "shock" or k == "panic" or k == "snipe":
+			if is_shock or is_angry:
 				return "bark_foxy_shock"
+			if is_sigh:
+				return "bark_foxy_sigh"
 			return "bark_foxy_purr"
 		"deadpan-shiba":
 			if k == "laugh":
 				return "bark_shiba_laugh"
-			if k == "shock" or k == "panic" or k == "snipe":
+			if is_shock:
 				return "bark_shiba_shock"
+			if is_angry or k in ["smug", "ready", "coin"]:
+				return "bark_shiba_grunt"
 			return "bark_shiba_sigh"
 		_:
 			return "emote_laugh" if k == "laugh" else "bark_porky_grunt"
 
 func play_char_bark(char_id: String, kind: String, vol_offset_db: float = -3.0) -> void:
 	var key := get_char_bark_key(char_id, kind)
-	play_varied(key, vol_offset_db, 0.03)
+	play_varied(key, vol_offset_db, 0.04)
+
+func play_char_bark_delayed(char_id: String, kind: String, delay_sec: float, vol_offset_db: float = -3.0) -> void:
+	if char_id.strip_edges().is_empty():
+		return
+	if delay_sec <= 0.01:
+		play_char_bark(char_id, kind, vol_offset_db)
+		return
+	_delayed_cues.append({
+		"cid": char_id,
+		"kind": kind,
+		"t": clampf(delay_sec, 0.01, 2.5),
+		"vol": vol_offset_db,
+	})
 
 func get_stream_keys() -> Array[String]:
 	var out: Array[String] = []
