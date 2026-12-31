@@ -35,18 +35,30 @@ export interface Storage {
   close(): void;
 }
 
-export function hashPassword(password: string): { salt: string; hash: string } {
+export async function hashPassword(
+  password: string,
+): Promise<{ salt: string; hash: string }> {
   const salt = crypto.randomBytes(16).toString("hex");
-  const hash = crypto.scryptSync(password, salt, 64).toString("hex");
-  return { salt, hash };
+  const derived = await new Promise<Buffer>((resolve, reject) => {
+    crypto.scrypt(password, salt, 64, (err, key) => {
+      if (err) reject(err);
+      else resolve(key);
+    });
+  });
+  return { salt, hash: derived.toString("hex") };
 }
 
-export function verifyPassword(
+export async function verifyPassword(
   password: string,
   salt: string,
   expectedHash: string,
-): boolean {
-  const derived = crypto.scryptSync(password, salt, 64);
+): Promise<boolean> {
+  const derived = await new Promise<Buffer>((resolve, reject) => {
+    crypto.scrypt(password, salt, 64, (err, key) => {
+      if (err) reject(err);
+      else resolve(key);
+    });
+  });
   const expected = Buffer.from(expectedHash, "hex");
   if (derived.length !== expected.length) {
     return false;
@@ -147,7 +159,10 @@ class SqliteStorage implements Storage {
     this.db = new sqliteMod.DatabaseSync(dbPath);
     if (dbPath !== ":memory:") {
       this.db.exec("PRAGMA journal_mode = WAL;");
+      this.db.exec("PRAGMA synchronous = NORMAL;");
     }
+    this.db.exec("PRAGMA busy_timeout = 5000;");
+    this.db.exec("PRAGMA temp_store = MEMORY;");
     this.db.exec("PRAGMA foreign_keys = ON;");
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS users (

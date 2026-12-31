@@ -30,6 +30,7 @@ var sfx := SfxSynth.new()
 var net := NetManager.new()
 var voice := VoiceChat.new()
 var backend := BackendClient.new()
+var updater := AutoUpdater.new()
 var router := ScreenRouter.new()
 
 var fx_layer := CanvasLayer.new()
@@ -52,6 +53,7 @@ var pause_overlay := PauseOverlay.new()
 var guide_overlay := GuideOverlay.new()
 var settings_overlay := SettingsOverlay.new()
 var confirm_dialog := ConfirmDialog.new()
+var update_dialog := UpdateDialog.new()
 var toast_stack := ToastStack.new()
 
 var user_cfg: Dictionary = {}
@@ -133,6 +135,7 @@ var _ptt_held := false
 var _last_phase := ""
 
 func _ready() -> void:
+	AutoUpdater.load_pending_patch()
 	user_cfg = UserSettings.load_settings()
 	session_cfg = SessionStore.load_session()
 	var pref_cid: String = str(session_cfg.get("preferred_char_id", SessionStore.DEFAULT_CHAR_ID))
@@ -145,6 +148,7 @@ func _ready() -> void:
 	add_child(net)
 	add_child(voice)
 	add_child(backend)
+	add_child(updater)
 	add_child(router)
 	voice.bind_network(net)
 	_setup_ui_layers()
@@ -210,6 +214,7 @@ func _setup_ui_layers() -> void:
 	modal_layer.add_child(guide_overlay)
 	modal_layer.add_child(settings_overlay)
 	modal_layer.add_child(confirm_dialog)
+	modal_layer.add_child(update_dialog)
 
 	toast_layer.add_child(toast_stack)
 
@@ -228,6 +233,7 @@ func _connect_ui_signals() -> void:
 	title_screen.guide_requested.connect(func() -> void: _set_guide_visible(not show_rules))
 	title_screen.settings_requested.connect(_open_settings_overlay)
 	title_screen.logout_requested.connect(_request_logout_confirm)
+	title_screen.update_requested.connect(_open_update_dialog)
 	title_screen.quit_requested.connect(func() -> void: get_tree().quit())
 	title_screen.character_selected.connect(_on_home_character_selected)
 	title_screen.ui_sfx.connect(_on_ui_sfx)
@@ -329,6 +335,29 @@ func _connect_ui_signals() -> void:
 	confirm_dialog.confirmed.connect(_on_confirm_dialog_confirmed)
 	confirm_dialog.cancelled.connect(_on_confirm_dialog_cancelled)
 	confirm_dialog.ui_sfx.connect(_on_ui_sfx)
+
+	update_dialog.check_again_requested.connect(_trigger_manual_update_check)
+	update_dialog.start_patch_requested.connect(func() -> void: updater.start_patch_download())
+	update_dialog.cancel_download_requested.connect(func() -> void: updater.cancel_download())
+	update_dialog.open_download_requested.connect(func() -> void:
+		if not updater.open_full_download():
+			toast_stack.push_toast("无法打开浏览器下载链接", "warn", 2.8)
+	)
+	update_dialog.restart_requested.connect(func() -> void: updater.restart_to_apply_update())
+	update_dialog.closed.connect(func() -> void: _update_mouse_capture())
+	update_dialog.ui_sfx.connect(_on_ui_sfx)
+
+	updater.check_finished.connect(_on_update_check_finished)
+	updater.download_started.connect(func(ver: String, total: int) -> void:
+		update_dialog.set_downloading(ver, total)
+	)
+	updater.download_progress.connect(func(dl: int, total: int, ratio: float) -> void:
+		update_dialog.set_download_progress(dl, total, ratio)
+	)
+	updater.download_finished.connect(func(ok: bool, msg: String) -> void:
+		update_dialog.set_download_finished(ok, msg)
+		toast_stack.push_toast(msg, "safe" if ok else "warn", 3.5)
+	)
 
 	rent_overlay.advance_requested.connect(_do_advance_rent)
 
@@ -487,6 +516,9 @@ func _boot_session_and_health() -> void:
 	else:
 		_server_online = false
 		login_screen.set_server_status(false, "服务离线")
+
+	# Non-blocking background update check (zero-CDN /updates/manifest.json on game server)
+	updater.check_for_updates(backend.server_url)
 
 	var saved_token: String = str(session_cfg.get("access_token", "")).strip_edges()
 	var saved_remember: bool = bool(session_cfg.get("remember_me", true))
@@ -762,7 +794,35 @@ func _pid_str_to_int(pid: String) -> int:
 	return -1
 
 func _is_any_modal_open() -> bool:
-	return is_paused or show_rules or show_settings or confirm_dialog.is_open() or lan_fallback_dialog.is_open()
+	return is_paused or show_rules or show_settings or confirm_dialog.is_open() or lan_fallback_dialog.is_open() or update_dialog.is_open()
+
+func _open_update_dialog() -> void:
+	update_dialog.open_dialog(true)
+	var last := updater.get_last_result()
+	if last.is_empty():
+		_trigger_manual_update_check()
+	else:
+		update_dialog.apply_check_result(last)
+	_update_mouse_capture()
+
+func _trigger_manual_update_check() -> void:
+	update_dialog.set_checking()
+	updater.check_for_updates(backend.server_url)
+
+func _on_update_check_finished(res: Dictionary) -> void:
+	var has_upd := bool(res.get("has_update", false))
+	var latest := str(res.get("latest_version", ""))
+	var mandatory := bool(res.get("mandatory", false))
+	title_screen.set_update_badge(has_upd, latest, mandatory)
+	if update_dialog.is_open():
+		update_dialog.apply_check_result(res)
+	elif has_upd:
+		if mandatory and _is_in_home():
+			update_dialog.apply_check_result(res)
+			update_dialog.open_dialog(true)
+			_update_mouse_capture()
+		elif not _is_in_login():
+			toast_stack.push_toast("发现酒馆新版本 v%s，可在主界面左下角一键更新" % latest, "info", 4.0)
 
 func _count_other_human_peers() -> int:
 	if not net.is_online():
@@ -2424,8 +2484,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			get_viewport().gui_release_focus()
 		return
 
-	# Topmost modals (ConfirmDialog / SettingsOverlay / LanFallbackDialog) suppress background shortcuts
-	if confirm_dialog.is_open() or show_settings:
+	# Topmost modals (ConfirmDialog / SettingsOverlay / UpdateDialog / LanFallbackDialog) suppress background shortcuts
+	if confirm_dialog.is_open() or show_settings or update_dialog.is_open():
 		return
 	if lan_fallback_dialog.is_open():
 		if k == KEY_ESCAPE:

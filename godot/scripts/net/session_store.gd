@@ -7,7 +7,7 @@ extends RefCounted
 
 const DEFAULT_PATH := "user://session.cfg"
 const SECTION_NAME := "session"
-const DEFAULT_SERVER_URL := "https://8080-agrmmk4qir5i77457h5xszdgwi.instabox.tech"
+const DEFAULT_SERVER_URL := "https://ziyuanzhan.xyz"
 const DEFAULT_CHAR_ID := "deadpan-shiba"
 
 const DEFAULTS := {
@@ -38,9 +38,10 @@ static func load_session(path: String = DEFAULT_PATH) -> Dictionary:
 				merged[key] = cf.get_value(SECTION_NAME, key, DEFAULTS[key])
 	if target_path == DEFAULT_PATH:
 		var env_url: String = OS.get_environment("CROOKS_SERVER_URL").strip_edges()
+		var cur_saved_url: String = str(merged.get("server_url", "")).strip_edges().to_lower()
 		if not env_url.is_empty():
 			merged["server_url"] = env_url
-		elif str(merged.get("server_url", "")).strip_edges().begins_with("http://127.0.0.1"):
+		elif cur_saved_url.begins_with("http://127.0.0.1") or cur_saved_url.contains(".instabox.tech"):
 			merged["server_url"] = DEFAULT_SERVER_URL
 	return sanitize(merged)
 

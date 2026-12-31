@@ -1,0 +1,18 @@
+{
+  "version": "0.2.0",
+  "min_required_version": "0.2.0",
+  "engine_compat": "4.7",
+  "release_date": "2026-12-31",
+  "notes": "初始正式公测版：\n1. 支持 4 人实时联机与 3D 空间语音开麦\n2. 新增自动更新检测与热补丁机制\n3. 优化高并发房间稳定性",
+  "patch": null,
+  "downloads": {
+    "windows": {
+      "url": "https://github.com/xyzxiaoma/crooks-bar/releases/download/v0.2.0/CrooksBar-Windows.zip",
+      "fallback_urls": []
+    },
+    "macos": {
+      "url": "https://github.com/xyzxiaoma/crooks-bar/releases/download/v0.2.0/CrooksBar-macOS.zip",
+      "fallback_urls": []
+    }
+  }
+}

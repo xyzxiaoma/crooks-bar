@@ -1,10 +1,17 @@
+import fs from "node:fs";
+import path from "node:path";
 import cors from "@fastify/cors";
 import Fastify, {
   type FastifyInstance,
   type FastifyReply,
   type FastifyRequest,
 } from "fastify";
-import { RoomManager, type RoomManagerOptions } from "./rooms.js";
+import { InMemoryRateLimiter, type RateLimitRule } from "./rate_limit.js";
+import {
+  RoomCapacityError,
+  RoomManager,
+  type RoomManagerOptions,
+} from "./rooms.js";
 import {
   UsernameTakenError,
   createStorage,
@@ -31,12 +38,25 @@ import { WsRelay, type WsRelayOptions } from "./ws_relay.js";
 
 const USERNAME_RE = /^[a-zA-Z0-9_]+$/;
 const CHAR_ID_RE = /^[a-zA-Z0-9_-]+$/;
+const SAFE_UPDATE_FILE_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
+
+export interface RateLimitOptions {
+  enabled?: boolean;
+  windowMs?: number;
+  authMax?: number;
+  roomCreateMax?: number;
+  apiMax?: number;
+}
 
 export interface BuildAppOptions {
   logger?: boolean | { level: string };
+  trustProxy?: boolean;
   storage?: StorageOptions;
   rooms?: RoomManagerOptions;
   ws?: WsRelayOptions;
+  rateLimit?: RateLimitOptions;
+  updatesDir?: string;
+  sessionPruneIntervalMs?: number;
 }
 
 export interface ServerBundle {
@@ -79,8 +99,12 @@ function asObjectBody(body: unknown): Record<string, unknown> {
 export async function buildApp(
   options: BuildAppOptions = {},
 ): Promise<ServerBundle> {
+  const startedAtMs = Date.now();
+  const trustProxy = options.trustProxy ?? true;
   const app = Fastify({
     logger: options.logger ?? false,
+    trustProxy,
+    bodyLimit: 64 * 1024,
   });
 
   await app.register(cors, {
@@ -91,7 +115,63 @@ export async function buildApp(
 
   const storage = createStorage(options.storage);
   const roomManager = new RoomManager(options.rooms);
-  const wsRelay = new WsRelay(app.server, roomManager, options.ws);
+  const wsRelay = new WsRelay(app.server, roomManager, {
+    trustProxy,
+    ...options.ws,
+  });
+
+  const rlWindowMs = options.rateLimit?.windowMs ?? 60_000;
+  const rateLimiter = new InMemoryRateLimiter({
+    enabled: options.rateLimit?.enabled ?? true,
+  });
+  const authRateRule: RateLimitRule = {
+    windowMs: rlWindowMs,
+    max: options.rateLimit?.authMax ?? 25,
+  };
+  const roomCreateRateRule: RateLimitRule = {
+    windowMs: rlWindowMs,
+    max: options.rateLimit?.roomCreateMax ?? 20,
+  };
+  const apiRateRule: RateLimitRule = {
+    windowMs: rlWindowMs,
+    max: options.rateLimit?.apiMax ?? 240,
+  };
+
+  function enforceRateLimit(
+    req: FastifyRequest,
+    reply: FastifyReply,
+    bucket: string,
+    rule: RateLimitRule,
+  ): boolean {
+    const check = rateLimiter.consume(bucket, req.ip || "unknown", rule);
+    if (!check.allowed) {
+      reply.header("Retry-After", String(check.retryAfterSec));
+      sendError(reply, 429, "RATE_LIMITED", "操作过于频繁，请稍后再试");
+      return false;
+    }
+    return true;
+  }
+
+  const sessionPruneIntervalMs = options.sessionPruneIntervalMs ?? 15 * 60_000;
+  let sessionPruneTimer: ReturnType<typeof setInterval> | null = null;
+  if (sessionPruneIntervalMs > 0) {
+    sessionPruneTimer = setInterval(() => {
+      try {
+        storage.pruneExpiredSessions(new Date().toISOString());
+      } catch (err) {
+        app.log.warn(err, "Failed to prune expired sessions");
+      }
+    }, sessionPruneIntervalMs);
+    sessionPruneTimer.unref();
+  }
+
+  app.addHook("preHandler", async (req, reply) => {
+    if (req.url.startsWith("/api/")) {
+      if (!enforceRateLimit(req, reply, "api", apiRateRule)) {
+        return reply;
+      }
+    }
+  });
 
   // Allow empty JSON bodies on POST/DELETE endpoints (common with HTTP clients like Godot HTTPRequest).
   app.removeContentTypeParser("application/json");
@@ -181,11 +261,69 @@ export async function buildApp(
       version: SERVER_VERSION,
       online_users: stats.online_users,
       active_rooms: stats.active_rooms,
+      max_rooms: roomManager.getMaxRooms(),
+      ws_connections: wsRelay.getActiveConnections(),
+      uptime_sec: Math.floor((Date.now() - startedAtMs) / 1000),
     };
+  });
+
+  // 1b. Zero-CDN static update distribution (/updates/manifest.json & .pck patches)
+  const resolvedUpdatesDir = options.updatesDir
+    ? path.resolve(options.updatesDir)
+    : null;
+
+  app.get("/updates/:filename", async (req, reply) => {
+    if (!resolvedUpdatesDir) {
+      return sendError(reply, 404, "NOT_FOUND", "当前服务器未启用更新分发目录");
+    }
+    const params = req.params as { filename?: string };
+    const filename = params.filename ?? "";
+    if (!SAFE_UPDATE_FILE_RE.test(filename) || filename.includes("..")) {
+      return sendError(reply, 400, "INVALID_FILENAME", "无效的更新文件名");
+    }
+
+    const fullPath = path.resolve(resolvedUpdatesDir, filename);
+    if (
+      fullPath !== resolvedUpdatesDir &&
+      !fullPath.startsWith(`${resolvedUpdatesDir}${path.sep}`)
+    ) {
+      return sendError(reply, 400, "INVALID_FILENAME", "无效的更新文件名");
+    }
+
+    let stat: fs.Stats;
+    try {
+      stat = await fs.promises.stat(fullPath);
+    } catch {
+      return sendError(reply, 404, "UPDATE_NOT_FOUND", "未找到对应的更新文件");
+    }
+    if (!stat.isFile()) {
+      return sendError(reply, 404, "UPDATE_NOT_FOUND", "未找到对应的更新文件");
+    }
+
+    const ext = path.extname(filename).toLowerCase();
+    const contentType =
+      ext === ".json"
+        ? "application/json; charset=utf-8"
+        : ext === ".txt"
+          ? "text/plain; charset=utf-8"
+          : "application/octet-stream";
+
+    const cacheControl =
+      filename === "manifest.json"
+        ? "no-cache, must-revalidate"
+        : "public, max-age=31536000, immutable";
+
+    reply.header("Content-Type", contentType);
+    reply.header("Content-Length", String(stat.size));
+    reply.header("Cache-Control", cacheControl);
+    return reply.send(fs.createReadStream(fullPath));
   });
 
   // 2. Register
   app.post("/api/auth/register", async (req, reply) => {
+    if (!enforceRateLimit(req, reply, "auth", authRateRule)) {
+      return reply;
+    }
     const body = asObjectBody(req.body);
     const rawUsername = body.username;
     const rawPassword = body.password;
@@ -246,7 +384,7 @@ export async function buildApp(
     }
 
     const nowIso = new Date().toISOString();
-    const { salt, hash } = hashPassword(rawPassword);
+    const { salt, hash } = await hashPassword(rawPassword);
     const newUser: StoredUser = {
       id: generateUserId(),
       username,
@@ -279,6 +417,9 @@ export async function buildApp(
 
   // 3. Login
   app.post("/api/auth/login", async (req, reply) => {
+    if (!enforceRateLimit(req, reply, "auth", authRateRule)) {
+      return reply;
+    }
     const body = asObjectBody(req.body);
     const rawUsername = body.username;
     const rawPassword = body.password;
@@ -295,7 +436,11 @@ export async function buildApp(
     const storedUser = storage.getUserByUsernameLower(usernameLower);
     if (
       !storedUser ||
-      !verifyPassword(rawPassword, storedUser.password_salt, storedUser.password_hash)
+      !(await verifyPassword(
+        rawPassword,
+        storedUser.password_salt,
+        storedUser.password_hash,
+      ))
     ) {
       return sendError(reply, 401, "INVALID_CREDENTIALS", "账号或密码错误");
     }
@@ -386,6 +531,9 @@ export async function buildApp(
 
   // 7. Create room
   app.post("/api/rooms", async (req, reply) => {
+    if (!enforceRateLimit(req, reply, "room_create", roomCreateRateRule)) {
+      return reply;
+    }
     const auth = authenticate(req, reply);
     if (!auth) return reply;
 
@@ -419,21 +567,28 @@ export async function buildApp(
         ? (body.rules as Record<string, unknown>)
         : undefined;
 
-    const result = roomManager.createRoom(auth.user, {
-      name: typeof body.name === "string" ? body.name : undefined,
-      is_public: typeof body.is_public === "boolean" ? body.is_public : true,
-      password: typeof body.password === "string" ? body.password : "",
-      preset,
-      rules,
-      host_char_id:
-        typeof body.host_char_id === "string" ? body.host_char_id : undefined,
-      protocol_version:
-        typeof body.protocol_version === "string"
-          ? body.protocol_version
-          : undefined,
-    });
+    try {
+      const result = roomManager.createRoom(auth.user, {
+        name: typeof body.name === "string" ? body.name : undefined,
+        is_public: typeof body.is_public === "boolean" ? body.is_public : true,
+        password: typeof body.password === "string" ? body.password : "",
+        preset,
+        rules,
+        host_char_id:
+          typeof body.host_char_id === "string" ? body.host_char_id : undefined,
+        protocol_version:
+          typeof body.protocol_version === "string"
+            ? body.protocol_version
+            : undefined,
+      });
 
-    return reply.code(201).send(result);
+      return reply.code(201).send(result);
+    } catch (err: unknown) {
+      if (err instanceof RoomCapacityError) {
+        return sendError(reply, err.statusCode, err.code, err.message);
+      }
+      throw err;
+    }
   });
 
   // 8. List public rooms
@@ -515,6 +670,11 @@ export async function buildApp(
   });
 
   app.addHook("onClose", async () => {
+    if (sessionPruneTimer) {
+      clearInterval(sessionPruneTimer);
+      sessionPruneTimer = null;
+    }
+    rateLimiter.close();
     wsRelay.close();
     roomManager.close();
     storage.close();

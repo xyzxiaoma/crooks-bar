@@ -23,6 +23,10 @@ const LOOK_MAX_BUFFERED_BYTES = 2048;
 export interface WsRelayOptions {
   heartbeatTimeoutMs?: number;
   heartbeatSweepMs?: number;
+  maxConnections?: number;
+  maxConnectionsPerIp?: number;
+  maxTextMessagesPerSec?: number;
+  trustProxy?: boolean;
 }
 
 function rawDataToBuffer(data: RawData): Buffer {
@@ -53,6 +57,16 @@ export class WsRelay {
   private readonly wss: WebSocketServer;
   private readonly roomManager: RoomManager;
   private readonly heartbeatTimeoutMs: number;
+  private readonly maxConnections: number;
+  private readonly maxConnectionsPerIp: number;
+  private readonly maxTextMessagesPerSec: number;
+  private readonly trustProxy: boolean;
+  private readonly connectionsByIp = new Map<string, number>();
+  private readonly textRateByWs = new WeakMap<
+    WebSocket,
+    { windowStartMs: number; count: number }
+  >();
+  private activeConnections = 0;
   private sweepTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(
@@ -62,6 +76,10 @@ export class WsRelay {
   ) {
     this.roomManager = roomManager;
     this.heartbeatTimeoutMs = options.heartbeatTimeoutMs ?? 30_000;
+    this.maxConnections = options.maxConnections ?? 1000;
+    this.maxConnectionsPerIp = options.maxConnectionsPerIp ?? 24;
+    this.maxTextMessagesPerSec = options.maxTextMessagesPerSec ?? 60;
+    this.trustProxy = options.trustProxy ?? true;
     const heartbeatSweepMs = options.heartbeatSweepMs ?? 10_000;
 
     this.wss = new WebSocketServer({
@@ -78,6 +96,40 @@ export class WsRelay {
         this.sweepDeadConnections();
       }, heartbeatSweepMs);
       this.sweepTimer.unref();
+    }
+  }
+
+  getActiveConnections(): number {
+    return this.activeConnections;
+  }
+
+  private extractClientIp(req: IncomingMessage): string {
+    if (this.trustProxy) {
+      const xff = req.headers["x-forwarded-for"];
+      if (typeof xff === "string" && xff.trim().length > 0) {
+        const first = xff.split(",")[0]?.trim();
+        if (first) return first;
+      }
+      const xri = req.headers["x-real-ip"];
+      if (typeof xri === "string" && xri.trim().length > 0) {
+        return xri.trim();
+      }
+    }
+    return req.socket.remoteAddress ?? "unknown";
+  }
+
+  private incrementIpCount(ip: string): void {
+    this.activeConnections += 1;
+    this.connectionsByIp.set(ip, (this.connectionsByIp.get(ip) ?? 0) + 1);
+  }
+
+  private decrementIpCount(ip: string): void {
+    this.activeConnections = Math.max(0, this.activeConnections - 1);
+    const cur = this.connectionsByIp.get(ip) ?? 0;
+    if (cur <= 1) {
+      this.connectionsByIp.delete(ip);
+    } else {
+      this.connectionsByIp.set(ip, cur - 1);
     }
   }
 
@@ -108,6 +160,22 @@ export class WsRelay {
       return;
     }
 
+    const clientIp = this.extractClientIp(req);
+    if (
+      this.maxConnections > 0 &&
+      this.activeConnections >= this.maxConnections
+    ) {
+      this.rejectUpgrade(socket, "503 Service Unavailable");
+      return;
+    }
+    if (
+      this.maxConnectionsPerIp > 0 &&
+      (this.connectionsByIp.get(clientIp) ?? 0) >= this.maxConnectionsPerIp
+    ) {
+      this.rejectUpgrade(socket, "429 Too Many Requests");
+      return;
+    }
+
     const auth = this.roomManager.consumeWsTicket(rawCode, token);
     if (!auth) {
       this.rejectUpgrade(socket, "401 Unauthorized");
@@ -115,16 +183,26 @@ export class WsRelay {
     }
 
     this.wss.handleUpgrade(req, socket, head, (ws) => {
-      this.attachPeer(auth.room, ws, {
-        user_id: auth.ticket.user_id,
-        nickname: auth.ticket.nickname,
-        tag: auth.ticket.tag,
-        role: auth.ticket.role,
-      });
+      this.attachPeer(
+        auth.room,
+        ws,
+        {
+          user_id: auth.ticket.user_id,
+          nickname: auth.ticket.nickname,
+          tag: auth.ticket.tag,
+          role: auth.ticket.role,
+        },
+        clientIp,
+      );
     });
   }
 
-  private attachPeer(room: RoomRecord, ws: WebSocket, info: PeerInfo): void {
+  private attachPeer(
+    room: RoomRecord,
+    ws: WebSocket,
+    info: PeerInfo,
+    clientIp: string,
+  ): void {
     // Supersede an existing connection for the same user in this room if present.
     const previous = room.peers.get(info.user_id);
     if (previous) {
@@ -136,6 +214,7 @@ export class WsRelay {
       }
     }
 
+    this.incrementIpCount(clientIp);
     const nowMs = Date.now();
     const peer: ConnectedPeer = {
       ...info,
@@ -190,11 +269,19 @@ export class WsRelay {
     });
 
     ws.on("message", (rawData, isBinary) => {
-      peer.last_seen_ms = Date.now();
-      room.last_activity_ms = Date.now();
+      const msgNow = Date.now();
+      peer.last_seen_ms = msgNow;
+      room.last_activity_ms = msgNow;
       if (isBinary) {
         this.handleBinaryFrame(room, peer, rawDataToBuffer(rawData));
       } else {
+        if (!this.allowTextFrame(ws, msgNow)) {
+          sendJson(peer.ws, {
+            t: "sys.error",
+            p: { error: "RATE_LIMITED", message: "发送消息过于频繁，请稍后再试" },
+          });
+          return;
+        }
         this.handleTextFrame(room, peer, rawDataToBuffer(rawData).toString("utf8"));
       }
     });
@@ -203,11 +290,23 @@ export class WsRelay {
     const onDisconnect = () => {
       if (cleaned) return;
       cleaned = true;
+      this.decrementIpCount(clientIp);
       this.handleDisconnect(room, peer);
     };
 
     ws.on("close", onDisconnect);
     ws.on("error", onDisconnect);
+  }
+
+  private allowTextFrame(ws: WebSocket, nowMs: number): boolean {
+    if (this.maxTextMessagesPerSec <= 0) return true;
+    const entry = this.textRateByWs.get(ws);
+    if (!entry || nowMs - entry.windowStartMs >= 1000) {
+      this.textRateByWs.set(ws, { windowStartMs: nowMs, count: 1 });
+      return true;
+    }
+    entry.count += 1;
+    return entry.count <= this.maxTextMessagesPerSec;
   }
 
   private handleTextFrame(
@@ -457,13 +556,24 @@ export class WsRelay {
 
   private sweepDeadConnections(): void {
     const now = Date.now();
+    const pingThresholdMs = Math.max(5_000, Math.floor(this.heartbeatTimeoutMs * 0.5));
     for (const room of this.roomManager.allRooms()) {
       for (const peer of room.peers.values()) {
-        if (now - peer.last_seen_ms > this.heartbeatTimeoutMs) {
+        const idleMs = now - peer.last_seen_ms;
+        if (idleMs > this.heartbeatTimeoutMs) {
           try {
             peer.ws.terminate();
           } catch {
             // Ignore terminate errors.
+          }
+        } else if (
+          idleMs >= pingThresholdMs &&
+          peer.ws.readyState === WebSocket.OPEN
+        ) {
+          try {
+            peer.ws.ping();
+          } catch {
+            // Ignore ping errors on closing sockets.
           }
         }
       }
@@ -475,6 +585,12 @@ export class WsRelay {
       clearInterval(this.sweepTimer);
       this.sweepTimer = null;
     }
+    const activeCodes = Array.from(this.roomManager.allRooms()).map(
+      (r) => r.code,
+    );
+    for (const code of activeCodes) {
+      this.closeRoom(code, "服务器正在维护重启，请稍后重新进入");
+    }
     for (const client of this.wss.clients) {
       try {
         client.terminate();
@@ -482,6 +598,8 @@ export class WsRelay {
         // Ignore terminate errors.
       }
     }
+    this.connectionsByIp.clear();
+    this.activeConnections = 0;
     this.wss.close();
   }
 }

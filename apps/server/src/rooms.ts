@@ -58,16 +58,40 @@ export type JoinRoomResult =
 export interface RoomManagerOptions {
   staleRoomMs?: number;
   pruneIntervalMs?: number;
+  maxRooms?: number;
+  maxHostedRoomsPerUser?: number;
+  wsTicketTtlMs?: number;
+}
+
+export class RoomCapacityError extends Error {
+  readonly code: "SERVER_FULL" | "TOO_MANY_ROOMS";
+  readonly statusCode: number;
+  constructor(
+    code: "SERVER_FULL" | "TOO_MANY_ROOMS",
+    statusCode: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "RoomCapacityError";
+    this.code = code;
+    this.statusCode = statusCode;
+  }
 }
 
 export class RoomManager {
   private readonly rooms = new Map<string, RoomRecord>();
   private readonly recentAuthUsers = new Map<string, number>();
   private readonly staleRoomMs: number;
+  private readonly maxRooms: number;
+  private readonly maxHostedRoomsPerUser: number;
+  private readonly wsTicketTtlMs: number;
   private pruneTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(options: RoomManagerOptions = {}) {
     this.staleRoomMs = options.staleRoomMs ?? 30_000;
+    this.maxRooms = options.maxRooms ?? 200;
+    this.maxHostedRoomsPerUser = options.maxHostedRoomsPerUser ?? 2;
+    this.wsTicketTtlMs = options.wsTicketTtlMs ?? 60_000;
     const pruneIntervalMs = options.pruneIntervalMs ?? 10_000;
     if (pruneIntervalMs > 0) {
       this.pruneTimer = setInterval(() => {
@@ -75,6 +99,10 @@ export class RoomManager {
       }, pruneIntervalMs);
       this.pruneTimer.unref();
     }
+  }
+
+  getMaxRooms(): number {
+    return this.maxRooms;
   }
 
   markUserActive(userId: string): void {
@@ -152,6 +180,43 @@ export class RoomManager {
 
   createRoom(host: PublicUser, opts: CreateRoomInput = {}): RoomTicketResponse {
     const nowMs = Date.now();
+    // Reclaim any stale rooms before enforcing capacity caps.
+    if (this.rooms.size >= this.maxRooms) {
+      this.pruneStaleRooms(nowMs);
+    }
+    if (this.maxRooms > 0 && this.rooms.size >= this.maxRooms) {
+      throw new RoomCapacityError(
+        "SERVER_FULL",
+        503,
+        "当前酒馆已满座，请稍后再试",
+      );
+    }
+
+    if (this.maxHostedRoomsPerUser > 0) {
+      let hostedCount = 0;
+      for (const existing of this.rooms.values()) {
+        if (existing.host_user_id === host.id) {
+          hostedCount += 1;
+        }
+      }
+      if (hostedCount >= this.maxHostedRoomsPerUser) {
+        this.pruneStaleRooms(nowMs);
+        hostedCount = 0;
+        for (const existing of this.rooms.values()) {
+          if (existing.host_user_id === host.id) {
+            hostedCount += 1;
+          }
+        }
+      }
+      if (hostedCount >= this.maxHostedRoomsPerUser) {
+        throw new RoomCapacityError(
+          "TOO_MANY_ROOMS",
+          429,
+          "你创建的房间已达上限，请先关闭旧房间",
+        );
+      }
+    }
+
     const nowIso = new Date(nowMs).toISOString();
     const code = this.generateUniqueRoomCode();
     const trimmedName = typeof opts.name === "string" ? opts.name.trim() : "";
@@ -391,6 +456,7 @@ export class RoomManager {
   consumeWsTicket(
     rawCode: string,
     token: string,
+    nowMs = Date.now(),
   ): { room: RoomRecord; ticket: RoomWsTicket } | null {
     const code = normalizeRoomCode(rawCode);
     const room = this.rooms.get(code);
@@ -400,6 +466,12 @@ export class RoomManager {
       return null;
     }
     room.ws_tokens.delete(token);
+    if (
+      this.wsTicketTtlMs > 0 &&
+      nowMs - ticket.created_at_ms > this.wsTicketTtlMs
+    ) {
+      return null;
+    }
     return { room, ticket };
   }
 
@@ -475,6 +547,14 @@ export class RoomManager {
       if (neverConnectedExpired || emptyExpired) {
         this.rooms.delete(code);
         pruned.push(code);
+        continue;
+      }
+      if (this.wsTicketTtlMs > 0 && room.ws_tokens.size > 0) {
+        for (const [tok, ticket] of room.ws_tokens.entries()) {
+          if (nowMs - ticket.created_at_ms > this.wsTicketTtlMs) {
+            room.ws_tokens.delete(tok);
+          }
+        }
       }
     }
     return pruned;

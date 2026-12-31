@@ -18,14 +18,15 @@ ENV NODE_ENV=production
 ENV HOST=0.0.0.0
 ENV PORT=8080
 ENV DB_PATH=/data/crooks-bar.sqlite
+ENV UPDATES_DIR=/updates
 
 COPY package.json ./
-RUN npm install --omit=dev && mkdir -p /data
+RUN npm install --omit=dev && mkdir -p /data /updates
 
 COPY --from=builder /app/dist ./dist
 
 EXPOSE 8080
-VOLUME ["/data"]
+VOLUME ["/data", "/updates"]
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
   CMD wget -qO- http://127.0.0.1:8080/healthz || exit 1

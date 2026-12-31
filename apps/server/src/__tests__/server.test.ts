@@ -197,12 +197,16 @@ describe("Crook's Bar Multiplayer Server", () => {
     await startServer();
     const res = await fetch(`${baseUrl}/healthz`);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({
+    const body = await readJson<Record<string, unknown>>(res);
+    expect(body).toMatchObject({
       ok: true,
       version: "0.2.0",
       online_users: 0,
       active_rooms: 0,
+      max_rooms: 200,
+      ws_connections: 0,
     });
+    expect(typeof body.uptime_sec).toBe("number");
   });
 
   it("handles full auth lifecycle: register, validation, duplicate, login, me, patch, logout", async () => {
@@ -980,6 +984,152 @@ describe("Crook's Bar Multiplayer Server", () => {
       }
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("enforces auth rate limits, room capacity caps, per-user room limits, and WS caps", async () => {
+    await startServer({
+      rateLimit: { enabled: true, windowMs: 60_000, authMax: 3, roomCreateMax: 10, apiMax: 100 },
+      rooms: { maxRooms: 2, maxHostedRoomsPerUser: 1, wsTicketTtlMs: 50 },
+      ws: { maxConnections: 2, maxConnectionsPerIp: 2 },
+    });
+
+    const u1 = await registerUser("cap_user_1");
+    const u2 = await registerUser("cap_user_2");
+    const u3 = await registerUser("cap_user_3");
+
+    // 4th auth call from same IP hits 429 RATE_LIMITED
+    const rlRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "cap_user_1", password: "secret123" }),
+    });
+    expect(rlRes.status).toBe(429);
+    expect(rlRes.headers.get("retry-after")).toBeTruthy();
+    const rlBody = await readJson<ApiErrorBody>(rlRes);
+    expect(rlBody.error).toBe("RATE_LIMITED");
+
+    // User 1 creates room #1 -> OK; creating room #2 -> 429 TOO_MANY_ROOMS
+    const r1Res = await fetch(`${baseUrl}/api/rooms`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${u1.token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ name: "Room One" }),
+    });
+    expect(r1Res.status).toBe(201);
+    const r1 = await readJson<{ room: RoomSummary; ws_url: string }>(r1Res);
+
+    const r1Dup = await fetch(`${baseUrl}/api/rooms`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${u1.token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ name: "Room One Dup" }),
+    });
+    expect(r1Dup.status).toBe(429);
+    expect((await readJson<ApiErrorBody>(r1Dup)).error).toBe("TOO_MANY_ROOMS");
+
+    // User 2 creates room #2 -> OK; User 3 hits global maxRooms=2 -> 503 SERVER_FULL
+    const r2Res = await fetch(`${baseUrl}/api/rooms`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${u2.token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ name: "Room Two" }),
+    });
+    expect(r2Res.status).toBe(201);
+    const r2 = await readJson<{ room: RoomSummary; ws_url: string }>(r2Res);
+
+    const r3Res = await fetch(`${baseUrl}/api/rooms`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${u3.token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ name: "Room Three" }),
+    });
+    expect(r3Res.status).toBe(503);
+    expect((await readJson<ApiErrorBody>(r3Res)).error).toBe("SERVER_FULL");
+
+    // Connect 2 WS peers (hits maxConnections=2), 3rd WS upgrade is rejected
+    const ws1 = await WsClientHelper.connect(`${wsBaseUrl}${r1.ws_url}`);
+    await ws1.nextJson();
+    const ws2 = await WsClientHelper.connect(`${wsBaseUrl}${r2.ws_url}`);
+    await ws2.nextJson();
+
+    const join3 = await readJson<{ ws_url: string }>(
+      await fetch(`${baseUrl}/api/rooms/${r1.room.code}/join`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${u3.token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({}),
+      }),
+    );
+    await expect(
+      WsClientHelper.connect(`${wsBaseUrl}${join3.ws_url}`),
+    ).rejects.toThrow();
+
+    // Ticket TTL expiry check (wsTicketTtlMs = 50ms)
+    await ws2.close();
+    const joinExpired = await readJson<{ ws_url: string }>(
+      await fetch(`${baseUrl}/api/rooms/${r1.room.code}/join`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${u3.token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({}),
+      }),
+    );
+    await new Promise((r) => setTimeout(r, 80));
+    await expect(
+      WsClientHelper.connect(`${wsBaseUrl}${joinExpired.ws_url}`),
+    ).rejects.toThrow();
+
+    await ws1.close();
+  });
+
+  it("serves static /updates/* files safely with proper cache headers and blocks path traversal", async () => {
+    const tmpUpdates = fs.mkdtempSync(path.join(os.tmpdir(), "crooks-updates-"));
+    try {
+      fs.writeFileSync(
+        path.join(tmpUpdates, "manifest.json"),
+        JSON.stringify({ version: "0.2.1", notes: "修复联机稳定性" }),
+        "utf8",
+      );
+      fs.writeFileSync(
+        path.join(tmpUpdates, "patch-0.2.1.pck"),
+        Buffer.from("GDPC_FAKE_PATCH_BYTES"),
+      );
+
+      await startServer({ updatesDir: tmpUpdates });
+
+      const manifestRes = await fetch(`${baseUrl}/updates/manifest.json`);
+      expect(manifestRes.status).toBe(200);
+      expect(manifestRes.headers.get("cache-control")).toContain("no-cache");
+      expect(await readJson<{ version: string }>(manifestRes)).toEqual({
+        version: "0.2.1",
+        notes: "修复联机稳定性",
+      });
+
+      const patchRes = await fetch(`${baseUrl}/updates/patch-0.2.1.pck`);
+      expect(patchRes.status).toBe(200);
+      expect(patchRes.headers.get("cache-control")).toContain("immutable");
+      expect(await patchRes.text()).toBe("GDPC_FAKE_PATCH_BYTES");
+
+      const missingRes = await fetch(`${baseUrl}/updates/missing.pck`);
+      expect(missingRes.status).toBe(404);
+
+      const badRes = await fetch(`${baseUrl}/updates/..%2Fpackage.json`);
+      expect(badRes.status).toBe(400);
+    } finally {
+      fs.rmSync(tmpUpdates, { recursive: true, force: true });
     }
   });
 });

@@ -1,0 +1,22 @@
+{$DOMAIN::80} {
+	encode zstd gzip
+
+	# Serve zero-CDN game updates directly via Caddy (fast sendfile, zero Node overhead)
+	handle_path /updates/* {
+		root * /srv/updates
+		@manifest path /manifest.json
+		header @manifest Cache-Control "no-cache, must-revalidate"
+		@immutable not path /manifest.json
+		header @immutable Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+
+	# Reverse proxy REST API + WebSocket room relay to Node server
+	reverse_proxy server:8080 {
+		header_up X-Real-IP {remote_host}
+		transport http {
+			read_timeout 0
+			write_timeout 0
+		}
+	}
+}

@@ -17,11 +17,13 @@ signal guide_requested
 signal settings_requested
 signal quit_requested
 signal logout_requested
+signal update_requested
 signal character_selected(idx: int)
 signal ui_sfx(key: String)
 
 var _left_panel: VBoxContainer
 var _account_badge: AccountBadge
+var _version_btn: Button
 var _action_btns: Array[Button] = []
 var _menu_spacers: Dictionary = {}  # Button -> Control (for smooth slide-right focus micro-motion)
 
@@ -264,6 +266,25 @@ func _build_ui() -> void:
 	_qe_cap.visible = false
 	_qe_cap.set_meta("_cap_highlight", false)
 	add_child(_qe_cap)
+
+	# 5. Bottom-Left Subtle Version & Auto-Update Pill (never overlaps left menu or showcase card)
+	_version_btn = CrooksTheme.make_ghost_button(
+		"v%s · 检查更新" % AutoUpdater.get_current_version(),
+		12,
+		Vector2(168, 30),
+		CrooksTheme.ASH_MUTED
+	)
+	_version_btn.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	_version_btn.offset_left = 52.0
+	_version_btn.offset_top = -48.0
+	_version_btn.offset_right = 286.0
+	_version_btn.offset_bottom = -18.0
+	_version_btn.focus_mode = Control.FOCUS_NONE
+	_version_btn.pressed.connect(func() -> void:
+		ui_sfx.emit("click")
+		update_requested.emit()
+	)
+	add_child(_version_btn)
 
 	set_selected_character(_selected_idx, false)
 
@@ -569,6 +590,20 @@ func _wire_focus_neighbors() -> void:
 func set_user(user: Dictionary, online: bool = true) -> void:
 	if _account_badge != null:
 		_account_badge.set_user(user, online)
+
+func set_update_badge(has_update: bool, latest_version: String = "", mandatory: bool = false) -> void:
+	if _version_btn == null:
+		return
+	var cur := AutoUpdater.get_current_version()
+	if has_update and not latest_version.is_empty():
+		_version_btn.text = "发现新版 v%s · 点击更新" % latest_version
+		var col := CrooksTheme.BLOOD_DANGER if mandatory else CrooksTheme.BRASS_HOT
+		_version_btn.add_theme_color_override("font_color", col)
+		_version_btn.add_theme_color_override("font_hover_color", CrooksTheme.BRASS_HOT)
+	else:
+		_version_btn.text = "v%s · 检查更新" % cur
+		_version_btn.add_theme_color_override("font_color", CrooksTheme.ASH_MUTED)
+		_version_btn.add_theme_color_override("font_hover_color", CrooksTheme.BRASS_GOLD)
 
 func set_selected_character(idx: int, animate := true) -> void:
 	var prev_idx := _selected_idx
