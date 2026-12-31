@@ -2427,7 +2427,7 @@ func _tick_lineup_stage(dt: float) -> void:
 		var sway := (sin(elapsed * 0.17 * TAU + off) * 0.75 + sin(elapsed * 0.093 * TAU + off * 1.7) * 0.25) * idle_scale
 		var wshift := sin(elapsed * 0.115 * TAU + off * 0.8) * idle_scale
 
-		# Periodic per-character standing flourish state machine (keeps Main Menu & Room Stage genuinely alive!)
+		# Periodic per-character standing comedy performance state machine (3 hilarious acts each, lively cadence!)
 		var sb_name := str(lr.get("stand_beat", "none"))
 		var sb_t := float(lr.get("stand_beat_t", 0.0))
 		var sb_dur := maxf(0.5, float(lr.get("stand_beat_dur", 2.8)))
@@ -2436,35 +2436,51 @@ func _tick_lineup_stage(dt: float) -> void:
 		if react_t > 0.0:
 			sb_name = "none"
 			lr["stand_beat"] = "none"
-			lr["stand_beat_cd"] = randf_range(2.2, 3.6)
+			lr["stand_beat_cd"] = randf_range(0.65, 1.15) if is_home_hero else randf_range(2.0, 3.4)
 		elif sb_name != "none":
 			sb_t += dt
 			lr["stand_beat_t"] = sb_t
 			if sb_t >= sb_dur:
 				sb_name = "none"
 				lr["stand_beat"] = "none"
-				lr["stand_beat_cd"] = randf_range(2.2, 3.8) if is_home_hero else randf_range(3.0, 5.2)
+				lr["stand_beat_cd"] = randf_range(1.15, 2.15) if is_home_hero else randf_range(2.8, 4.8)
 			else:
 				sb_u = clampf(sb_t / sb_dur, 0.0, 1.0)
-				sb_env = _trapezoid_beat(sb_t, sb_dur * 0.22, sb_dur * 0.48, sb_dur * 0.30)
+				sb_env = _trapezoid_beat(sb_t, sb_dur * 0.18, sb_dur * 0.56, sb_dur * 0.26)
 		else:
-			var sb_cd := float(lr.get("stand_beat_cd", 2.4)) - dt
+			var sb_cd := float(lr.get("stand_beat_cd", 0.9)) - dt
 			if sb_cd <= 0.0 and (is_home_hero or lobby_is_human):
-				var b_idx := (int(lr.get("stand_beat_idx", 0)) + 1) % 2
+				var b_idx := (int(lr.get("stand_beat_idx", 0)) + 1) % 3
 				lr["stand_beat_idx"] = b_idx
 				match cid:
 					"don-porky":
-						sb_name = "porky_swagger" if b_idx == 0 else "porky_chuckle"
-						sb_dur = 3.1 if b_idx == 0 else 2.6
+						if b_idx == 0:
+							sb_name = "porky_swagger"; sb_dur = 2.9
+						elif b_idx == 1:
+							sb_name = "porky_chuckle"; sb_dur = 2.8
+						else:
+							sb_name = "porky_hiccup"; sb_dur = 2.4
 					"clucky":
-						sb_name = "clucky_paranoia" if b_idx == 0 else "clucky_ruffle"
-						sb_dur = 2.7 if b_idx == 0 else 2.4
+						if b_idx == 0:
+							sb_name = "clucky_paranoia"; sb_dur = 2.8
+						elif b_idx == 1:
+							sb_name = "clucky_ruffle"; sb_dur = 2.9
+						else:
+							sb_name = "clucky_strut"; sb_dur = 2.6
 					"madame-foxy":
-						sb_name = "foxy_claw_admire" if b_idx == 0 else "foxy_shoulder_turn"
-						sb_dur = 3.3 if b_idx == 0 else 2.9
+						if b_idx == 0:
+							sb_name = "foxy_claw_admire"; sb_dur = 3.1
+						elif b_idx == 1:
+							sb_name = "foxy_shoulder_turn"; sb_dur = 3.0
+						else:
+							sb_name = "foxy_giggle"; sb_dur = 2.7
 					_:
-						sb_name = "shiba_sigh" if b_idx == 0 else "shiba_scan"
-						sb_dur = 3.4 if b_idx == 0 else 3.0
+						if b_idx == 0:
+							sb_name = "shiba_sigh"; sb_dur = 3.3
+						elif b_idx == 1:
+							sb_name = "shiba_scan"; sb_dur = 3.2
+						else:
+							sb_name = "shiba_slow_clap"; sb_dur = 2.9
 				lr["stand_beat"] = sb_name
 				lr["stand_beat_t"] = 0.0
 				lr["stand_beat_dur"] = sb_dur
@@ -2541,157 +2557,210 @@ func _tick_lineup_stage(dt: float) -> void:
 		var stand_blink_extra := 0.0
 		match cid:
 			"don-porky":
-				# Living Mob-Boss Swagger: real hip weight-shift, broad breathing shoulders, boss gesture flourishes outside wide jacket!
-				var boss_flex := react_env * (1.0 if react_kind in ["ready", "pick", "enter"] else 0.75) + ready_f * 0.35
+				# Hilarious Mob-Boss Conman: cocky asymmetrical belly-out swagger, finger-pointing brags, belly-slapping roars & mid-pose hiccup!
+				var boss_flex := react_env * (1.0 if react_kind in ["ready", "pick", "enter"] else 0.78) + ready_f * 0.35
 				var sw_e := sb_env if sb_name == "porky_swagger" else 0.0
 				var ch_e := sb_env if sb_name == "porky_chuckle" else 0.0
-				var ch_bob := sin(sb_u * TAU * 3.0) * ch_e
-				hips_rot = Vector3(-0.02, sway * 0.065 + 0.05 + sw_e * 0.08, wshift * 0.045)
-				spine_rot = Vector3(-0.05 + breath * 0.028 - 0.08 * react_env - 0.03 * ready_f - 0.06 * sw_e - 0.05 * ch_e, -0.04 + sway * 0.04 - sw_e * 0.12, -wshift * 0.035)
-				chest_rot = Vector3(-0.04 + breath_lag * 0.030 - 0.07 * react_env - 0.04 * sw_e + ch_bob * 0.035, -sw_e * 0.08, ch_bob * 0.02)
-				head_rot = Vector3(-0.06 - 0.04 * hov_f - 0.09 * sw_e + ch_bob * 0.07 + sin(react_u * TAU * 1.2) * 0.10 * react_env, -sway * 0.08 - 0.04 * active_step + sw_e * 0.16, 0.05 * active_step + sw_e * 0.08)
-				sh_l_rot = Vector3(0.0, 0.0, -0.04 + 0.05 * react_env + maxf(0.0, ch_bob) * 0.07 + breath * 0.025)
-				sh_r_rot = Vector3(-0.04 * maxf(boss_flex, sw_e), 0.0, 0.04 - 0.06 * maxf(boss_flex, sw_e) - maxf(0.0, ch_bob) * 0.07 - breath * 0.025)
-				var kw := wshift * 0.045
-				thigh_l_rot = Vector3(-0.06 - kw, 0.07, 0.10)
-				thigh_r_rot = Vector3(0.05 + kw, -0.07, -0.09)
-				shin_l_rot = Vector3(0.08 + kw * 1.4, 0.0, -0.04)
-				shin_r_rot = Vector3(0.04 - kw * 1.2, 0.0, 0.04)
-				foot_l_rot = Vector3(-0.02, 0.13, 0.0)
-				foot_r_rot = Vector3(-0.05, -0.13, 0.0)
-				# Natural relaxed boss arms cleanly outside his wide pinstripe jacket + living swagger & chuckle arcs!
-				wrist_l_tgt = Vector3(maxf(sh_w * 1.90, 0.585) + wshift * 0.018, hips_gpos.y + 0.04 + breath_lag * 0.014 + 0.02 * ready_f + ch_bob * 0.018, 0.08 + sw_e * 0.04)
-				pole_l = Vector3(0.68, -0.72, -0.14)
-				var porky_r_hang := Vector3(-maxf(sh_w * 1.94, 0.595) + wshift * 0.018, hips_gpos.y + 0.01 + breath_lag * 0.016, 0.09)
-				var porky_r_swagger := Vector3(-maxf(sh_w * 1.84, 0.565), chest_gpos.y - 0.06 + sin(sb_u * TAU * 1.5) * 0.022, 0.25)
-				var porky_r_pump := Vector3(-maxf(sh_w * 1.74, 0.535), chest_gpos.y + 0.03, 0.20)
-				var r_base_p := porky_r_hang.lerp(porky_r_swagger, sw_e)
-				wrist_r_tgt = r_base_p.lerp(porky_r_pump, clampf(boss_flex, 0.0, 1.0)) + Vector3(0.0, ch_bob * 0.024, 0.0)
-				pole_r = Vector3(-0.68, -0.72, -0.14)
-				hand_l_rot = Vector3(0.06 + breath * 0.04, 0.0, 0.04)
-				hand_r_rot = Vector3(0.08 + 0.14 * maxf(boss_flex, sw_e), 0.18 * sw_e, -0.04 - 0.12 * sw_e)
-				tgt["grip_r"] = lerpf(0.24, 0.78, clampf(maxf(boss_flex, sw_e * 0.65), 0.0, 1.0))
-				tgt["smirk"] = clampf(0.48 + 0.42 * react_env + 0.14 * active_step + 0.12 * hov_f + 0.10 * ready_f + 0.34 * sw_e + 0.46 * ch_e, 0.0, 1.0)
-				tgt["jaw_open"] = 0.16 * react_env + maxf(0.0, ch_bob) * 0.34
-				if ch_e > 0.20:
-					stand_blink_extra = maxf(stand_blink_extra, (0.42 + 0.24 * maxf(0.0, ch_bob)) * ch_e)
+				var hic_e := sb_env if sb_name == "porky_hiccup" else 0.0
+				var ch_bob := sin(sb_u * TAU * 4.0) * ch_e
+				var point_jab := sin(sb_u * TAU * 3.0) * sw_e
+				var hic_jolt := sin(clampf((sb_u - 0.24) / 0.16, 0.0, 1.0) * PI) * hic_e if (sb_u >= 0.24 and sb_u <= 0.40) else 0.0
+				var hic_clear := sin(clampf((sb_u - 0.54) / 0.34, 0.0, 1.0) * PI) * hic_e if (sb_u >= 0.54 and sb_u <= 0.88) else 0.0
+				var foot_tap := maxf(0.0, sin(elapsed * 2.2 * TAU + off)) * (0.12 + 0.16 * sw_e + 0.14 * ch_e) * idle_scale
+
+				hips_rot = Vector3(-0.04 - 0.04 * ch_e, 0.06 + sway * 0.06 - sw_e * 0.08 - hic_jolt * 0.06, wshift * 0.050 + 0.02 * sw_e)
+				spine_rot = Vector3(-0.07 + breath * 0.030 - 0.10 * react_env - 0.04 * ready_f - 0.08 * sw_e - 0.13 * ch_e + 0.14 * hic_jolt, -0.04 + sway * 0.04 - sw_e * 0.10, -wshift * 0.04)
+				chest_rot = Vector3(-0.05 + breath_lag * 0.034 - 0.09 * react_env - 0.06 * sw_e - 0.10 * ch_e + ch_bob * 0.055 - 0.10 * hic_jolt, -sw_e * 0.08, ch_bob * 0.035)
+				head_rot = Vector3(-0.09 - 0.04 * hov_f - 0.10 * sw_e - 0.18 * ch_e + ch_bob * 0.10 - 0.18 * hic_jolt + 0.08 * hic_clear + sin(react_u * TAU * 1.6) * 0.14 * react_env, -sway * 0.09 - 0.06 * active_step + sw_e * 0.22 + sin(sb_u * TAU * 2.0) * 0.12 * ch_e, 0.07 * active_step + sw_e * 0.12 - 0.14 * hic_jolt)
+				sh_l_rot = Vector3(0.0, 0.0, -0.04 + 0.08 * react_env + maxf(0.0, ch_bob) * 0.13 + 0.16 * hic_jolt + breath * 0.03)
+				sh_r_rot = Vector3(-0.05 * maxf(boss_flex, sw_e), 0.0, 0.04 - 0.09 * maxf(boss_flex, sw_e) - maxf(0.0, ch_bob) * 0.13 - 0.16 * hic_jolt - breath * 0.03)
+				var kw := wshift * 0.055
+				thigh_l_rot = Vector3(-0.07 - kw, 0.08, 0.10)
+				thigh_r_rot = Vector3(0.05 + kw - foot_tap * 0.12, -0.08, -0.09)
+				shin_l_rot = Vector3(0.09 + kw * 1.4, 0.0, -0.04)
+				shin_r_rot = Vector3(0.05 - kw * 1.1, 0.0, 0.04)
+				foot_l_rot = Vector3(-0.02, 0.14, 0.0)
+				foot_r_rot = Vector3(-0.05 - foot_tap * 0.25, -0.14, 0.0)
+
+				# Asymmetrical mob-boss arms: left hand cockily perched outside hip, right hand actively gesturing forward (zero torso clip!)
+				wrist_l_tgt = Vector3(maxf(sh_w * 2.04, 0.630) + wshift * 0.020, hips_gpos.y + 0.06 + breath_lag * 0.018 + 0.02 * sw_e + ch_bob * 0.035 + 0.08 * hic_jolt, 0.10 + sw_e * 0.04)
+				pole_l = Vector3(0.84, -0.52, -0.16)
+				var porky_r_pose := Vector3(-maxf(sh_w * 1.98, 0.610) + wshift * 0.018, chest_gpos.y - 0.14 + breath_lag * 0.020, 0.26)
+				var porky_r_swagger := Vector3(-maxf(sh_w * 1.90, 0.585), chest_gpos.y + 0.02 + point_jab * 0.036, 0.34 + point_jab * 0.04)
+				var porky_r_belly := Vector3(-maxf(sh_w * 1.45, 0.440), hips_gpos.y + 0.14 + absf(ch_bob) * 0.04, 0.44 + maxf(0.0, ch_bob) * 0.04)
+				var porky_r_hic := Vector3(-maxf(sh_w * 1.50, 0.455), chest_gpos.y + 0.08, 0.40)
+				var porky_r_pump := Vector3(-maxf(sh_w * 1.86, 0.570), chest_gpos.y + 0.12 + sin(react_u * TAU * 2.0) * 0.05, 0.36)
+				var r_base_p := porky_r_pose.lerp(porky_r_swagger, sw_e).lerp(porky_r_belly, ch_e).lerp(porky_r_hic, maxf(hic_jolt, hic_clear))
+				wrist_r_tgt = r_base_p.lerp(porky_r_pump, clampf(boss_flex, 0.0, 1.0))
+				pole_r = Vector3(-0.78, -0.58, -0.14)
+				hand_l_rot = Vector3(0.08 + breath * 0.04, 0.0, 0.14)
+				hand_r_rot = Vector3(0.14 + 0.22 * maxf(boss_flex, sw_e) + 0.25 * point_jab, 0.24 * sw_e, -0.12 - 0.16 * sw_e)
+				tgt["grip_r"] = lerpf(0.24, 0.82, clampf(maxf(boss_flex, maxf(sw_e * 0.70, hic_clear * 0.85)), 0.0, 1.0))
+				tgt["smirk"] = clampf(0.52 + 0.44 * react_env + 0.14 * active_step + 0.12 * hov_f + 0.36 * sw_e + 0.48 * ch_e - 0.42 * hic_jolt, 0.0, 1.0)
+				tgt["shock"] = 0.76 * hic_jolt
+				tgt["jaw_open"] = 0.24 * react_env + maxf(0.0, ch_bob) * 0.44 + 0.16 * maxf(0.0, point_jab)
+				if ch_e > 0.18:
+					stand_blink_extra = maxf(stand_blink_extra, (0.50 + 0.24 * maxf(0.0, ch_bob)) * ch_e)
 			"clucky":
-				# Living Paranoid Rooster: snappy bird double-saccades + spring comb-whip + paranoia shoulder-checks + wing flutters!
+				# Hilarious Paranoid Street-Hustler Rooster: asymmetrical fortune-teller pitch, frantic wing-flap jumps, rubber-neck chicken pecks & strut!
 				var sac_yaw := float(lr.get("clucky_cur_yaw", 0.0))
 				var sac_roll := float(lr.get("clucky_cur_roll", 0.0))
 				var par_e := sb_env if sb_name == "clucky_paranoia" else 0.0
 				var ruf_e := sb_env if sb_name == "clucky_ruffle" else 0.0
-				var par_look := sin(sb_u * TAU) * par_e
-				var ruf_shake := sin(sb_u * TAU * 4.5) * ruf_e
-				var jitter_x := sin(elapsed * 11.0 + off) * 0.005 * idle_scale
-				hips_rot = Vector3(0.05 + 0.03 * par_e, par_look * 0.12, sway * 0.034)
-				spine_rot = Vector3(0.09 + breath * 0.026 - 0.11 * react_env + 0.03 * ready_f + 0.08 * par_e - 0.06 * ruf_e, sac_yaw * 0.18 + par_look * 0.22, 0.028 * sin(elapsed * 1.15 + off) * idle_scale)
-				chest_rot = Vector3(0.06 + breath_lag * 0.024 - 0.09 * react_env + 0.06 * par_e, sac_yaw * 0.12 + par_look * 0.16, ruf_shake * 0.04)
-				neck_rot = Vector3(0.07 - 0.14 * react_env + 0.09 * par_e - 0.08 * ruf_e, sac_yaw * 0.44 + par_look * 0.36, -sac_roll * 0.35 + ruf_shake * 0.08)
-				head_rot = Vector3(-0.05 - 0.13 * react_env - 0.04 * hov_f - 0.06 * ruf_e, sac_yaw * 0.62 + par_look * 0.46 + sin(react_u * TAU * 2.0) * 0.24 * react_env + ruf_shake * 0.20, sac_roll + 0.08 * (1.0 - active_step) - 0.12 * react_env - par_look * 0.18 + ruf_shake * 0.14)
-				neck_stretch = 1.0 + 0.15 * react_env + 0.05 * absf(sac_yaw) + 0.13 * par_e + 0.10 * ruf_e
-				sh_l_rot = Vector3(0.02, 0.0, 0.08 + 0.10 * react_env + 0.10 * par_e + absf(ruf_shake) * 0.09)
-				sh_r_rot = Vector3(0.02, 0.0, -0.08 - 0.10 * react_env - 0.10 * par_e - absf(ruf_shake) * 0.09)
-				var c_shift := sin(elapsed * 0.34 * TAU + off) * 0.032 * idle_scale
-				thigh_l_rot = Vector3(-0.11 - 0.03 * ready_f - c_shift, 0.04, 0.04)
-				thigh_r_rot = Vector3(-0.11 - 0.03 * ready_f + c_shift, -0.04, -0.04)
-				shin_l_rot = Vector3(0.22 + 0.06 * ready_f + c_shift * 1.6, 0.0, 0.0)
-				shin_r_rot = Vector3(0.22 + 0.06 * ready_f - c_shift * 1.6, 0.0, 0.0)
-				foot_l_rot = Vector3(-0.10, 0.08, 0.0)
-				foot_r_rot = Vector3(-0.10, -0.08, 0.0)
-				# Natural low downward hang cleanly outside skinny waist + excited wing-flutters on paranoia/ruffle/pick!
-				var flap := sin(react_u * TAU * 2.2) * react_env + sin(sb_u * TAU * 3.5) * ruf_e * 0.55
-				var cluck_l_rest := Vector3(maxf(sh_w * 1.90, 0.275) + jitter_x + 0.09 * par_e, hips_gpos.y - 0.14 + breath_lag * 0.018 + 0.09 * par_e, 0.04 + 0.04 * par_e)
-				var cluck_r_rest := Vector3(-maxf(sh_w * 1.90, 0.275) - jitter_x - 0.09 * par_e, hips_gpos.y - 0.14 + breath_lag * 0.018 + 0.09 * par_e, 0.04 + 0.04 * par_e)
-				wrist_l_tgt = cluck_l_rest + Vector3(0.18 * react_env + 0.07 * flap + 0.06 * ruf_e, 0.24 * react_env + 0.07 * flap + 0.08 * ruf_e, 0.02 * react_env)
-				wrist_r_tgt = cluck_r_rest + Vector3(-0.18 * react_env - 0.07 * flap - 0.06 * ruf_e, 0.24 * react_env + 0.07 * flap + 0.08 * ruf_e, 0.02 * react_env)
-				pole_l = Vector3(0.58, -0.80, -0.18)
-				pole_r = Vector3(-0.58, -0.80, -0.18)
-				hand_l_rot = Vector3(0.06 + 0.12 * par_e, 0.0, 0.08 + 0.14 * flap)
-				hand_r_rot = Vector3(0.06 + 0.12 * par_e, 0.0, -0.08 - 0.14 * flap)
-				tgt["grip_r"] = 0.22 + 0.20 * ready_f + 0.25 * par_e
-				tgt["panic"] = clampf(0.26 + 0.52 * react_env + 0.10 * ready_f + 0.48 * par_e + 0.28 * ruf_e, 0.0, 1.0)
-				tgt["shock"] = clampf(0.46 * react_env + 0.28 * par_e, 0.0, 0.78)
-				tgt["jaw_open"] = 0.14 * ruf_e * absf(ruf_shake)
+				var str_e := sb_env if sb_name == "clucky_strut" else 0.0
+				# Paranoia: snap left -> snap right -> self-startled hop & panic wing-flap!
+				var par_look := sin(sb_u * TAU * 1.5) * par_e if sb_u < 0.62 else 0.0
+				var par_hop := sin(clampf((sb_u - 0.62) / 0.26, 0.0, 1.0) * PI) * par_e if (sb_u >= 0.62 and sb_u <= 0.88) else 0.0
+				# Ruffle / Fortune-Pitch: lean toward viewer + classic staccato chicken head-pecks + fast sales hand waves!
+				var peck_pulse := pow(maxf(0.0, sin(sb_u * TAU * 3.0)), 2.0) * ruf_e
+				var pitch_wave := sin(sb_u * TAU * 3.5) * ruf_e
+				# Strut: goofy rhythmic hip-wiggle + alternating wing pumps!
+				var strut_sway := sin(sb_u * TAU * 2.5) * str_e
+				var jitter_x := sin(elapsed * 12.0 + off) * 0.006 * idle_scale
+				var wing_flap := sin(react_u * TAU * 3.2) * react_env + sin(sb_u * TAU * 6.0) * par_hop * 1.2 + strut_sway * 0.65
+
+				hips_rot = Vector3(0.03 + 0.02 * par_e - 0.04 * par_hop + 0.04 * ruf_e, -0.10 + par_look * 0.22 + strut_sway * 0.20, sway * 0.040 + strut_sway * 0.12)
+				spine_rot = Vector3(0.15 + breath * 0.032 - 0.14 * react_env + 0.16 * par_e - 0.16 * par_hop + 0.22 * ruf_e - 0.08 * str_e, sac_yaw * 0.22 + par_look * 0.34 - strut_sway * 0.16, 0.04 * sin(elapsed * 1.4 + off) * idle_scale + strut_sway * 0.10)
+				chest_rot = Vector3(0.08 + breath_lag * 0.028 - 0.12 * react_env + 0.08 * par_e + 0.14 * peck_pulse - 0.10 * str_e, sac_yaw * 0.16 + par_look * 0.22, strut_sway * 0.09)
+				neck_rot = Vector3(0.12 - 0.16 * react_env + 0.14 * par_e + 0.28 * peck_pulse - 0.12 * str_e, sac_yaw * 0.48 + par_look * 0.48, -sac_roll * 0.42 + strut_sway * 0.16)
+				head_rot = Vector3(-0.08 - 0.16 * react_env - 0.05 * hov_f - 0.24 * peck_pulse - 0.12 * par_hop, sac_yaw * 0.68 + par_look * 0.62 + sin(react_u * TAU * 2.5) * 0.30 * react_env - strut_sway * 0.24, sac_roll + 0.16 - 0.16 * react_env - par_look * 0.26 + sin(sb_u * TAU * 3.0) * 0.16 * ruf_e)
+				neck_stretch = 1.04 + 0.20 * react_env + 0.06 * absf(sac_yaw) + 0.16 * par_e + 0.22 * peck_pulse + 0.14 * par_hop
+				sh_l_rot = Vector3(0.04, 0.0, 0.12 + 0.16 * react_env + 0.16 * par_e + 0.22 * par_hop + maxf(0.0, strut_sway) * 0.16)
+				sh_r_rot = Vector3(0.04, 0.0, -0.12 - 0.16 * react_env - 0.16 * par_e - 0.22 * par_hop - maxf(0.0, -strut_sway) * 0.16)
+				var c_shift := sin(elapsed * 0.52 * TAU + off) * 0.045 * idle_scale + strut_sway * 0.08
+				thigh_l_rot = Vector3(-0.14 - 0.04 * ready_f - c_shift - 0.16 * par_hop, 0.06, 0.05)
+				thigh_r_rot = Vector3(-0.10 - 0.04 * ready_f + c_shift - 0.16 * par_hop, -0.06, -0.05)
+				shin_l_rot = Vector3(0.26 + 0.06 * ready_f + c_shift * 1.6 + 0.30 * par_hop, 0.0, 0.0)
+				shin_r_rot = Vector3(0.20 + 0.06 * ready_f - c_shift * 1.6 + 0.30 * par_hop, 0.0, 0.0)
+				foot_l_rot = Vector3(-0.14 - 0.06 * par_hop - 0.04 * par_e, 0.10, 0.0)
+				foot_r_rot = Vector3(-0.14 - 0.06 * par_hop - 0.04 * par_e, -0.10, 0.0)
+
+				# Asymmetrical hustler posture (kills rigid "( )" A-pose!): left claw up in front pitching a scam, right wing cocked wide & ready to bolt!
+				var cluck_l_base := Vector3(maxf(sh_w * 1.75, 0.255) + jitter_x, chest_gpos.y - 0.16 + breath_lag * 0.024, 0.28)
+				var cluck_r_base := Vector3(-maxf(sh_w * 2.15, 0.315) - jitter_x, hips_gpos.y + 0.04 + breath_lag * 0.022, 0.14)
+				var cluck_l_pitch := Vector3(0.24 + pitch_wave * 0.07, chest_gpos.y - 0.04 + absf(pitch_wave) * 0.05, 0.38)
+				var cluck_r_pitch := Vector3(-0.26 + pitch_wave * 0.07, chest_gpos.y - 0.08 - pitch_wave * 0.05, 0.36)
+				var cluck_l_wing := Vector3(0.42 + 0.10 * wing_flap, chest_gpos.y + 0.06 + 0.12 * wing_flap, 0.12)
+				var cluck_r_wing := Vector3(-0.42 - 0.10 * wing_flap, chest_gpos.y + 0.06 + 0.12 * wing_flap, 0.12)
+				var wing_w := clampf(react_env + par_hop * 1.1 + str_e * 0.65, 0.0, 1.0)
+				wrist_l_tgt = cluck_l_base.lerp(cluck_l_pitch, ruf_e).lerp(cluck_l_wing, wing_w) + Vector3(0.06 * par_e, 0.08 * par_e, 0.04 * par_e)
+				wrist_r_tgt = cluck_r_base.lerp(cluck_r_pitch, ruf_e).lerp(cluck_r_wing, wing_w) + Vector3(-0.06 * par_e, 0.08 * par_e, 0.04 * par_e)
+				pole_l = Vector3(0.86, -0.34, -0.22)
+				pole_r = Vector3(-0.86, -0.34, -0.22)
+				hand_l_rot = Vector3(0.18 + 0.24 * ruf_e, 0.20 * pitch_wave, 0.16 + 0.28 * wing_flap)
+				hand_r_rot = Vector3(0.14 + 0.22 * ruf_e, -0.20 * pitch_wave, -0.18 - 0.28 * wing_flap)
+				tgt["grip_r"] = 0.20 + 0.25 * par_e
+				tgt["panic"] = clampf(0.28 + 0.56 * react_env + 0.56 * par_e + 0.30 * par_hop, 0.0, 1.0)
+				tgt["shock"] = clampf(0.50 * react_env + 0.32 * par_e + 0.52 * par_hop, 0.0, 0.80)
+				tgt["smirk"] = clampf(0.72 * ruf_e + 0.64 * str_e, 0.0, 1.0)
+				tgt["jaw_open"] = clampf(0.32 * absf(pitch_wave) + 0.22 * peck_pulse + 0.18 * react_env, 0.0, 0.45)
 			"madame-foxy":
-				# Living Femme Fatale: silky S-curve hip sway, graceful claw-admire flourish + sly wink, sultry shoulder turns!
+				# Dramatic Femme Fatale Diva: S-curve sass, nail-admire + blow-kiss wink, cold-shoulder turn-and-beckon, and cheeky ear-bobbing cover-giggle!
 				var claw_e := sb_env if sb_name == "foxy_claw_admire" else 0.0
 				var turn_e := sb_env if sb_name == "foxy_shoulder_turn" else 0.0
-				var hip_wave := sin(elapsed * 0.19 * TAU + off) * 0.036 * idle_scale
-				hips_rot = Vector3(-0.02, -0.09 + sway * 0.055 - 0.14 * turn_e, 0.08 + hip_wave + 0.04 * claw_e)
-				spine_rot = Vector3(-0.035 + breath * 0.020 - 0.03 * claw_e, 0.07 - 0.07 * react_env - 0.12 * turn_e, -0.06 - hip_wave * 0.85)
-				chest_rot = Vector3(-0.03 + breath_lag * 0.022, 0.06 - 0.10 * react_env + 0.04 * ready_f - 0.10 * turn_e + 0.08 * claw_e, -0.035 - 0.04 * claw_e)
-				head_rot = Vector3(0.02 + 0.05 * react_env - 0.03 * hov_f + 0.06 * claw_e, -0.09 + 0.14 * react_env + 0.28 * turn_e - 0.16 * claw_e, -0.11 - 0.07 * react_env - 0.14 * claw_e + 0.08 * turn_e)
-				sh_l_rot = Vector3(0.0, 0.0, -0.06 + breath * 0.022)
-				sh_r_rot = Vector3(-0.03 * maxf(react_env, claw_e), 0.0, 0.04 + 0.05 * react_env + 0.04 * claw_e - breath * 0.022)
-				var fw := hip_wave * 0.75
-				thigh_r_rot = Vector3(0.03 + fw, -0.04, -0.05)
-				shin_r_rot = Vector3(0.02 - fw, 0.0, 0.02)
+				var gig_e := sb_env if sb_name == "foxy_giggle" else 0.0
+				var gig_bob := sin(sb_u * TAU * 4.5) * gig_e
+				var beckon_w := sin(sb_u * TAU * 3.0) * turn_e if sb_u > 0.42 else 0.0
+				var hip_wave := sin(elapsed * 0.24 * TAU + off) * 0.048 * idle_scale
+
+				hips_rot = Vector3(-0.02, -0.12 + sway * 0.06 - 0.24 * turn_e, 0.11 + hip_wave + 0.06 * claw_e - 0.05 * gig_e)
+				spine_rot = Vector3(-0.04 + breath * 0.022 - 0.04 * claw_e + 0.04 * gig_e, 0.09 - 0.08 * react_env - 0.20 * turn_e, -0.08 - hip_wave * 0.85)
+				chest_rot = Vector3(-0.035 + breath_lag * 0.024 + 0.03 * gig_bob, 0.08 - 0.12 * react_env - 0.18 * turn_e + 0.10 * claw_e, -0.045 - 0.05 * claw_e)
+				head_rot = Vector3(0.03 + 0.06 * react_env - 0.03 * hov_f + 0.08 * claw_e + 0.07 * gig_e + gig_bob * 0.05, -0.10 + 0.16 * react_env + 0.44 * turn_e - 0.20 * claw_e + 0.12 * gig_e, -0.14 - 0.09 * react_env - 0.18 * claw_e + 0.12 * turn_e + 0.10 * gig_e)
+				sh_l_rot = Vector3(0.0, 0.0, -0.06 + breath * 0.024 + maxf(0.0, gig_bob) * 0.08)
+				sh_r_rot = Vector3(-0.04 * maxf(react_env, maxf(claw_e, gig_e)), 0.0, 0.04 + 0.06 * react_env + 0.06 * claw_e - maxf(0.0, gig_bob) * 0.08 - breath * 0.024)
+				var fw := hip_wave * 0.85
+				thigh_r_rot = Vector3(0.04 + fw, -0.05, -0.06)
+				shin_r_rot = Vector3(0.03 - fw, 0.0, 0.02)
 				foot_r_rot = Vector3(-0.03, -0.06, 0.0)
-				thigh_l_rot = Vector3(-0.15 - fw, 0.07, 0.07)
-				shin_l_rot = Vector3(0.19 + fw * 1.3, 0.0, -0.04)
-				foot_l_rot = Vector3(-0.04, 0.22, 0.0)
-				wrist_l_tgt = Vector3(maxf(sh_w * 1.72, 0.270) + hip_wave * 0.25, hips_gpos.y + 0.13 + breath_lag * 0.012, 0.06)
-				pole_l = Vector3(0.96, -0.20, -0.18)
-				var foxy_r_hang := Vector3(-maxf(sh_w * 1.76, 0.275), hips_gpos.y - 0.04 + breath_lag * 0.014, 0.07)
-				var foxy_r_claw := Vector3(-maxf(sh_w * 1.98, 0.315), chest_gpos.y - 0.05 + sin(sb_u * TAU) * 0.018, 0.24)
-				var foxy_r_flourish := Vector3(-maxf(sh_w * 1.92, 0.300), hips_gpos.y + 0.18, 0.16)
+				thigh_l_rot = Vector3(-0.18 - fw, 0.09, 0.08)
+				shin_l_rot = Vector3(0.22 + fw * 1.3, 0.0, -0.04)
+				foot_l_rot = Vector3(-0.04, 0.24, 0.0)
+
+				# Diva stance: left hand sassily perched out on hip, right hand gracefully poised forward-outward (zero torso clip!)
+				wrist_l_tgt = Vector3(maxf(sh_w * 1.94, 0.312) + hip_wave * 0.28, hips_gpos.y + 0.16 + breath_lag * 0.014, 0.12)
+				pole_l = Vector3(0.96, -0.18, -0.18)
+				var foxy_r_pose := Vector3(-maxf(sh_w * 2.12, 0.340), chest_gpos.y - 0.10 + breath_lag * 0.016, 0.28)
+				var foxy_r_claw := Vector3(-maxf(sh_w * 2.06, 0.330), chest_gpos.y + 0.08 + sin(sb_u * TAU * 1.5) * 0.024, 0.38)
+				var foxy_r_beckon := Vector3(-0.30, chest_gpos.y + 0.04 + beckon_w * 0.035, 0.40 - beckon_w * 0.04)
+				var foxy_r_giggle := Vector3(-0.26, chest_gpos.y + 0.14 + gig_bob * 0.02, 0.38)
+				var foxy_r_flourish := Vector3(-maxf(sh_w * 2.06, 0.330), chest_gpos.y + 0.10, 0.38)
 				var r_lift := clampf(react_env + ready_f * 0.30, 0.0, 1.0)
-				var foxy_r_base := foxy_r_hang.lerp(foxy_r_claw, claw_e)
+				var foxy_r_base := foxy_r_pose.lerp(foxy_r_claw, claw_e).lerp(foxy_r_beckon, turn_e).lerp(foxy_r_giggle, gig_e)
 				wrist_r_tgt = foxy_r_base.lerp(foxy_r_flourish, r_lift)
-				pole_r = Vector3(-0.78, -0.60, -0.16)
-				hand_l_rot = Vector3(0.10, 0.0, -0.18)
-				hand_r_rot = Vector3(0.06 + 0.16 * r_lift + 0.22 * claw_e, -0.08 + sin(sb_u * TAU * 1.5) * 0.32 * claw_e, 0.06 + 0.24 * claw_e)
-				tgt["grip_r"] = 0.16
-				tgt["smirk"] = 0.56 + 0.36 * react_env + 0.14 * active_step + 0.12 * hov_f + 0.30 * claw_e + 0.22 * turn_e
-				if claw_e > 0.25 and sb_u >= 0.35 and sb_u <= 0.65:
-					stand_blink_extra = sin(((sb_u - 0.35) / 0.30) * PI) * 0.62
+				pole_r = Vector3(-0.84, -0.42, -0.16)
+				hand_l_rot = Vector3(0.12, 0.0, -0.22)
+				hand_r_rot = Vector3(0.16 + 0.20 * r_lift + 0.28 * claw_e + 0.34 * beckon_w, -0.10 + sin(sb_u * TAU * 1.5) * 0.38 * claw_e, 0.12 + 0.28 * claw_e)
+				tgt["grip_r"] = 0.12
+				tgt["smirk"] = clampf(0.58 + 0.38 * react_env + 0.14 * active_step + 0.12 * hov_f + 0.34 * claw_e + 0.32 * turn_e + 0.40 * gig_e, 0.0, 1.0)
+				tgt["jaw_open"] = 0.18 * maxf(0.0, gig_bob) + (0.14 * claw_e if (sb_u >= 0.22 and sb_u <= 0.45) else 0.0)
+				if claw_e > 0.25 and sb_u >= 0.42 and sb_u <= 0.76:
+					stand_blink_extra = maxf(stand_blink_extra, sin(((sb_u - 0.42) / 0.34) * PI) * 0.72)
+				elif gig_e > 0.20:
+					stand_blink_extra = maxf(stand_blink_extra, 0.56 * gig_e)
 			"deadpan-shiba":
-				# Living Noir Detective: stoic timing -> slow heavy exhausted sigh & cool fedora side-to-side scan!
-				var side_eye := _smoothstep(0.68, 0.92, sin(elapsed * 0.24 + off)) * idle_scale
+				# Ultimate Deadpan Comedy Detective: exasperated facepalm sigh, cool hat-tip -> sudden micro-nap head-drop, and sarcastic slow-clap!
+				var side_eye := _smoothstep(0.62, 0.90, sin(elapsed * 0.28 + off)) * idle_scale
 				var nod_env := clampf(react_env + ready_f * 0.35, 0.0, 1.0)
 				var sigh_in := 0.0
 				var sigh_slump := 0.0
 				if sb_name == "shiba_sigh":
-					if sb_u < 0.34:
-						sigh_in = _ease_in_out_cubic(sb_u / 0.34)
+					if sb_u < 0.32:
+						sigh_in = _ease_in_out_cubic(sb_u / 0.32)
 					elif sb_u < 0.44:
 						sigh_in = 1.0
-					elif sb_u < 0.80:
-						var du := _ease_in_out_cubic((sb_u - 0.44) / 0.36)
+					elif sb_u < 0.82:
+						var du := _ease_in_out_cubic((sb_u - 0.44) / 0.38)
 						sigh_in = 1.0 - du
 						sigh_slump = du
 					else:
-						sigh_slump = 1.0 - _ease_in_out_cubic((sb_u - 0.80) / 0.20)
+						sigh_slump = 1.0 - _ease_in_out_cubic((sb_u - 0.82) / 0.18)
 				var scan_e := sb_env if sb_name == "shiba_scan" else 0.0
-				var scan_yaw := sin(sb_u * TAU) * 0.34 * scan_e
-				hips_rot = Vector3(0.0, 0.15 + wshift * 0.03, -0.02 + wshift * 0.018)
-				spine_rot = Vector3(0.015 + breath * 0.014 - 0.055 * sigh_in + 0.065 * sigh_slump, -0.05 + scan_yaw * 0.20, 0.012 - wshift * 0.014)
-				chest_rot = Vector3(0.01 + breath_lag * 0.014 - 0.05 * sigh_in + 0.055 * sigh_slump, -0.05 + scan_yaw * 0.24, 0.01)
-				head_rot = Vector3(0.03 - 0.06 * sigh_in + 0.09 * sigh_slump + 0.14 * sin(clampf(react_u * 1.4, 0.0, 1.0) * PI) * react_env, -0.06 - 0.18 * side_eye * (1.0 - active_step) + scan_yaw + 0.05 * hov_f, -0.03 * react_env - scan_yaw * 0.14)
-				sh_l_rot = Vector3(0.0, 0.0, -0.04 + 0.09 * sigh_in - 0.04 * sigh_slump + breath * 0.016)
-				sh_r_rot = Vector3(-0.02 * nod_env, 0.0, 0.04 - 0.09 * sigh_in + 0.04 * sigh_slump - breath * 0.016)
+				# Hat-tip cool pose (u < 0.45), then sudden sleepy head-drop (0.50..0.68), then startled snap-up!
+				var hat_tip := sin(clampf(sb_u / 0.44, 0.0, 1.0) * PI) * scan_e if sb_u < 0.45 else 0.0
+				var doze_drop := sin(clampf((sb_u - 0.48) / 0.22, 0.0, 1.0) * PI) * scan_e if (sb_u >= 0.48 and sb_u <= 0.70) else 0.0
+				var wake_jolt := sin(clampf((sb_u - 0.70) / 0.16, 0.0, 1.0) * PI) * scan_e if (sb_u >= 0.70 and sb_u <= 0.86) else 0.0
+				var clap_e := sb_env if sb_name == "shiba_slow_clap" else 0.0
+				var clap_cycle := 0.5 - 0.5 * cos(sb_u * TAU * 3.0) if clap_e > 0.05 else 0.0
+
+				hips_rot = Vector3(0.0, 0.14 + wshift * 0.03, -0.02 + wshift * 0.02)
+				spine_rot = Vector3(0.03 + breath * 0.016 - 0.065 * sigh_in + 0.11 * sigh_slump + 0.08 * doze_drop - 0.06 * wake_jolt, -0.05 + 0.10 * hat_tip, 0.015 - wshift * 0.015)
+				chest_rot = Vector3(0.02 + breath_lag * 0.016 - 0.06 * sigh_in + 0.09 * sigh_slump + 0.07 * doze_drop - 0.05 * wake_jolt, -0.05 + 0.10 * hat_tip, 0.01)
+				head_rot = Vector3(0.04 - 0.08 * sigh_in + 0.15 * sigh_slump + 0.08 * hat_tip + 0.34 * doze_drop - 0.16 * wake_jolt + 0.16 * sin(clampf(react_u * 1.4, 0.0, 1.0) * PI) * react_env, -0.06 - 0.20 * side_eye * (1.0 - active_step) + 0.12 * hat_tip + 0.06 * hov_f, -0.04 * react_env + 0.12 * doze_drop - 0.08 * sigh_slump)
+				sh_l_rot = Vector3(0.0, 0.0, -0.04 + 0.11 * sigh_in - 0.06 * sigh_slump + 0.08 * wake_jolt + breath * 0.018)
+				sh_r_rot = Vector3(-0.03 * maxf(nod_env, maxf(hat_tip, sigh_slump)), 0.0, 0.04 - 0.11 * sigh_in + 0.06 * sigh_slump - 0.08 * wake_jolt - breath * 0.018)
 				thigh_l_rot = Vector3(-0.05, 0.06, 0.05)
 				thigh_r_rot = Vector3(0.05, -0.06, -0.05)
 				shin_l_rot = Vector3(0.06, 0.0, 0.0)
 				shin_r_rot = Vector3(0.03, 0.0, 0.0)
 				foot_l_rot = Vector3(-0.01, 0.11, 0.0)
 				foot_r_rot = Vector3(-0.04, -0.10, 0.0)
-				# Natural low downward hang cleanly outside boxy trench coat hem + subtle sigh & detective poise!
-				wrist_l_tgt = Vector3(maxf(sh_w * 1.66, 0.405), hips_gpos.y - 0.07 + 0.028 * sigh_in - 0.022 * sigh_slump + breath_lag * 0.010, 0.07 + 0.02 * sigh_slump)
-				pole_l = Vector3(0.64, -0.74, -0.16)
-				var shiba_r_rest := Vector3(-maxf(sh_w * 1.66, 0.405), hips_gpos.y - 0.07 + 0.028 * sigh_in - 0.022 * sigh_slump + breath_lag * 0.010, 0.07 + 0.06 * scan_e)
-				var shiba_r_ready := Vector3(-maxf(sh_w * 1.58, 0.390), hips_gpos.y + 0.05, 0.15)
-				wrist_r_tgt = shiba_r_rest.lerp(shiba_r_ready, maxf(nod_env, scan_e * 0.45))
-				pole_r = Vector3(-0.64, -0.74, -0.16)
-				hand_l_rot = Vector3(0.06, 0.0, 0.06)
-				hand_r_rot = Vector3(0.08 + 0.08 * scan_e, 0.0, -0.06)
-				tgt["grip_r"] = lerpf(0.26, 0.65, nod_env)
-				tgt["smirk"] = 0.18 * react_env + 0.10 * hov_f + 0.08 * scan_e
-				tgt["angry"] = 0.16 * scan_e
-				if sigh_slump > 0.20:
-					stand_blink_extra = maxf(stand_blink_extra, sigh_slump * 0.56)
-					tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), sigh_slump * 0.16)
+
+				# Tired detective asymmetrical stance: left hand gesturing lazily out-front, right hand ready for facepalm / hat-tip / slow-clap (all forward z >= 0.28 so ZERO trenchcoat clipping!)
+				var shiba_l_rest := Vector3(maxf(sh_w * 1.70, 0.415), hips_gpos.y - 0.02 + 0.032 * sigh_in - 0.028 * sigh_slump + breath_lag * 0.012, 0.14 + 0.04 * sigh_slump)
+				var shiba_l_clap := Vector3(lerpf(0.24, 0.09, clap_cycle), chest_gpos.y - 0.06, 0.36)
+				wrist_l_tgt = shiba_l_rest.lerp(shiba_l_clap, clap_e)
+				pole_l = Vector3(0.76, -0.60, -0.16)
+
+				var shiba_r_rest := Vector3(-maxf(sh_w * 1.68, 0.410), hips_gpos.y + 0.08 + 0.032 * sigh_in - 0.024 * sigh_slump + breath_lag * 0.012, 0.24)
+				var shiba_r_facepalm := Vector3(-0.22, chest_gpos.y + 0.22, 0.34)
+				var shiba_r_hat := Vector3(-0.28, chest_gpos.y + 0.28, 0.32)
+				var shiba_r_clap := Vector3(lerpf(-0.24, -0.09, clap_cycle), chest_gpos.y - 0.06, 0.36)
+				var shiba_r_ready := Vector3(-maxf(sh_w * 1.58, 0.390), hips_gpos.y + 0.14, 0.28)
+				var sr_base := shiba_r_rest.lerp(shiba_r_facepalm, maxf(sigh_in * 0.55, sigh_slump)).lerp(shiba_r_hat, hat_tip).lerp(shiba_r_clap, clap_e)
+				wrist_r_tgt = sr_base.lerp(shiba_r_ready, nod_env)
+				pole_r = Vector3(-0.76, -0.60, -0.16)
+				hand_l_rot = Vector3(0.08 + 0.14 * clap_e, 0.18 * clap_e, 0.08)
+				hand_r_rot = Vector3(0.10 + 0.16 * maxf(hat_tip, clap_e), -0.18 * clap_e, -0.08)
+				tgt["grip_r"] = lerpf(0.24, 0.65, maxf(nod_env, hat_tip))
+				tgt["smirk"] = 0.18 * react_env + 0.10 * hov_f + 0.14 * clap_e
+				tgt["angry"] = 0.22 * hat_tip + 0.18 * clap_e
+				tgt["shock"] = 0.58 * wake_jolt
+				if sigh_slump > 0.16:
+					stand_blink_extra = maxf(stand_blink_extra, sigh_slump * 0.70)
+					tgt["jaw_open"] = maxf(float(tgt["jaw_open"]), sigh_slump * 0.20)
+				if doze_drop > 0.12:
+					stand_blink_extra = maxf(stand_blink_extra, doze_drop * 0.88)
 
 		# Room Stage live voice speaking head-nod & jaw lip-sync feedback
 		if is_room_stage and lobby_rms > 0.04:
@@ -2744,7 +2813,7 @@ func _tick_lineup_stage(dt: float) -> void:
 				var cur_ft_l_y := skel.get_bone_global_pose(int(bones["Foot_L"]["idx"])).origin.y
 				var cur_ft_r_y := skel.get_bone_global_pose(int(bones["Foot_R"]["idx"])).origin.y
 				var min_cur_ft_y := minf(cur_ft_l_y, cur_ft_r_y)
-				ci_stand.position.y = clampf(rest_ft_y - min_cur_ft_y, -0.06, 0.06)
+				ci_stand.position.y = clampf(rest_ft_y - min_cur_ft_y, -0.06, 0.12)
 
 		# Smooth wrist tracking so standing flourishes & ready reactions glide organically (never snap!)
 		if not bool(lr.get("wr_init", false)):
@@ -6009,11 +6078,13 @@ func _tick_landlord_owl(dt: float) -> void:
 	var u_body := clampf((u - 0.18) / 0.82, 0.0, 1.0)
 
 	# Smoothly pivot landlord_root.rotation.y from PI (facing mirror -Z) to 0.0 (facing poker table +Z)
-	landlord_root.rotation.y = lerpf(PI, 0.0, u_body)
+	# On the Home Hero screen, let the Owl face the barroom warmly (with a sly judging head-tilt) instead of showing his flat green back!
+	var home_facing := (_stage_preset == StagePreset.HOME_HERO or _stage_preset == StagePreset.ROOM_STAGE)
+	landlord_root.rotation.y = 0.0 if home_facing else lerpf(PI, 0.0, u_body)
 	# Keep total Head+Neck world yaw leading the body turn smoothly (zero backward cabinet clipping!)
-	var rem_turn := (u_head - u_body) * PI
-	var idle_peek := sin(elapsed * 0.14 * TAU) * 0.16 * (1.0 - u)
-	var owl_tilt := sin(elapsed * 0.22 * TAU) * 0.07 * landlord_lean
+	var rem_turn := 0.0 if home_facing else (u_head - u_body) * PI
+	var idle_peek := sin(elapsed * 0.14 * TAU) * (0.24 if home_facing else 0.16) * (1.0 - u)
+	var owl_tilt := sin(elapsed * 0.22 * TAU) * (0.09 if home_facing else 0.07) * (1.0 if home_facing else landlord_lean)
 	var owl_breath := sin(elapsed * 0.24 * TAU) * 0.014
 	var has_chest := landlord_bones.has("Chest")
 
