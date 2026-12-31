@@ -116,9 +116,16 @@ static func _display_tracked_font() -> Font:
 static func load_tex(path: String) -> Texture2D:
 	if _tex_cache.has(path):
 		return _tex_cache[path]
-	if not ResourceLoader.exists(path):
-		return null
-	var tex := load(path) as Texture2D
+	var tex: Texture2D = null
+	if ResourceLoader.exists(path):
+		tex = load(path) as Texture2D
+	if tex == null:
+		var abs_path := ProjectSettings.globalize_path(path)
+		var load_path := abs_path if FileAccess.file_exists(abs_path) else (path if FileAccess.file_exists(path) else "")
+		if not load_path.is_empty():
+			var img := Image.new()
+			if img.load(load_path) == OK:
+				tex = ImageTexture.create_from_image(img)
 	if tex != null:
 		_tex_cache[path] = tex
 	return tex

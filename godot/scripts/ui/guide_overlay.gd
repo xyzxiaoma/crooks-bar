@@ -13,7 +13,7 @@ signal close_requested
 signal ui_sfx(key: String)
 
 const PAGE_COUNT := 1
-const CARD_W := 960.0
+const CARD_W := 980.0
 const CARD_H := 580.0
 const INK_OUTLINE := Color(0.055, 0.028, 0.022, 0.98)
 
@@ -175,7 +175,7 @@ func _build_header() -> Control:
 
 func _build_story_card(step_num: String, title_text: String, desc_text: String, tex_path: String, accent: Color) -> PanelContainer:
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(292, 276)
+	card.custom_minimum_size = Vector2(304, 286)
 	card.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	card.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	card.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -190,9 +190,9 @@ func _build_story_card(step_num: String, title_text: String, desc_text: String, 
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(v)
 
-	# Full-bleed top illustration window (288 x 176 -> lush 1920s speakeasy painting fills 64% of card!)
+	# Full-bleed top illustration window (300 x 186 -> lush 1920s speakeasy painting fills 65% of card!)
 	var art_wrap := Control.new()
-	art_wrap.custom_minimum_size = Vector2(288, 176)
+	art_wrap.custom_minimum_size = Vector2(300, 186)
 	art_wrap.clip_contents = true
 	art_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(art_wrap)
