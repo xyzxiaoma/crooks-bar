@@ -13,8 +13,9 @@
 [![macOS](https://img.shields.io/badge/macOS-Universal-E0B45A?style=for-the-badge&logo=apple)](https://github.com/xyzxiaoma/crooks-bar/releases/latest/download/CrooksBar-macOS.zip)
 [![Godot 4](https://img.shields.io/badge/Godot-4.x_Forward+-478CBF?style=for-the-badge&logo=godotengine&logoColor=white)](https://godotengine.org/)
 [![Languages](https://img.shields.io/badge/UI-English_%7C_%E4%B8%AD%E6%96%87-C23024?style=for-the-badge)](#中英文双语支持)
+[![爱发电](https://img.shields.io/badge/%E7%88%B1%E5%8F%91%E7%94%B5-%E8%B5%9E%E5%8A%A9%E6%94%AF%E6%8C%81-946CE6?style=for-the-badge)](https://afdian.com/a/crooksbar)
 
-[**立即免费下载 Windows 版**](https://github.com/xyzxiaoma/crooks-bar/releases/latest/download/CrooksBar-Windows.zip) · [**立即免费下载 macOS 版**](https://github.com/xyzxiaoma/crooks-bar/releases/latest/download/CrooksBar-macOS.zip) · [**全部版本 / Releases**](https://github.com/xyzxiaoma/crooks-bar/releases)
+[**立即免费下载 Windows 版**](https://github.com/xyzxiaoma/crooks-bar/releases/latest/download/CrooksBar-Windows.zip) · [**立即免费下载 macOS 版**](https://github.com/xyzxiaoma/crooks-bar/releases/latest/download/CrooksBar-macOS.zip) · [**全部版本 / Releases**](https://github.com/xyzxiaoma/crooks-bar/releases) · [**爱发电赞助支持**](https://afdian.com/a/crooksbar)
 
 </div>
 
@@ -168,4 +169,5 @@ GODOT_BIN=/path/to/godot VERSION=0.2.4 ./scripts/build_release.sh
 ## 反馈与支持
 
 - 游戏完全免费开源！如果你和朋友在酒馆里玩得开心，欢迎点一颗 **Star ⭐** 支持项目。
+- 也欢迎前往 **[爱发电（afdian.com/a/crooksbar）](https://afdian.com/a/crooksbar)** 请作者喝杯咖啡，助力官方免费联机/语音服务器稳定运行与后续版本持续更新。
 - 遇到 Bug、联机建议或新玩法脑洞，欢迎直接提交 [GitHub Issue](https://github.com/xyzxiaoma/crooks-bar/issues)。

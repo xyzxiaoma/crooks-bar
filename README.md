@@ -13,8 +13,9 @@
 [![macOS](https://img.shields.io/badge/macOS-Universal-E0B45A?style=for-the-badge&logo=apple)](https://github.com/xyzxiaoma/crooks-bar/releases/latest/download/CrooksBar-macOS.zip)
 [![Godot 4](https://img.shields.io/badge/Godot-4.x_Forward+-478CBF?style=for-the-badge&logo=godotengine&logoColor=white)](https://godotengine.org/)
 [![Languages](https://img.shields.io/badge/UI-English_%7C_%E4%B8%AD%E6%96%87-C23024?style=for-the-badge)](#bilingual-support-english--%E4%B8%AD%E6%96%87)
+[![Afdian](https://img.shields.io/badge/Afdian-Support_Us-946CE6?style=for-the-badge)](https://afdian.com/a/crooksbar)
 
-[**Free Download (Windows)**](https://github.com/xyzxiaoma/crooks-bar/releases/latest/download/CrooksBar-Windows.zip) · [**Free Download (macOS)**](https://github.com/xyzxiaoma/crooks-bar/releases/latest/download/CrooksBar-macOS.zip) · [**All Releases**](https://github.com/xyzxiaoma/crooks-bar/releases)
+[**Free Download (Windows)**](https://github.com/xyzxiaoma/crooks-bar/releases/latest/download/CrooksBar-Windows.zip) · [**Free Download (macOS)**](https://github.com/xyzxiaoma/crooks-bar/releases/latest/download/CrooksBar-macOS.zip) · [**All Releases**](https://github.com/xyzxiaoma/crooks-bar/releases) · [**Support on Afdian**](https://afdian.com/a/crooksbar)
 
 </div>
 
@@ -168,4 +169,5 @@ Archives and SHA256-verified `manifest.json` are written to `release/`.
 ## Support & Feedback
 
 - Crook's Bar is **100% free & open-source**! If you and your friends had a blast lying to each other in the tavern, drop a **Star ⭐** on GitHub.
+- Enjoying the free multiplayer servers? You can also buy the developer a coffee on **[Afdian (afdian.com/a/crooksbar)](https://afdian.com/a/crooksbar)** to help cover server/voice hosting and future updates.
 - Found a bug, have a balance idea, or want a chaotic new cheat card? Open a [GitHub Issue](https://github.com/xyzxiaoma/crooks-bar/issues)!
